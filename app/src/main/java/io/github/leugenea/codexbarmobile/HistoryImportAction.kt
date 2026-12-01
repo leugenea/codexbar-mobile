@@ -17,6 +17,7 @@ import io.github.leugenea.codexbarmobile.credentials.SessionGeneration
 import io.github.leugenea.codexbarmobile.history.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 internal data class HistoryImporter(val busy: Boolean, val start: (HistoryTransferAccess) -> Unit)
@@ -37,8 +38,12 @@ internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: H
     val displayed = confirmation
     val validDisplayed = displayed?.picker?.isCurrent() == true
     LaunchedEffect(epoch, displayed, validDisplayed) {
-        if (displayed != null && !validDisplayed)
-            transfers.confirmation.compareAndSet(displayed, null)
+        val selection = displayed ?: return@LaunchedEffect
+        val picker = selection.picker
+        // The dashboard/selection epoch can stay unchanged when the initiating controller retires.
+        // Observe its permission directly; state collected inside the settings screen cannot wake this effect.
+        picker.access.controller.accountRemovalPermissions.first { !picker.isCurrent() }
+        transfers.confirmation.compareAndSet(selection, null)
     }
     if (displayed != null && validDisplayed) {
         HistoryImportConfirmation(displayed.picker.label,

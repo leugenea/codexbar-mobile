@@ -138,15 +138,24 @@ class HistoryImportLifecycleTest {
         assertTrue(selection.picker.isCurrent())
         val confirm = compose.onNodeWithTag("history-import-confirm").assertIsDisplayed()
             .fetchSemanticsNode().config[DisplayedAccountAction]
+        val dashboard = NativeConnection.dashboard(fixture.context)
+        val predecessorDashboard = requireNotNull(dashboard.value)
+        val predecessorPermission = fixture.owner.accountRemoval
+        val beforeLogout = fixture.transport.requests.get()
         fixture.owner.signOut()
+        await("owner publishes completed predecessor logout") { fixture.owner.state.value.phase == ConnectionPhase.SIGNED_OUT }
+        assertSame("Logout retires the controller lifetime without replacing the legacy dashboard", predecessorDashboard, dashboard.value)
+        assertNotSame(predecessorPermission, fixture.owner.accountRemoval)
+        assertTrue(fixture.owner.session.snapshot() is SessionResult.Failed)
+        assertNull(fixture.owner.historyCapability(predecessor.envelope.generation))
+        assertFalse(selection.picker.isCurrent())
         await("logout invalidates the displayed predecessor confirmation") {
-            fixture.owner.state.value.phase == ConnectionPhase.SIGNED_OUT && pending.confirmation.value == null &&
-                !pending.importing.value && !pending.importPicker.busy.value
+            pending.confirmation.value == null && !pending.importing.value && !pending.importPicker.busy.value
         }
         settleConnectionCommands(compose, fixture.owner, "pending import logout receipt")
-        assertFalse(selection.picker.isCurrent())
         compose.onNodeWithTag("history-import-confirm").assertDoesNotExist()
         val signedOutRequests = fixture.transport.requests.get()
+        assertEquals("Logout and confirmation invalidation are local", beforeLogout, signedOutRequests)
         fixture.owner.connect()
         await("successor read settled") { fixture.owner.state.value.phase == ConnectionPhase.OBSERVED && !fixture.owner.state.value.refresh.refreshing }
         settleConnectionCommands(compose, fixture.owner, "pending import successor receipt")
@@ -209,7 +218,11 @@ class HistoryImportLifecycleTest {
     private fun snapshot(access: HistoryRuntimeAccess) = (access.read(HistoryReadQuery(access.partition, 256)) as HistoryReadOutcome.Ready).snapshot
     private fun await(step: String, condition: () -> Boolean) {
         try { compose.waitUntil(10_000, condition) } catch (failure: ComposeTimeoutException) {
-            throw AssertionError("$step: last=${fixture.owner.state.value}, history=${recordedHistory(fixture.owner)}", failure)
+            val transfers = NativeConnection.historyTransfers
+            val selection = transfers.confirmation.value
+            throw AssertionError("$step: last=${fixture.owner.state.value}, history=${recordedHistory(fixture.owner)}, " +
+                "confirmationPresent=${selection != null}, confirmationCurrent=${selection?.picker?.isCurrent()}, " +
+                "importing=${transfers.importing.value}, pickerBusy=${transfers.importPicker.busy.value}", failure)
         }
     }
 }
