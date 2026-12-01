@@ -114,9 +114,15 @@ class AccountsNavigationTest {
             click("account-name-edit", scroll = true)
             compose.onNodeWithTag("account-name-input").performTextReplacement("Alias B")
             click("account-name-save")
-            fixture.await("exact B rename") { fixture.catalog.snapshots.value.entries.last().name == "Alias B" }
+            fixture.await("exact B rename") {
+                fixture.catalog.snapshots.value.entries.single { it.storage.id == fixture.b.storage.id }.name == "Alias B"
+            }
             assertEquals(fixture.a.name, fixture.catalog.snapshots.value.entries.first().name)
+            // Catalog publication and Compose idleness do not hand input focus back from the editor/IME.
+            compose.onNodeWithTag("account-name-input").assertDoesNotExist()
+            awaitActivityBackTarget(scenario)
             pressBack()
+            waitForTag("accounts-screen")
             rowB.assertIsDisplayed().assertTextEquals("Codex (Alias B)")
             assertEquals(fixture.a.storage.id, fixture.catalog.snapshot().selected)
             click("details-back")
@@ -286,6 +292,22 @@ class AccountsNavigationTest {
     private fun pressBack() {
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.waitForIdle()
+    }
+    private fun awaitActivityBackTarget(scenario: ActivityScenario<MainActivity>) {
+        var focused = false
+        var imeVisible: Boolean? = null
+        try {
+            compose.waitUntil(8_000) {
+                scenario.onActivity {
+                    val decor = it.window.decorView
+                    focused = decor.hasWindowFocus()
+                    imeVisible = ViewCompat.getRootWindowInsets(decor)?.isVisible(WindowInsetsCompat.Type.ime())
+                }
+                focused && imeVisible == false
+            }
+        } catch (failure: ComposeTimeoutException) {
+            throw AssertionError("Settings window did not regain Back after rename: focused=$focused, imeVisible=$imeVisible", failure)
+        }
     }
     private fun submit(alias: String) {
         compose.onNodeWithTag("add-account-name").performTextReplacement(alias)

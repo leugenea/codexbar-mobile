@@ -318,7 +318,11 @@ class AccountHistoryTransferTest {
         val readback = startPicker("history-export", Intent.ACTION_CREATE_DOCUMENT)
         val actual = HistoryExport.decode(requireNotNull(transfers.export.pending).text, partitionB)
         val expected = HistoryExport.decode(file.readText(), partitionB)
-        assertEquals(expected.entries, actual.entries)
+        assertEquals("B replacement entry count", expected.entries.size, actual.entries.size)
+        expected.entries.zip(actual.entries).forEach { (expectedEntry, actualEntry) ->
+            assertArrayEquals("B replacement observation ${expectedEntry.id.ordinal}",
+                HistoryEncoding.entry(expectedEntry), HistoryEncoding.entry(actualEntry))
+        }
         assertEquals(expected.state, actual.state)
         deliver(readback, File(fixture.directory, "nonselected-readback.json"))
         compose.waitUntil(10_000) { !transfers.export.busy.value }
