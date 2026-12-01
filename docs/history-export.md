@@ -1,6 +1,7 @@
 # Local history export, JSON v1
 
-Open the drawer → **Account settings** → **Local usage history** → **Export history**. Android's
+Open the drawer → **Accounts** → tap the intended saved entry → **Local usage history** →
+**Export history**. The settings entry need not be the current Usage dashboard account. Android's
 Storage Access Framework (`ACTION_CREATE_DOCUMENT`, `application/json`) saves
 `codexbar-history-v1.json` without a storage permission. Cancellation is silent;
 success is reported only after the UTF-8 writer closes. A failed document provider
@@ -102,6 +103,7 @@ Export makes no provider requests or history admissions.
 The snapshot stays only in process-owner memory during SAF. The Activity Result
 handler is registered at the navigation root, so Activity recreation can save the
 same snapshot; process death loses it and a returned destination reports failure.
+Switching accounts cannot retarget the detached export.
 Destination I/O runs off Main. Decoding alone performs no storage writes and requires
 an explicit destination partition.
 
@@ -112,6 +114,10 @@ while a signed-in history partition exists. Choosing a file shows **Replace hist
 Cancel/dismiss changes nothing; there is no merge. Picker/confirmation state stays
 in process memory across Activity recreation, not process death. The captured
 credential lifetime cannot redirect its file to a successor login after SAF returns.
+A committed dashboard switch invalidates an unconfirmed import, even if selection
+returns to its original account. Once admitted, the import can settle only on the
+original settings entry under the existing lifetime checks. A file does not identify
+which entry it came from: choose the intended destination before starting import.
 
 Provider size metadata and a streaming bound limit input to 64 MiB (twice the storage
 ceiling). Invalid UTF-8, malformed/unsupported JSON, unexplained missing/non-ascending
@@ -119,7 +125,7 @@ ordinals, entries above high-water, inconsistent segments, pending breaks or cur
 facts are rejected with a short message and no storage writes. Retention cutoffs may
 explain holes and evicted origins; unknown fields keep the compatibility rules above.
 
-Confirmed import rebinds identities to the current partition. Under the existing
+Confirmed import rebinds identities to the captured destination partition. Under the existing
 store I/O lock, one SQLite transaction replaces rows, high-water, window cursors and
 retention continuation. Age retention uses import time (30 days; unknown-time statuses
 remain); observation/physical byte caps use the existing eviction bookkeeping and

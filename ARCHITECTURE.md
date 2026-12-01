@@ -3,9 +3,12 @@
 ## Implemented application
 
 The [local Codex account catalog](docs/account-catalog.md) preserves installed storage
-and owns local-name uniqueness. The process holder now retains concrete entry-owned
-runtimes behind an exact-entry seam; public UI and worker integration remain single-account.
-The catalog document describes receipt v1/v2 compatibility and subordinate job ownership.
+and enforces uniqueness of the validated `(local name, account type)` pair. The process
+holder retains one runtime per entry in use. The Usage dashboard displays one durably
+selected entry; Accounts opens settings by entry ID without selecting it, and periodic
+workers independently address eligible enrolled lifetimes. Rename does not change the
+entry ID, and distinct labels may refer to the same unverified Codex subscription.
+The catalog document also describes deletion-receipt compatibility and runtime ownership.
 
 One Android phone app module with namespace `io.github.leugenea.codexbarmobile` launches
 `MainActivity` via MAIN/LAUNCHER directly into the real `ConnectionScreen` dashboard.
@@ -14,8 +17,9 @@ honest projections of the one process owner; no sample model or preview route is
 
 ```text
 MainActivity / StateFlow observer + identity-tagged STARTED lifecycle observer
-    -> ConnectionScreen / dashboard, debug-only detail routes and Account settings
-    -> NativeConnection.get(applicationContext) / one lazy process owner
+    -> ConnectionScreen / Usage + picker, Accounts + addressed settings, debug-only detail routes
+    -> NativeConnection / one lazy AccountRuntimeOwner with entry-owned runtimes
+PeriodicUsageRefreshWorker / enrolled partition UUID -> same AccountRuntimeOwner
 ```
 
 Launch and Activity recreation always render this flow. There is no saved preview
@@ -516,11 +520,13 @@ hides delivered history while accepted rotation/native storage settles under its
 entry. Root checks precede recorder/request/cache use, so A → B → equal-query A cannot
 re-authorize an already-delivered predecessor. Settings handles remain independently
 addressed and dormant. Both builds expose **Accounts**, a catalog-ordered list of
-confirmed entries with a fixed **Add account** action. A row opens only its exact
+confirmed entries with service icons, `Codex (local name)` rows and a fixed **+ Add
+account** action. A row opens only its exact
 settings entry, waiting for the original Add handle if a catalog operation confirms
 that entry before owner adoption. Back returns to Accounts, then Usage. A removed
 row's open settings cannot fall through to the dashboard or another entry. Only the dashboard
-picker explicitly changes an existing selection. Add uses the same process owner's
+top-right picker explicitly changes an existing selection and shows the service icon
+and local name on each row. Add uses the same process owner's
 candidate flow; durable admission selects and activates it, without a second UI
 selection or provider request. A live Add reattaches to the exact in-memory handle
 on configuration recreation; ordinary routes return to Usage. No authentication
@@ -528,10 +534,10 @@ state or draft is saved. The existing attributed provider mark is reused.
 
 ## Local account display name
 
-The Account settings screen shows the single connected/restored account's user-authored local label or
+Account settings shows the addressed account's user-authored local label or
 **Unnamed local account**, with provider identity still explicitly unverified. This is
 not provider-account association, provider-side profile modification, a credential or
-multi-account selection. Unreadable name storage has a distinct **name unavailable**
+dashboard selection. Unreadable name storage has a distinct **name unavailable**
 fallback rather than claiming that an inaccessible stored name is absent.
 
 `AccountDisplayName` normalizes Unicode whitespace to spaces, removes control/format
@@ -549,7 +555,8 @@ history-port retirement retains the name and its account-lifetime edit authority
 and holder shutdown revoke the runtime editor without deleting a clean durable name.
 Logout, replacement, missing/corrupt/key-lost credentials, interrupted removal and terminal
 reauthorization revoke the editor immediately and delete the sidecar through the same
-combined credential/history cleanup. New login cannot start over unsettled removal.
+combined credential/history cleanup. A retained entry's confirmed catalog label survives
+reauthorization; explicit removal deletes the entry. New login cannot start over unsettled removal.
 If history lifetime storage is unavailable, naming is unavailable too; it never invents
 a second identity or storage owner to bypass that contract.
 
@@ -1530,6 +1537,11 @@ size, complete line/ellipsis/height bounds, wrapping and decorative branding;
 actual hosted execution and individual saved-image review remain acceptance gates.
 
 ## Verification boundaries
+
+The [assembled account-flow verification](docs/account-catalog.md#assembled-account-flow-verification)
+maps native tests to account targeting and lists the separate signed in-place update,
+live Codex, process-kill and physical-phone checks. Synthetic legacy seeding and
+fresh-owner restoration do not stand in for those checks.
 
 - `app/src/test`: JVM state transitions, restore behavior and percentage validation.
 - `app/src/androidTest`: real production Activity/launcher, exact installed permission

@@ -20,7 +20,6 @@ import java.io.File
 import java.io.IOException
 import java.math.BigDecimal
 import java.security.KeyStore
-import java.time.Instant
 import java.util.UUID
 
 /** Hosted real Keystore/SQLite readback with synthetic data; holder restart is not process death. */
@@ -36,7 +35,7 @@ class AccountCatalogMigrationTest {
     private val transport = NavigationTransport()
     private val owners = mutableListOf<ConnectionController>()
     private val slots = mutableListOf(slot)
-    private val at = Instant.ofEpochSecond(1_800_000_000)
+    private val at = LegacyAccountSeed.at
     private lateinit var partition: HistoryPartition
     private val historyDirectory get() = File(root, "usage-history")
     private val credentialFile get() = KeystoreCredentialStore.file(context, slot)
@@ -83,28 +82,10 @@ class AccountCatalogMigrationTest {
         }
     }
     private fun seed() {
-        File(root, "connection-session").writeText(slot.toString())
-        val store = credentials()
-        val generation = store.openSession()
-        assertTrue(store.replace(CredentialEnvelope(generation, SensitiveValue.copyOf("synthetic-catalog-access".toByteArray()),
-            SensitiveValue.copyOf("synthetic-catalog-refresh".toByteArray())), CredentialCancellation()) is CredentialResult.Success)
-        SQLiteHistoryStore(historyDirectory, HistoryStorageLimits(observations = 2)).use { history ->
-            val access = (history.createPartition() as HistoryAccessOutcome.Bound).access
-            partition = access.partition
-            for (id in 1L..3L) assertTrue(access.append(admission(partition, id)) is HistoryAppendOutcome.Stored)
-            assertTrue(history.writeName(partition, AccountDisplayName.from("Synthetic legacy")))
-        }
+        partition = LegacyAccountSeed.write(context, slot)
     }
-    private fun admission(partition: HistoryPartition, ordinal: Long): HistoryAdmission {
-        val window = WindowInput(Input.Value(18000L), Input.Value(BigDecimal("12.37500000000000000001")),
-            Input.Value(1_800_003_600L), Input.Missing)
-        return HistoryAdmission(partition, ObservationId(ordinal), HistoryClock(ClockEpoch(UUID(0, 19)), ordinal * 1000),
-            HistoryEvent.Observed(UsageNormalizer.normalize(UsageInput(Input.Value(window), Input.Missing), at.plusSeconds(ordinal))))
-    }
-    private fun export(): String = SQLiteHistoryStore(historyDirectory).use { history ->
-        val access = (history.adopt(partition) as HistoryAccessOutcome.Bound).access
-        access.exportHistory("synthetic", at)!!
-    }
+    private fun admission(partition: HistoryPartition, ordinal: Long) = LegacyAccountSeed.admission(partition, ordinal)
+    private fun export() = LegacyAccountSeed.export(root, partition)
     private fun assertProtectedReadback() {
         val store = credentials()
         val result = store.read(store.openSession())

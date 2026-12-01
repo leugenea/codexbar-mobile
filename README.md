@@ -22,17 +22,25 @@ there is no data migration between them.
 
 - Default connection/live screen with truthful disconnected, loading, reauthorization,
   error and unknown states; recreation keeps the same process owner.
-- **Accounts**, at the bottom of the drawer: add a Codex account with system-browser device login,
-  or open a saved account's settings without changing the Usage dashboard. Use the dashboard's
-  account picker to change which saved account is selected.
+- **Accounts**, at the bottom of the drawer: each saved row shows a service icon and
+  `Codex (local name)`. Tap a row to manage that entry without switching the Usage dashboard.
+  The fixed **+ Add account** button starts Codex device sign-in; a successful, saved Add
+  selects the new entry. To switch between saved entries, use the dashboard's top-right
+  account picker. Switching saves the selection and requests that entry's quotas.
 - Serialized session refresh/rotation with durable save before publication, bounded
   401 recovery, re-auth on terminal/write failures, and generation-isolated local logout.
 - Explicit stored-session read/refresh controls; no invented token TTL.
-- In Account settings, edit or clear that account's local display name. Local names are not provider
-  identities; the same Codex account can be added under distinct local names.
+- In Account settings, edit or clear that entry's local display name. The same Codex account
+  can be added under distinct local names; a conflicting name for the same service type is
+  rejected, never merged or replaced. Names and tokens are not verified provider identities.
 - In Account settings, **Remove account from this device** requires confirmation before removing saved sign-in
   credentials, local usage history and the local display name. Cancel/dismiss changes nothing;
-  this does not delete an OpenAI/ChatGPT account or cancel a subscription.
+  removing the dashboard entry selects the first remaining saved entry in catalog order and
+  requests its quotas. Reauthorization does not switch accounts. Local removal does not delete
+  an OpenAI/ChatGPT account or cancel a subscription.
+- In the same settings, [export or replace that entry's local usage history](docs/history-export.md)
+  using Android's file picker. JSON v1 includes retained entries and continuation, not names,
+  account identifiers or credentials. Import replaces history after confirmation; it does not merge.
 - Live Material 3 usage windows with precise provider percentages and fractional bars,
   five-hour/weekly duration labels (including weekly-only), independent permission/limit
   flags, missing/error/stale/exhausted states and accessible status announcements.
@@ -43,9 +51,10 @@ there is no data migration between them.
 - Foreground refresh after explicit activation: coalesced connect/resume/manual triggers,
   polling no faster than 60 seconds, bounded cancellable reads and server Retry-After
   deferral. Local countdown/freshness ticks do not request provider data.
-- [Ordinary background refresh](docs/background-refresh.md) after explicit activation:
-  a 15-minute WorkManager target with network/battery constraints and normal OS delays,
-  sharing the same owner and durably recording real successful usage observations.
+- [Ordinary background refresh](docs/background-refresh.md) for all eligible, enrolled saved
+  entries, not just the dashboard selection. WorkManager targets 15 minutes with network
+  and battery constraints; Android may delay or skip work. Opening settings or a cold restore
+  does not enroll an entry by itself.
 - Read-only banked resets with provider summary/inventory counts, per-item status and
   simultaneous local absolute/relative expiry (including sub-minute and expired items).
   Empty, unknown with reasons, unsupported, inaccessible, malformed and conflicting
@@ -56,8 +65,8 @@ there is no data migration between them.
 - Android launcher, Compose UI, JVM state tests and hosted synthetic native tests.
 
 The connection remains **binding UNRESOLVED / identity UNVERIFIED**. Receiving
-tokens or HTTP 200 does not establish account/workspace association. The owner accepted
-this single identity-unverified session and recorded A8 GO on 2026-10-07 in issue #48.
+tokens or HTTP 200 does not establish account/workspace association. The original A8 GO,
+recorded on 2026-10-07 in issue #48, accepted identity-unverified access, not trusted identity.
 Refresh/rotation/local-logout verification on the exact candidate remains a separate
 owner gate; CI uses only fake transport and synthetic data. Pending login lives only in memory: Activity
 recreation and finish/relaunch share one process-owned bounded attempt; no Activity
@@ -89,9 +98,10 @@ explicit storage failure, with no successor admission over unsettled cleanup. Ca
 shutdown retain a clean lifetime; the last foreground observer leaving revokes its runtime
 history capability without deleting it. A returning observer gets a fresh capability for the
 same continuing partition. Identity remains UNVERIFIED: there is no provider-account join.
-The display name belongs to that same opaque credential lifetime, not the stable slot,
-token text or a provider profile. Clean storage restoration and rotation retain it;
-logout, replacement and required reauthorization remove it with history. It is bounded
+The physical display-name record is tied to that opaque credential lifetime, not the stable
+slot, token text or a provider profile. Clean storage restoration and rotation retain it.
+Required reauthorization cleans up the old protected session/history but keeps the saved
+catalog entry and its known label; explicit removal deletes the entry. A label is bounded
 to 80 Unicode code points, sandbox-private but not Keystore-encrypted, and excluded from
 backup like history. Saving a name makes no provider request. Drafts are memory-only;
 committed names survive Activity recreation and fresh-owner restoration from app storage.
@@ -115,10 +125,11 @@ exact-candidate hosted layout/pixel/semantics checks, independent actual-PNG rev
 exact-merge checks; see the original-parent map in [Architecture](ARCHITECTURE.md).
 Native chart fixtures and integrated captures are synthetic, not live-provider evidence. The native
 contract exercises actual Keystore/SQLite with synthetic transport and fresh-runtime
-restoration, not literal process death or verified provider identity. There is no
-verified-account history, permanent background/foreground service or widget. CI debug APKs are
-test outputs, not signed release deliverables. Minimum Android version is
-Android 8.0 (API 26).
+restoration, not a previous signed APK update, literal process death or verified provider
+identity. See [account verification boundaries](docs/account-catalog.md#assembled-account-flow-verification).
+There is no verified-account history, permanent background/foreground service or widget.
+CI debug APKs are test outputs, not signed release deliverables. Minimum Android version
+is Android 8.0 (API 26).
 
 The app declares INTERNET plus network-state, boot and wake-lock permissions needed
 by ordinary WorkManager scheduling, with cleartext traffic explicitly disabled.
@@ -137,7 +148,7 @@ not grant service access or promise that a mobile integration will be supported.
 - Codex usage from ChatGPT subscriptions only; no API-key usage tracking.
 - Android only (Android 8.0 / API 26 or newer).
 - Session expiry/rotation is verified by synthetic tests only, not live-provider evidence.
-- Usage history is local to this device; no cross-device sync or backup.
+- Usage history is local to this device; no cross-device sync or automatic backup.
 - No in-app license screen; `THIRD_PARTY_NOTICES.txt` and the legal bundle ship as
   Release assets.
 

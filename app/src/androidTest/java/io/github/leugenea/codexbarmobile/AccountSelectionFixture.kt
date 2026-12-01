@@ -32,9 +32,10 @@ internal class AccountSelectionFixture {
     private val slot = UUID.randomUUID()
     val aTransport = NavigationTransport()
     val bTransport = NavigationTransport().apply { usageBody = NavigationTransport.USAGE.replace("12.375", "62.5") }
+    private val addressedTransports = mutableMapOf<String, NavigationTransport>()
     val transport = AuthTransport { request, deadline, terminal ->
         val token = (request as? ProviderHttpRequest.Get)?.bearer?.copyBytes()?.toString(Charsets.UTF_8)
-        val target = if (token?.contains("-B-") == true) bTransport else aTransport
+        val target = token?.let(addressedTransports::get) ?: if (token?.contains("-B-") == true) bTransport else aTransport
         target.execute(request, deadline, terminal)
     }
     lateinit var catalog: AccountCatalog
@@ -68,10 +69,19 @@ internal class AccountSelectionFixture {
         }
     }
 
-    fun seedAddressed(label: String): CatalogEntry {
+    fun prepareLegacy(): HistoryPartition {
+        assertTrue(directory.mkdir())
+        val partition = LegacyAccountSeed.write(context, slot)
+        assertFalse("No account catalog in the legacy seed", File(directory, "account-catalog").exists())
+        catalog = AccountCatalog.open(directory, { slot })
+        return partition
+    }
+
+    fun seedAddressed(label: String, getTransport: NavigationTransport? = null): CatalogEntry {
         val name = requireNotNull(AccountDisplayName.from("Synthetic $label"))
         val address = requireNotNull(catalog.reserveAddition(name, AccountType.CODEX))
         additionalSlots += address.credentialSlot
+        getTransport?.let { addressedTransports["synthetic-$label-access"] = it }
         return seed(address, label, "37.5").also { assertTrue(catalog.admitAddition(it)) }
     }
 
@@ -227,6 +237,7 @@ internal class AccountSelectionFixture {
     fun cleanup() {
         gates.forEach { it.release() }
         aTransport.releaseHeld(); bTransport.releaseHeld()
+        addressedTransports.values.forEach { it.releaseHeld() }
         try {
             if (installed) NativeConnection.resetForTests()
             if (::owner.isInitialized) receipt("root shutdown") { owner.shutdown() }
