@@ -31,11 +31,19 @@ internal class AddAccountPresentation : ViewModel() {
     var added by mutableStateOf(false)
         private set
     private var submission: Job? = null
-    fun isActive(candidate: CodexAddition) = handle === candidate && submission?.isActive == true
+    val observing get() = submission?.isActive == true
+    fun isActive(candidate: CodexAddition) = handle === candidate && observing
 
-    fun resetMessage() { failure = null; added = false }
+    fun open(owner: AccountRuntimeOwner) {
+        if (busy) return
+        failure = null
+        added = false
+        owner.additionAwaitingDurability()?.let { candidate -> track { candidate } }
+    }
 
-    fun begin(owner: AccountRuntimeOwner, name: String) {
+    fun begin(owner: AccountRuntimeOwner, name: String) = track { owner.beginAddition(name, AccountType.CODEX) }
+
+    private fun track(acquire: suspend () -> CodexAddition?) {
         if (busy) return
         busy = true
         failure = null
@@ -44,7 +52,7 @@ internal class AddAccountPresentation : ViewModel() {
             var settled = false
             try {
                 // The reservation itself belongs to the owner. Never lose its returned handle on cancellation.
-                withContext(NonCancellable) { captured = owner.beginAddition(name, AccountType.CODEX) }
+                withContext(NonCancellable) { captured = acquire() }
                 val candidate = captured
                 handle = candidate
                 val outcome = candidate?.result()
@@ -57,7 +65,10 @@ internal class AddAccountPresentation : ViewModel() {
                 }
             } finally {
                 withContext(NonCancellable) {
-                    if (!settled) captured?.let { if (it.cancel()) it.result() else it.retryDurability() }
+                    // Before commit, drain the exact cancellation. After commit, detach only;
+                    // the process still owns the handle and reopening Add can recover it.
+                    val candidate = captured
+                    if (!settled && candidate != null && candidate.cancel()) candidate.result()
                     handle = null
                     busy = false
                 }
@@ -110,7 +121,8 @@ internal fun AddAccountDialog(presentation: AddAccountPresentation, owner: Accou
             when {
                 auth is AuthState.AwaitingUser && handle != null -> TextButton(onClick = { openBrowser(handle, auth) },
                     modifier = Modifier.testTag("add-open-browser")) { Text(stringResource(R.string.gate_browser)) }
-                durabilityPending && handle != null -> TextButton(onClick = { presentation.confirmDurability(handle) }) {
+                durabilityPending && handle != null -> TextButton(onClick = { presentation.confirmDurability(handle) },
+                    modifier = Modifier.testTag("add-account-retry")) {
                     Text(stringResource(R.string.account_add_retry))
                 }
                 !presentation.busy -> TextButton(onClick = { keyboard?.hide(); presentation.begin(owner, draft) },
@@ -120,7 +132,7 @@ internal fun AddAccountDialog(presentation: AddAccountPresentation, owner: Accou
             }
         }, dismissButton = {
             TextButton(onClick = dismiss, modifier = Modifier.testTag("add-account-cancel")) {
-                Text(stringResource(R.string.account_name_cancel))
+                Text(stringResource(if (durabilityPending) R.string.account_add_close else R.string.account_name_cancel))
             }
         })
 }

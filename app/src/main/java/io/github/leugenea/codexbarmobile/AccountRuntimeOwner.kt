@@ -163,6 +163,10 @@ internal class AccountRuntimeOwner(
         pending.handle.complete(rejection)
     }
 
+    /** Reattach only to a fenced commit; lookup itself never retries or admits another Add. */
+    fun additionAwaitingDurability(): CodexAddition? =
+        addition?.handle?.takeIf { !closing && it.durabilityPending.value }
+
     /** Startup/explicit retry. Uncertain live admission keeps its original runtime, never a second one. */
     suspend fun recoverAddition(expected: CodexAddition? = null): Boolean = scope.async(mutations) {
         recovery.withLock {

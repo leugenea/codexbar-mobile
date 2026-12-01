@@ -46,10 +46,10 @@ internal fun allowedDashboardRoute(requested: DashboardRoute, diagnosticsEnabled
 internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRuntimeOwner?, catalog: CatalogSnapshot?,
     add: AddAccountPresentation, observer: HistoryUiObserver?, exporter: HistoryExporter, importer: HistoryImporter,
     openBrowser: (ConnectionController, ConnectionState) -> Unit, openAddBrowser: (CodexAddition, AuthState.AwaitingUser) -> Unit) {
-    var selectedRoute by remember { mutableStateOf(if (add.busy) DashboardRoute.ACCOUNTS else DashboardRoute.DASHBOARD) }
+    var selectedRoute by remember { mutableStateOf(if (add.observing) DashboardRoute.ACCOUNTS else DashboardRoute.DASHBOARD) }
     var settings by remember { mutableStateOf<AccountSettingsHandle?>(null) }
     var requestedSettings by remember { mutableStateOf<UUID?>(null) }
-    var showAdd by remember { mutableStateOf(add.busy) }
+    var showAdd by remember { mutableStateOf(add.observing) }
     var selecting by remember { mutableStateOf(false) }
     val accountScroll = remember { LazyListState() }
     val route = allowedDashboardRoute(selectedRoute, BuildConfig.DEBUG)
@@ -132,7 +132,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     requestedSettings = id
                     settings = owner.settings(id)
                     selectedRoute = DashboardRoute.ACCOUNT_SETTINGS
-                }, { add.resetMessage(); showAdd = true }, header)
+                }, { add.open(owner); showAdd = true }, header)
                 if (showAdd) AddAccountDialog(add, owner, openAddBrowser) { showAdd = false }
             }
             if (route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) key(requestedSettings) {

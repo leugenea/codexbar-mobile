@@ -10,14 +10,22 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.leugenea.codexbarmobile.account.AccountCatalog
 import io.github.leugenea.codexbarmobile.account.CatalogEntry
+import io.github.leugenea.codexbarmobile.account.CatalogFile
+import io.github.leugenea.codexbarmobile.account.CatalogSnapshot
 import io.github.leugenea.codexbarmobile.history.HistoryAppendOutcome
 import io.github.leugenea.codexbarmobile.transport.ReadOperation
 import io.github.leugenea.codexbarmobile.transport.TransportResult
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
 class AccountsNavigationTest {
@@ -261,6 +269,82 @@ class AccountsNavigationTest {
             assertEquals(listOf(BackgroundRefreshTarget(requireNotNull(added.partition))), enrollments.toList())
             click("details-back")
             compose.onNodeWithTag("account-picker").assertContentDescriptionEquals("Switch dashboard account · selected: Codex (Synthetic Other Alias)")
+        }
+    }
+
+    @Test fun failedAddConfirmationReopensTheSameCandidateFromANewActivityWithoutSigningInAgain() {
+        fixture.prepare(1)
+        val blocked = AtomicBoolean()
+        val failedSyncs = AtomicInteger()
+        val replacements = AtomicInteger()
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") },
+            beforeRename = { replacements.incrementAndGet() }, beforeDirectorySync = {
+                if (blocked.get()) {
+                    failedSyncs.incrementAndGet()
+                    throw IOException("Synthetic Add replacement not synced")
+                }
+            })
+        val raw = CatalogFile(File(fixture.directory, "account-catalog"))
+        val exchange = CodexAdditionFixture.EXCHANGE
+        val authOnly = mapOf("/api/accounts/deviceauth/usercode" to 1L, CodexAdditionFixture.POLL to 1L, exchange to 1L)
+        val atFirstUsage = CompletableDeferred<CatalogSnapshot>()
+        fixture.aTransport.usageAdmission = { atFirstUsage.complete(fixture.catalog.snapshots.value) }
+        fixture.aTransport.heldPath = exchange
+        val original = fixture.a
+        val candidate = launch().use {
+            openAccounts(compose)
+            click("accounts-add")
+            submit("Synthetic awaiting confirmation")
+            fixture.await("exact candidate reached token exchange") { fixture.aTransport.liveHeldCall(exchange) != null }
+            val reserved = requireNotNull(fixture.catalog.snapshots.value.candidate)
+            assertEquals(1, replacements.get()) // Reservation only.
+            blocked.set(true)
+            fixture.aTransport.releaseHeld()
+            waitForTag("add-account-retry")
+            assertEquals(reserved.id, raw.read().selected) // Raw replacement, without confirming durability.
+            val initialFailures = failedSyncs.get()
+            assertTrue(initialFailures >= 2)
+            click("add-account-retry")
+            fixture.await("explicit retry reached the still-failing directory barrier") { failedSyncs.get() > initialFailures }
+            compose.onNodeWithTag("add-account-retry").assertIsDisplayed()
+            compose.onNodeWithTag("add-account-cancel").assertTextEquals("Close").performClick()
+            compose.onNodeWithTag("add-account-dialog").assertDoesNotExist()
+            click("details-back")
+            compose.onNodeWithTag("dashboard").assertExists()
+            assertEquals(reserved, fixture.catalog.snapshots.value.candidate)
+            assertEquals(listOf(original), fixture.catalog.snapshots.value.entries)
+            assertEquals(original.storage.id, fixture.owner.dashboard().value?.id)
+            assertNull(fixture.owner.runtime(reserved.id))
+            assertEquals(authOnly, fixture.aTransport.counts())
+            assertTrue(enrollments.isEmpty())
+            reserved
+        }
+
+        // A fresh Activity has neither the previous ViewModel nor its dialog state.
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitConnectionScreen(compose, fixture.runtime(original))
+            openAccounts(compose)
+            click("accounts-add")
+            waitForTag("add-account-retry")
+            compose.onNodeWithTag("add-account-name").assertDoesNotExist()
+            compose.onNodeWithTag("add-open-browser").assertDoesNotExist()
+            assertEquals(candidate, fixture.catalog.snapshots.value.candidate)
+            assertEquals(authOnly, fixture.aTransport.counts())
+            blocked.set(false)
+            click("add-account-retry")
+            val admitted = fixture.receipt("first Usage saw confirmed selection") { atFirstUsage.await() }
+            val added = admitted.entries.single { it.storage == candidate }
+            awaitSelected(added)
+            compose.waitUntil(8_000) { compose.onAllNodesWithTag("add-account-dialog").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag(row(added)).assertTextEquals("Codex (Synthetic awaiting confirmation)")
+            assertEquals(candidate.id, admitted.selected)
+            assertEquals(listOf(original, added), admitted.entries)
+            assertNull(admitted.candidate)
+            assertEquals(admitted, raw.read())
+            assertEquals(2, replacements.get()) // One reservation, one selection; retries only confirm.
+            assertEquals(authOnly + mapOf(ReadOperation.USAGE.path to 1L, ReadOperation.RESET_INVENTORY.path to 1L), fixture.aTransport.counts())
+            assertTrue(fixture.bTransport.counts().isEmpty())
+            assertEquals(listOf(BackgroundRefreshTarget(requireNotNull(added.partition))), enrollments.toList())
         }
     }
 

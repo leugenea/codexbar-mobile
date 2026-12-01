@@ -41,7 +41,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Activities observe the process owner; destruction never closes its work.
-        dashboard = NativeConnection.dashboard(applicationContext)
+        val dashboardFlow = NativeConnection.dashboard(applicationContext)
+        dashboard = dashboardFlow
         transfers = NativeConnection.historyTransfers
         val management = NativeConnection.managementOwner(applicationContext)
         val add = ViewModelProvider(this)[AddAccountPresentation::class.java]
@@ -51,16 +52,16 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                val selection by dashboard.collectAsState()
+                val selection by dashboardFlow.collectAsState()
                 val root = requireNotNull(selection)
                 // Each registry slot outlives the selected UI and drains its own delayed result.
                 val metadata = management?.catalogMetadata?.collectAsState()?.value
                 val catalog = metadata?.snapshots?.collectAsState()?.value
                 val epoch = metadata?.selectionEpoch?.collectAsState()?.value ?: root
                 val exporter = historyExporter(transfers, pickerOwner)
+                // The picker retains this predicate: capture the process flow, not this Activity.
                 val importer = historyImporter(epoch, {
-                    if (management == null) dashboard.value
-                    else management.catalogMetadata.value?.selectionEpoch?.value ?: dashboard.value
+                    management?.catalogMetadata?.value?.selectionEpoch?.value ?: dashboardFlow.value
                 }, transfers, pickerOwner)
                 // Launch and recreation attach the same identity-tagged STARTED observer.
                 // Fresh restored owners remain dormant; already activated owners may resume reads.

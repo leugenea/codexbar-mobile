@@ -429,6 +429,7 @@
     <string name="account_add_auth_failed">Sign-in did not finish. The account was not added.</string>
     <string name="account_add_pending">The account could not yet be confirmed on disk.</string>
     <string name="account_add_retry">Retry confirmation</string>
+    <string name="account_add_close">Close</string>
     <string name="account_settings_title">Account settings</string>
     <string name="account_add">Add account</string>
     <string name="account_settings_required">Add an account in Account settings to view usage.</string>
