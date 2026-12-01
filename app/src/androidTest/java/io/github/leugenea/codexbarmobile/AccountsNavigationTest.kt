@@ -16,12 +16,17 @@ import io.github.leugenea.codexbarmobile.account.AccountType
 import io.github.leugenea.codexbarmobile.account.CatalogEntry
 import io.github.leugenea.codexbarmobile.account.CatalogFile
 import io.github.leugenea.codexbarmobile.account.CatalogSnapshot
+import io.github.leugenea.codexbarmobile.account.LegacyAccountSeed
+import io.github.leugenea.codexbarmobile.credentials.KeystoreCredentialStore
 import io.github.leugenea.codexbarmobile.history.HistoryAppendOutcome
+import io.github.leugenea.codexbarmobile.history.HistoryEvent
+import io.github.leugenea.codexbarmobile.history.HistoryExport
 import io.github.leugenea.codexbarmobile.transport.ReadOperation
 import io.github.leugenea.codexbarmobile.transport.TransportResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.*
@@ -44,6 +49,146 @@ class AccountsNavigationTest {
     @After fun cleanup() {
         MainActivity.browserLauncher = oldBrowser
         try { fixture.cleanup() } finally { device.restore() }
+    }
+
+    @Test fun restoredLegacyAccountContinuesThroughAddSwitchRenameAndLocalRemoval() {
+        val originalRuntime = migrateSeedAndReopenCatalog()
+        val legacy = fixture.a
+        launch().use { scenario ->
+            val restored = fixture.runtime(legacy)
+            assertNotSame(originalRuntime, restored)
+            fixture.phase(restored, ConnectionPhase.RESTORED)
+            fixture.settle(restored)
+            assertTokens(legacy, LegacyAccountSeed.ACCESS, LegacyAccountSeed.REFRESH)
+            assertNoReads()
+
+            val beforeAdd = fixture.bytes(legacy)
+            val added = addSecondAccount(legacy)
+            assertEquals(beforeAdd, fixture.bytes(legacy))
+            assertEquals(0L, fixture.aTransport.gets.get())
+
+            returnDashboard(compose, fixture.runtime(added))
+            click("account-picker"); click(pick(legacy)); awaitSelected(legacy)
+            assertEquals(legacy.storage.id, CatalogFile(File(fixture.directory, "account-catalog")).read().selected)
+            assertLegacyObservationContinued(legacy, restored)
+
+            val beforePeerManagement = fixture.bytes(legacy)
+            val peer = fixture.runtime(added)
+            openAddressedSettings(compose, added.storage.id)
+            click("account-name-edit", scroll = true)
+            compose.onNodeWithTag("account-name-input").performTextReplacement("Renamed synthetic B")
+            click("account-name-save")
+            fixture.receipt("B owner publishes the settled rename", peer) {
+                peer.accountName.first { it?.name?.text == "Renamed synthetic B" }
+            }
+            assertEquals(added.copy(name = "Renamed synthetic B"), fixture.catalog.entry(added.storage.id))
+            compose.onNodeWithTag("account-name").assertTextEquals("Renamed synthetic B")
+            awaitActivityBackTarget(scenario)
+            assertTokens(added, "synthetic-B-access", "synthetic-B-refresh")
+
+            removeAddressed(added)
+            assertEquals(legacy.storage.id, fixture.owner.dashboard().value?.id)
+            assertEquals(listOf(legacy), fixture.catalog.snapshot().entries)
+            assertEquals(beforePeerManagement, fixture.bytes(legacy))
+            assertTokens(legacy, LegacyAccountSeed.ACCESS, LegacyAccountSeed.REFRESH)
+
+            removeAddressed(legacy)
+            fixture.await("last removal publishes empty selection") { fixture.owner.dashboard().value?.id == null }
+            openAccounts(compose)
+            compose.onNodeWithText("No saved Codex accounts").assertIsDisplayed()
+            assertEquals(2L, fixture.aTransport.gets.get())
+            assertPair(fixture.bTransport, 1L)
+        }
+    }
+
+    private fun migrateSeedAndReopenCatalog(): ConnectionController {
+        val partition = fixture.prepareLegacy()
+        val seed = LegacyAccountSeed.export(fixture.directory, partition)
+        val slot = fixture.catalog.snapshot().legacySlot
+        val protectedFile = KeystoreCredentialStore.file(fixture.context, slot)
+        val ciphertext = protectedFile.readBytes()
+        val former = fixture.start()
+        val controller = requireNotNull(former.dashboard().value).controller
+        fixture.phase(controller, ConnectionPhase.RESTORED)
+        fixture.a = requireNotNull(fixture.catalog.legacyEntry())
+        assertEquals(partition, fixture.a.partition)
+        assertEquals(LegacyAccountSeed.NAME, fixture.a.name)
+        fixture.await("legacy migration selects the sole saved entry") { former.dashboard().value?.id == fixture.a.storage.id }
+        fixture.receipt("drain migrated owner before disk readback", controller) { former.shutdown() }
+
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing migrated catalog") })
+        val migrated = fixture.catalog.snapshot()
+        assertEquals(listOf(fixture.a), migrated.entries)
+        assertEquals(fixture.a.storage.id, migrated.selected)
+        assertEquals(slot, fixture.a.storage.credentialSlot)
+        assertArrayEquals(ciphertext, protectedFile.readBytes())
+        assertEquals("Retained records and full continuation", seed, LegacyAccountSeed.export(fixture.directory, partition))
+        val document = HistoryExport.decode(seed, partition)
+        assertEquals(listOf(2L, 3L), document.entries.map { it.id.ordinal })
+        assertEquals(3L, document.state.cursor.lastOrdinal)
+        fixture.aTransport.advance(4_000) // The next usage sample follows the seed's last wall-clock observation.
+        return controller
+    }
+
+    private fun addSecondAccount(legacy: CatalogEntry): CatalogEntry {
+        fixture.aTransport.tokenResponse = TransportResult.Response.bounded(200,
+            """{"access_token":"synthetic-B-access","refresh_token":"synthetic-B-refresh"}""".toByteArray())
+        openAccounts(compose)
+        compose.onNodeWithTag(row(legacy)).assertTextEquals("Codex (${LegacyAccountSeed.NAME})")
+        click("accounts-add")
+        submit("Synthetic B")
+        fixture.await("Add B durably commits its own entry and clears the candidate") {
+            val snapshot = fixture.catalog.snapshot()
+            snapshot.candidate == null && snapshot.entries.map { it.name } == listOf(legacy.name, "Synthetic B")
+        }
+        val added = fixture.catalog.snapshot().entries.single { it.name == "Synthetic B" }
+        fixture.b = added // Fixture cleanup must still know this slot after a failed removal assertion.
+        assertNotEquals(legacy.storage.credentialSlot, added.storage.credentialSlot)
+        assertNotEquals(legacy.partition, added.partition)
+        awaitSelected(added)
+        awaitNavigation("Add dialog closes after B's adoption") {
+            compose.onAllNodesWithTag("add-account-dialog").fetchSemanticsNodes().isEmpty()
+        }
+        assertTokens(added, "synthetic-B-access", "synthetic-B-refresh")
+        return added
+    }
+
+    private fun assertLegacyObservationContinued(entry: CatalogEntry, controller: ConnectionController) {
+        val partition = requireNotNull(entry.partition)
+        val page = fixture.settledDiskPage(entry)
+        assertEquals(listOf(2L, 3L), page.entries.take(2).map { it.id.ordinal })
+        val observation = requireNotNull(controller.state.value.refresh.usage.success).usage
+        val append = fixture.appends.single { it.admission.partition == partition &&
+            (it.admission.event as? HistoryEvent.Observed)?.usage === observation }
+        assertTrue(append.result is HistoryAppendOutcome.Stored)
+        assertTrue(append.admission.id.ordinal > 3L)
+        assertEquals(append.admission.id, page.lastAdmitted)
+        assertEquals(append.admission.id, page.entries.last().id)
+    }
+
+    private fun removeAddressed(entry: CatalogEntry) {
+        val controller = fixture.runtime(entry)
+        openAddressedSettings(compose, entry.storage.id)
+        click("remove-account", scroll = true)
+        click("remove-account-confirm")
+        fixture.phase(controller, ConnectionPhase.SIGNED_OUT)
+        fixture.assertRemoved(entry)
+        awaitNavigation("Removed entry's settings no longer resolves: ${entry.storage.id}") {
+            compose.onAllNodesWithTag("account-unavailable").fetchSemanticsNodes().size == 1
+        }
+    }
+
+    private fun assertTokens(entry: CatalogEntry, access: String, refresh: String) {
+        val actual = fixture.protectedReadback(entry)
+        assertArrayEquals(access.toByteArray(), actual.accessToken.copyBytes())
+        assertArrayEquals(refresh.toByteArray(), requireNotNull(actual.refreshToken).copyBytes())
+    }
+
+    private fun awaitNavigation(label: String, predicate: () -> Boolean) {
+        try { compose.waitUntil(8_000) { predicate() } }
+        catch (failure: ComposeTimeoutException) {
+            throw AssertionError("$label: selected=${fixture.catalog.snapshot().selected}, last=${fixture.owner.dashboard().value?.controller?.state?.value}", failure)
+        }
     }
 
     @Test fun pristineAccountsAndAddBeforeAuthAreDormantAndBackRestoresDashboard() {
@@ -466,7 +611,7 @@ class AccountsNavigationTest {
         val observation = controller.state.value.refresh.usage.success!!.usage
         fixture.await("selected quota reached original history") {
             fixture.appends.any { it.admission.partition == entry.partition && it.result is HistoryAppendOutcome.Stored &&
-                (it.admission.event as? io.github.leugenea.codexbarmobile.history.HistoryEvent.Observed)?.usage === observation }
+                (it.admission.event as? HistoryEvent.Observed)?.usage === observation }
         }
         assertEquals(entry.storage.id, fixture.catalog.snapshot().selected)
         compose.waitForIdle()

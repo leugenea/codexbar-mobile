@@ -3,6 +3,10 @@
 Successful explicit sign-in, durably committed Add, a manual read or explicit dashboard
 selection can enroll ordinary WorkManager periodic work for the checked **continuing local
 credential lifetime**. All eligible enrolled saved accounts retain their work when deselected.
+Eligibility requires the same continuing protected credentials and bound history. Opening
+Accounts, settings or history, or passively restoring an entry, does not create its first
+enrollment. The automatic fallback after selected-account removal requests quotas but
+does not create that fallback entry's first enrollment either.
 The target interval and initial delay are **15 minutes**, not an execution deadline.
 Connected network and battery-not-low constraints cooperate with Android; charging,
 device idle, unmetered network and battery-optimization exemptions are not required.
@@ -166,3 +170,17 @@ No standalone SQLite native engine or test-only library is asserted to ship.
   check**, including OS/vendor delay behavior. Neither emulator success nor choosing
   WorkManager waives that acceptance. Fresh-holder restoration is not literal
   process-death/reboot/force-stop execution evidence.
+
+## Physical-phone check (not run)
+
+On an owner-approved phone and candidate, explicitly activate two accounts to enroll
+them, leave one selected, and minimize the app. Without forcing a job, observe actual
+background opportunities and per-entry history across multiple periods with network and
+normal battery available. Verify the nonselected entry can settle its own observation
+without changing the dashboard selection. Repeat with battery saver/vendor restrictions
+and a network interruption, then restore eligibility. Record device/API, battery and
+network settings, elapsed timings, missed/delayed opportunities and battery usage over
+an observation window with a comparable idle baseline. Check that removing an entry
+ends its opportunities without cancelling the surviving entry's work. Keep reboot and
+force-stop observations separate from ordinary minimized timing. Do not treat 15 minutes
+as a deadline or substitute forced emulator JobScheduler execution for this check.

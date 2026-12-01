@@ -363,7 +363,8 @@ class AccountHistoryTransferTest {
 
     @Test fun admittedDormantBImportSurvivesDashboardSwitchWhileLocalHistoryReopens() {
         // Select a third entry at the cut: selecting B would itself write quota history to B.
-        val c = fixture.seedAddressed("C")
+        val cTransport = NavigationTransport()
+        val c = fixture.seedAddressed("C", cTransport)
         assertTrue(fixture.catalog.select(fixture.a.storage.id)) // Passive setup, not owner activation.
         val bPath = fixture.b.storage.historyDirectory(fixture.directory)
         val reopen = fixture.gate()
@@ -395,7 +396,7 @@ class AccountHistoryTransferTest {
         fixture.settle(originalB)
         assertEquals(fixture.b.partition, requireNotNull(originalB.historyCapability(sessionB.generation)).partition)
         originalB.usageForeground(observerB, false)
-        fixture.receipt("B last foreground detach settled", originalB) { originalB.commandsSettled() }
+        fixture.settle(originalB)
         assertNull("B storage is unbound before picker preparation", originalB.historyCapability(sessionB.generation))
         assertSame(sessionB, fixture.ready(originalB))
         assertTrue(fixture.aTransport.counts().isEmpty())
@@ -427,8 +428,8 @@ class AccountHistoryTransferTest {
             assertFalse("A→C revoked the captured pending epoch", ticket.isCurrent())
             assertTrue(transfers.importing.value)
             assertEquals(0, nativeAdmissions.get())
-            // C uses the fixture's default transport; its explicit selection is the only traffic.
-            assertReads(fixture.aTransport, 1L, "C explicit selection only")
+            assertReads(cTransport, 1L, "C explicit selection only")
+            assertTrue(fixture.aTransport.counts().isEmpty())
             assertTrue(fixture.bTransport.counts().isEmpty())
             fixture.bytes(c)
         } finally { reopen.release() }
@@ -445,7 +446,8 @@ class AccountHistoryTransferTest {
         assertEquals(c.storage.id, fixture.owner.dashboard().value?.id)
         assertEquals(beforeA, fixture.bytes(fixture.a))
         assertEquals("C retains only its selection's changes", afterCSelection, fixture.bytes(c))
-        assertReads(fixture.aTransport, 1L, "C explicit selection only, including after import/readback")
+        assertReads(cTransport, 1L, "C explicit selection only, including after import/readback")
+        assertTrue(fixture.aTransport.counts().isEmpty())
         assertTrue(fixture.bTransport.counts().isEmpty())
     }
 

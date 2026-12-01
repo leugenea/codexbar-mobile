@@ -1,12 +1,12 @@
 # Local Codex account catalog
 
-The catalog provides durable **local** entry addressing. The single process holder retains
-concrete entry-owned controller/session/credential/history/recorder stacks behind an internal
-exact-entry ingress. Construction and restoration are dormant. The Activity observes the internal
-persisted dashboard selection; [periodic workers](background-refresh.md) use the same
-retained runtimes but address an exact enrolled lifetime independently of selection.
-Account settings navigation does not select or enroll an account. A public account
-list and dashboard dropdown remain separate integration work.
+The catalog provides durable **local** entry addressing. The process holder retains
+entry-owned controller/session/credential/history/recorder stacks. The drawer's **Accounts**
+list opens exact-entry settings without selecting or enrolling that entry. A successful **Add
+account** selects only after durable admission; the top-right Usage picker changes among
+saved entries and requests the chosen entry's quotas. Construction and restoration are dormant.
+[Periodic workers](background-refresh.md) address exact enrolled lifetimes independently of
+selection. [History transfers](history-export.md) are addressed by settings, not the dashboard.
 
 ## Identity and locations
 
@@ -131,8 +131,7 @@ installation. Dismissal sends no removal command, and the existing modal-open st
 an already captured confirmation after the modal was closed. Confirmation uses the original combined
 protected/history/catalog barriers and RETAIN-then-REMOVE escalation; it does not reinterpret
 an old ticket. Nonselected removal does not activate a peer. Selected removal applies the
-stable immediate-request fallback below, including a dormant peer. These controls
-do not provide a public Add, account list or dropdown.
+stable immediate-request fallback below, including a dormant peer.
 
 The existing Connect, Cancel, browser and removal-confirm controls expose their exact
 application callback through one internal non-action semantics property. Each control
@@ -222,8 +221,57 @@ visible again. Fresh root collection also invalidates same-phase Compose/strong-
 presentation; a plain latest-ID field is not the notification mechanism. These are
 host-pass authorization checks, not atomic erasure of already-drawn pixels.
 
-Native composition cases reuse actual protected Keystore and SQLite fixtures for two
+## Assembled account-flow verification
+
+Native composition cases reuse actual protected Keystore and SQLite fixtures for
 preseeded entries, stable runtime identities, subordinate shutdown, detached rotation,
-overlapping terminal cleanup and reconstruction across incomplete barriers. Auth transports
-and faults are synthetic. Authored assertions and compilation are not native execution,
-live-provider rotation or actual process-death proof; exact-head hosted CI remains required.
+overlapping terminal cleanup and runtime reconstruction. Auth transports and faults
+are synthetic. This is coverage to verify, not a record of execution.
+
+The v0.5.0 account-flow work uses the existing version and release conventions; this
+verification does not bump the development target, authorize signing or publish a release.
+Read these cases in the current candidate's hosted connected-test XML, not just as test names
+or past green runs. Also require the existing hosted build, strict lint, JVM, combined ≥90%
+JaCoCo instruction coverage, signed fixture, CodeQL and repository/metrics checks. Review the
+actual PNGs from `AccountsNavigationTest`: `accounts-empty`, `accounts-one-unnamed`,
+`accounts-two`, `accounts-dashboard-dropdown`, `accounts-long-narrow-dark-large-font` and
+`accounts-long-scrolled-narrow-dark-large-font`. A green test report is not visual review.
+
+| Boundary | Named native cases to verify on the same candidate |
+| --- | --- |
+| Legacy migration, continuation, Add and local management | `AccountsNavigationTest.restoredLegacyAccountContinuesThroughAddSwitchRenameAndLocalRemoval` starts with legacy-format Keystore/SQLite data, reopens the durable catalog under a new owner, adds B through the UI, switches back to A, records using A's prior high-water, renames/removes B with A untouched, then removes A. `AccountCatalogMigrationTest.installedLegacyCredentialsNameRecordsAndContinuationSurviveCatalogMigrationAndRepeatedRestoration` also proves eviction metadata and continuation through the original segment. |
+| UI targeting, duplicate subscription and opposite removal direction | `AccountsNavigationTest.rowsManageExactAliasesButOnlyDropdownSelectsAndRequestsEachPeerOncePerChange` covers settings versus dashboard selection. `rejectedAddKeepsSelectionAndSuccessfulAddReattachesAndActivatesDurableAliasExactlyOnce` covers conflicting local names versus separate aliases with identical synthetic tokens. `CapturedAccountActionsTest.liveRenameAndCapturedRemovalAcrossRootABAKeepAccountAuthorityWithoutRetargeting` removes A with B untouched; `retainedCredentiallessSavedEntryCanCancelThenConfirmRemovalAndActivateDormantPeer` covers selected removal fallback and prior reauthorization retention. |
+| Late auth, read and accepted rotation | `CapturedAccountActionsTest.displayedReauthBrowserFailureCancelAndCopyStayOnAWhileBIsSelectedAndRejectSuccessor`; `CodexAdditionTest.cancellationBrowserFailureAndTimeoutRejectExactAttemptsWhileLateTerminalsCannotResurrect`; `AccountSelectionTest.heldOldUsageCannotDispatchInventoryOrPublishAfterEqualQueryABAReturn` and `acceptedRotationPersistsOnlyOriginalAAfterDisplayTransfersToB`. |
+| Export/import, delayed SAF and recreation | `AccountHistoryTransferTest.nonselectedSettingsExportAndImportUseOnlyBLocalStorageAndRemainBoundAcrossBackAndRecreation` checks real replacement and continuation readback while A is untouched. `delayedPickersCrossSelectionAndRecreationWithoutRetargetingOrReusingAnUndrainedSlot` checks Activity Result registry recreation and late delivery. `admittedDormantBImportSurvivesDashboardSwitchWhileLocalHistoryReopens` proves dormant B reopens for its already admitted import without borrowing A or C. These transfer cases complement the migrated UI journey without repeating the picker fault matrix in it. |
+| Activity and owner lifetimes | `AccountSelectionDisplayTest.recreationAndCreatedSavedStateKeepRootIdentityWhileOldStopsCannotReleasePeerOrSuccessor` checks Activity recreation with the same root; the legacy journey drains and reconstructs the owner to test durable restoration. Neither kills the Android process. |
+| Cold background targeting and legacy enrollment | `PeriodicUsageRefreshTest.coldSystemJobUsesOnlyNonselectedEnrolledAccountAndNeverBorrowsSelection` and `workerFirstLegacyUpgradeAdoptsAnInitiallyUnresolvedLifetimeWithoutReplacingWork` check cold owner restoration and exact job/lifetime routing, not Android process death or natural scheduling cadence. |
+
+### Separate manual checks — not run as part of this verification
+
+Use only an owner-approved device, APKs and test accounts. Keep secrets, device codes,
+real labels, private usage data and exports out of reports. Record sanitized observations,
+APK hashes, source revision, device/API and outcomes in the issue or review, not this file.
+
+1. **Actual APK update:** install a compatible earlier single-account APK, create A's local
+   name and several retained observations, and record a private baseline export. Install the
+   exact signed candidate over it without uninstalling or clearing data. The two APKs need
+   the same application ID and signing certificate and an update-compatible version code.
+   Check A is selected with its prior label, usable sign-in and retained entries/continuation;
+   record a new observation after the old high-water. Add B, explicitly switch, rename and
+   export/import from addressed settings, then remove each entry. Repeat from an intact
+   baseline for the opposite removal order and check the remaining entry's sign-in and history.
+   The native seed is not an APK install/update. CI's unsigned APK and fixture signature do
+   not supply this signed pair.
+2. **Real Codex:** complete device-code sign-in in the system browser and verify quota reads
+   for each entry. Exercise a real refresh/rotation through the normal session flow; confirm
+   the rotated session still reads after restart and the peer keeps its own sign-in/history.
+   If rotation was not actually observed, leave it unverified. Synthetic transport only proves
+   app-side targeting and persistence; live success still does not verify provider identity.
+3. **OS process kill:** with a committed selection, background and kill the Android process,
+   confirm the previous PID is gone and relaunch. Check selection, protected session and
+   history restore; navigation alone must not trigger first activation or enrollment. Repeat
+   with device sign-in or a file picker pending and verify the lost in-memory operation is
+   not resumed or redirected to another entry; restart the operation explicitly. Activity
+   recreation, finish/relaunch and in-process holder reconstruction are not this test.
+4. **Physical scheduling and battery:** follow the
+   [physical-phone procedure](background-refresh.md#physical-phone-check-not-run).
