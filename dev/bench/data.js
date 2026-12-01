@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796138204128,
+  "lastUpdate": 1796138209259,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -7709,6 +7709,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/efcd7e8d2cc4a489b88db57a73adbade98b122fa"
         },
         "date": 1795862840692,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7dac2be9fbd3ee737d6f21e46cff0f060049881d",
+          "message": "Add account management and dashboard account selection (#269)\n\nPart of #246. Separate addressed account management from dashboard selection, and preserve exact history and Add ownership across navigation and recreation.",
+          "timestamp": "2026-12-01T18:16:00+03:00",
+          "tree_id": "d31f3bccd444bb7c03ccf8f54a997db1f4bd8aac",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/7dac2be9fbd3ee737d6f21e46cff0f060049881d"
+        },
+        "date": 1796138208716,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
