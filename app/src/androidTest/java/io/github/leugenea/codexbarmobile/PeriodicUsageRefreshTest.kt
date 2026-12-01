@@ -125,7 +125,7 @@ class PeriodicUsageRefreshTest {
             val targetB = BackgroundRefreshTarget(requireNotNull(f.b.partition))
             f.phase(a, ConnectionPhase.RESTORED); f.phase(b, ConnectionPhase.RESTORED)
             val observer = f.observer()
-            assertSame(b, f.owner.settings(f.b.storage.id)?.controller)
+            assertSame(b, f.receipt("exact B settings") { f.owner.settings(f.b.storage.id) }?.controller)
             assertTrue(activeWork().isEmpty())
             f.select(f.b); f.phase(b, ConnectionPhase.OBSERVED)
             val workB = unique(targetB).single().id

@@ -85,6 +85,8 @@ internal class ConnectionController(
     private var historyRestore: Job? = null
     private var historyImport: Deferred<HistoryImportOutcome>? = null
     private var backgroundHistoryInterests = 0
+    private var localHistoryInterests = 0
+    private var pauseAfterLocalHistory = false
     private var backgroundSession: SessionGeneration? = null
     private var retryRestoreAt: Long? = null
     private var closed = false
@@ -389,7 +391,7 @@ internal class ConnectionController(
         if (history?.confirmedLifetime(active) == null) {
             resumeHistory()
             try { historyRestore?.join() } finally {
-                if (!usageRefresh.hasForegroundObservers && backgroundHistoryInterests == 0) history?.pauseRuntime()
+                if (!usageRefresh.hasForegroundObservers && backgroundHistoryInterests == 0) pauseHistoryRuntime()
             }
         }
         return backgroundGeneration(owner, expected)
@@ -448,11 +450,15 @@ internal class ConnectionController(
         backgroundHistoryInterests--
         historyRecorder.background(false)
         if (backgroundHistoryInterests == 0) backgroundSession = null
-        if (!usageRefresh.hasForegroundObservers && backgroundHistoryInterests == 0) history?.pauseRuntime()
+        if (!usageRefresh.hasForegroundObservers && backgroundHistoryInterests == 0) pauseHistoryRuntime()
     }
 
     private fun pauseHistoryIfUnobserved() {
-        if (!usageRefresh.foregroundEligible && backgroundHistoryInterests == 0) history?.pauseRuntime()
+        if (!usageRefresh.foregroundEligible && backgroundHistoryInterests == 0) pauseHistoryRuntime()
+    }
+
+    private fun pauseHistoryRuntime() {
+        if (localHistoryInterests == 0) history?.pauseRuntime() else pauseAfterLocalHistory = true
     }
 
     private fun deferredBackground() = BackgroundRefreshOutcome.Rejected(
@@ -518,6 +524,45 @@ internal class ConnectionController(
         historyRecorder.observe(request, expected)
     }
 
+    /** Local SAF interest pins only the existing storage port, never the quota observer or recorder admission. */
+    private suspend fun <T> withLocalHistory(active: SessionGeneration, block: suspend () -> T?): T? {
+        if (closed || cleanupPending() || generation !== active || history == null) return null
+        if (!usageRefresh.hasForegroundObservers && backgroundHistoryInterests == 0 && historyCapability(active) == null)
+            pauseAfterLocalHistory = true
+        localHistoryInterests++
+        try {
+            resumeHistory()
+            historyRestore?.join()
+            if (closed || cleanupPending() || generation !== active) return null
+            return block()
+        } finally {
+            localHistoryInterests--
+            if (localHistoryInterests == 0 && pauseAfterLocalHistory) {
+                pauseAfterLocalHistory = false
+                if (!usageRefresh.hasForegroundObservers && backgroundHistoryInterests == 0) history.pauseRuntime()
+            }
+        }
+    }
+
+    internal suspend fun exportLocalHistory(appVersion: String, at: java.time.Instant,
+        allowed: (SessionGeneration) -> Boolean): String? = withContext(mutationDispatcher) {
+        val active = generation?.takeIf(allowed) ?: return@withContext null
+        withLocalHistory(active) export@{
+            if (!allowed(active)) return@export null
+            val access = historyCapability(active) ?: return@export null
+            val result = withContext(storageDispatcher) { access.exportHistory(appVersion, at) }
+            result.takeIf { generation === active && historyCapability(active) === access && !closed }
+        }
+    }
+
+    internal suspend fun localHistoryImportTarget(allowed: (SessionGeneration) -> Boolean): HistoryImportTarget? =
+        withContext(mutationDispatcher) {
+            val active = generation?.takeIf(allowed) ?: return@withContext null
+            withLocalHistory(active) {
+                if (!allowed(active)) null else historyCapability(active)?.let { HistoryImportTarget(active, it.partition) }
+            }
+        }
+
     /** Prepare while foreground authority is live, before SAF temporarily backgrounds the app. */
     internal suspend fun exportHistory(appVersion: String, exportedAt: java.time.Instant,
         canPrepare: (SessionGeneration) -> Boolean = { true }): String? = withContext(mutationDispatcher) {
@@ -536,24 +581,27 @@ internal class ConnectionController(
 
     /** SAF may retire runtime access, but must never redirect a predecessor file to a new login. */
     internal suspend fun importHistory(target: HistoryImportTarget, text: String, now: java.time.Instant,
-        canAdmit: () -> Boolean = { true }): HistoryImportOutcome = withContext(mutationDispatcher) {
+        local: Boolean = false, canAdmit: () -> Boolean = { true }): HistoryImportOutcome = withContext(mutationDispatcher) {
         if (!canAdmit()) return@withContext HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED)
         if (historyImport?.isActive == true) return@withContext HistoryImportOutcome.Unavailable(HistoryUnavailable.WRITE_FAILURE)
         // The selection check and admission share the owner lane. Once admitted, only
         // the original controller's generation/partition and existing recorder fences apply.
         ownerScope.async(start = CoroutineStart.UNDISPATCHED) {
             ensureActive()
-            performHistoryImport(target, text, now)
+            if (!local) performHistoryImport(target, text, now)
+            else withLocalHistory(target.generation) {
+                performHistoryImport(target, text, now, local = true)
+            } ?: HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED)
         }.also { historyImport = it }.await()
     }
 
-    private suspend fun performHistoryImport(target: HistoryImportTarget, text: String, now: java.time.Instant): HistoryImportOutcome {
+    private suspend fun performHistoryImport(target: HistoryImportTarget, text: String, now: java.time.Instant, local: Boolean = false): HistoryImportOutcome {
         historyRestore?.join()
         val access = historyCapability(target.generation)
         if (closed || cleanupPending() || generation !== target.generation || access?.partition != target.partition) {
             return HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED)
         }
-        return historyRecorder.importHistory(requireNotNull(access), text, now)
+        return historyRecorder.importHistory(requireNotNull(access), text, now, local)
     }
 
     internal fun currentHistoryDisplayContext() = historyRecorder.currentDisplayContext()

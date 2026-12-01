@@ -1,15 +1,14 @@
 package io.github.leugenea.codexbarmobile
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
@@ -19,14 +18,18 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.github.leugenea.codexbarmobile.account.CatalogSnapshot
+import io.github.leugenea.codexbarmobile.auth.AuthState
 import io.github.leugenea.codexbarmobile.history.*
 import io.github.leugenea.codexbarmobile.usage.WindowKind
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 internal enum class DashboardRoute(val title: Int) {
     DASHBOARD(R.string.dashboard_title),
     LOCAL_HISTORY_DETAILS(R.string.drawer_history),
     CONNECTION_DETAILS(R.string.drawer_connection),
+    ACCOUNTS(R.string.accounts_title),
     ACCOUNT_SETTINGS(R.string.account_settings_title),
 }
 
@@ -35,69 +38,157 @@ internal fun allowedDashboardRoute(requested: DashboardRoute, diagnosticsEnabled
     when (requested) {
         DashboardRoute.LOCAL_HISTORY_DETAILS, DashboardRoute.CONNECTION_DETAILS ->
             if (diagnosticsEnabled) requested else DashboardRoute.DASHBOARD
-        DashboardRoute.DASHBOARD, DashboardRoute.ACCOUNT_SETTINGS -> requested
+        DashboardRoute.DASHBOARD, DashboardRoute.ACCOUNTS, DashboardRoute.ACCOUNT_SETTINGS -> requested
     }
 
-/** Only ephemeral presentation choices; no saved account, payload, cursor or capability. */
+/** Routes and drafts are transient. Only an in-flight Add reopens its exact handle after recreation. */
 @Composable
-internal fun ConnectionScreen(state: ConnectionState, controller: ConnectionController, openBrowser: () -> Unit,
-    observer: HistoryUiObserver?, selection: DashboardSelection, exporter: HistoryExporter, importer: HistoryImporter) {
-    var selectedRoute by remember(controller) { mutableStateOf(DashboardRoute.DASHBOARD) }
-    // Normalize before Back, history interest, header and content; never render a denied route.
+internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRuntimeOwner?, catalog: CatalogSnapshot?,
+    add: AddAccountPresentation, observer: HistoryUiObserver?, exporter: HistoryExporter, importer: HistoryImporter,
+    openBrowser: (ConnectionController, ConnectionState) -> Unit, openAddBrowser: (CodexAddition, AuthState.AwaitingUser) -> Unit) {
+    var selectedRoute by remember { mutableStateOf(if (add.observing) DashboardRoute.ACCOUNTS else DashboardRoute.DASHBOARD) }
+    var requestedSettings by remember { mutableStateOf<UUID?>(null) }
+    var showAdd by remember { mutableStateOf(add.observing) }
+    var selecting by remember { mutableStateOf(false) }
+    val accountScroll = remember { LazyListState() }
     val route = allowedDashboardRoute(selectedRoute, BuildConfig.DEBUG)
-    val drawer = remember(controller) { DrawerState(DrawerValue.Closed) }
+    val drawer = remember { DrawerState(DrawerValue.Closed) }
     val scope = rememberCoroutineScope()
+    val snackbars = remember { SnackbarHostState() }
+    val selectFailed = stringResource(R.string.account_picker_failed)
+    val accountsRoute = if (owner == null) DashboardRoute.ACCOUNT_SETTINGS else DashboardRoute.ACCOUNTS
+    val back: () -> Unit = {
+        selectedRoute = if (route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) DashboardRoute.ACCOUNTS else DashboardRoute.DASHBOARD
+        requestedSettings = null
+    }
+    LaunchedEffect(add.added) { if (add.added) showAdd = false }
     BackHandler(drawer.isOpen || route != DashboardRoute.DASHBOARD) {
-        if (drawer.isOpen) scope.launch { drawer.close() } else selectedRoute = DashboardRoute.DASHBOARD
+        if (drawer.isOpen) scope.launch { drawer.close() } else back()
     }
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
-        DetailDrawer(route) { selectedRoute = it; scope.launch { drawer.close() } }
+        DetailDrawer(route, accountsRoute) {
+            requestedSettings = null; selectedRoute = it
+            scope.launch { drawer.close() }
+        }
     }) {
-        ConnectionRoute(state, controller, route, openBrowser, observer, exporter, importer, selection,
-            { scope.launch { drawer.open() } }, { selectedRoute = DashboardRoute.DASHBOARD },
-            { selectedRoute = DashboardRoute.ACCOUNT_SETTINGS })
+        Box(Modifier.fillMaxSize()) {
+            val header: @Composable () -> Unit = {
+                RouteHeader(route, { scope.launch { drawer.open() } }, back, route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) {
+                    if (owner == null) Box(Modifier.size(48.dp).testTag("chatgpt-brand")
+                        .clearAndSetSemantics { hideFromAccessibility() }, contentAlignment = Alignment.Center) { CodexMark() }
+                    else AccountDropdown(catalog, selection.id, selecting) { id ->
+                        if (!selecting) {
+                            selecting = true
+                            scope.launch {
+                                try { if (!owner.select(id)) snackbars.showSnackbar(selectFailed) }
+                                finally { selecting = false }
+                            }
+                        }
+                    }
+                }
+            }
+            key(selection) {
+                // The selected account's state and history must not carry a predecessor frame.
+                val controller = selection.controller
+                val state = controller.state.collectAsState().value
+                val source = collectedHistory(controller, observer)
+                val authority = selection.historyContext()
+                val periods = authority?.periods ?: CurrentHistoryPeriods()
+                var kind by remember(controller, source.generation) { mutableStateOf(WindowKind.FIVE_HOUR) }
+                var after by remember(controller, source.generation, route) { mutableStateOf<ObservationId?>(null) }
+                val navigation = HistoryNavigation(kind, after)
+                val current = HistoryPresentationRequest.Current(periods.fiveHour.window, periods.weekly.window)
+                ObserveHistoryRequest(controller, authority, routeRequest(route, current, navigation), source.request)
+                if (route == DashboardRoute.ACCOUNT_SETTINGS && owner == null) {
+                    val access = HistoryTransferAccess(controller, state, false, selection::isCurrent)
+                    DetailPage(route, header) {
+                        AccountSettingsScreen(state, controller, { openBrowser(controller, state) }, exporter, importer, access,
+                            authority?.generation != null && source.partition != null)
+                    }
+                } else if (route != DashboardRoute.ACCOUNTS && route != DashboardRoute.ACCOUNT_SETTINGS) {
+                    val openAccounts = { selectedRoute = accountsRoute }
+                    DashboardRefresh(route == DashboardRoute.DASHBOARD, state, { controller.readUsage() }) {
+                        DetailPage(route, header) {
+                            when (route) {
+                                DashboardRoute.DASHBOARD -> DashboardScreen(state, openAccounts, owner != null, source, current, authority, observer, selection)
+                                DashboardRoute.LOCAL_HISTORY_DETAILS -> {
+                                    val display = historyForDisplay(source, navigation.query, authority)
+                                    SideEffect { observer?.projected(source, display, state.refresh.evaluatedAt) }
+                                    StoredHistoryContent(navigation, display, state.refresh.evaluatedAt, { kind = it.kind }, { after = it })
+                                }
+                                DashboardRoute.CONNECTION_DETAILS -> Column(Modifier.testTag("connection-details")) {
+                                    ConnectionContent(state, controller, openAccounts, owner != null)
+                                }
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+            }
+            if (route == DashboardRoute.ACCOUNTS && owner != null) {
+                AccountsScreen(catalog, add.busy, accountScroll, { id ->
+                    requestedSettings = id
+                    selectedRoute = DashboardRoute.ACCOUNT_SETTINGS
+                }, { add.open(owner); showAdd = true }, header)
+                if (showAdd) AddAccountDialog(add, owner, openAddBrowser) { showAdd = false }
+            }
+            if (route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) key(owner, requestedSettings) {
+                val id = requestedSettings
+                var target by remember { mutableStateOf<AccountSettingsHandle?>(null) }
+                var resolving by remember { mutableStateOf(true) }
+                LaunchedEffect(id) {
+                    target = id?.let { owner.settings(it) }
+                    resolving = false
+                }
+                val bound = target
+                val entry = catalog?.entries?.firstOrNull { it.storage.id == id }
+                DetailPage(route, header) {
+                    if (resolving && entry != null) {
+                        Text(stringResource(R.string.account_settings_resolving), Modifier.testTag("account-settings-resolving"))
+                    } else if (bound == null || entry == null || !bound.isCurrent()) {
+                        Text(stringResource(R.string.account_unavailable), Modifier.testTag("account-unavailable"))
+                    } else {
+                        val controller = bound.controller
+                        val state = controller.state.collectAsState().value
+                        val access = HistoryTransferAccess(controller, state, true, bound.isCurrent)
+                        val historyReady = entry.partition != null && access.generation != null
+                        Box(Modifier.testTag("settings-address-${bound.id}")) {
+                            AccountSettingsScreen(state, controller, { openBrowser(controller, state) }, exporter, importer, access, historyReady)
+                        }
+                    }
+                }
+            }
+            SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter))
+        }
     }
 }
 
 @Composable
-private fun DetailDrawer(route: DashboardRoute, select: (DashboardRoute) -> Unit) {
+private fun DetailDrawer(route: DashboardRoute, accountsRoute: DashboardRoute, select: (DashboardRoute) -> Unit) {
     ModalDrawerSheet(Modifier.testTag("details-drawer")) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Spacer(Modifier.height(24.dp))
             listOf(DashboardRoute.LOCAL_HISTORY_DETAILS, DashboardRoute.CONNECTION_DETAILS)
                 .filter { allowedDashboardRoute(it, BuildConfig.DEBUG) == it }.forEach { destination ->
-                NavigationDrawerItem(label = { Text(stringResource(destination.title)) },
-                    selected = route == destination, onClick = { select(destination) },
+                NavigationDrawerItem(label = { Text(stringResource(destination.title)) }, selected = route == destination,
+                    onClick = { select(destination) },
                     modifier = Modifier.padding(horizontal = 12.dp).heightIn(min = 48.dp).testTag("drawer-${destination.name}"))
             }
         }
-        NavigationDrawerItem(label = { Text(stringResource(R.string.account_settings_title)) },
-            selected = route == DashboardRoute.ACCOUNT_SETTINGS, onClick = { select(DashboardRoute.ACCOUNT_SETTINGS) },
-            modifier = Modifier.padding(12.dp).heightIn(min = 48.dp).testTag("drawer-ACCOUNT_SETTINGS"))
+        NavigationDrawerItem(label = { Text(stringResource(accountsRoute.title)) },
+            selected = route == DashboardRoute.ACCOUNTS || route == DashboardRoute.ACCOUNT_SETTINGS,
+            onClick = { select(accountsRoute) },
+            modifier = Modifier.padding(12.dp).heightIn(min = 48.dp).testTag("drawer-${accountsRoute.name}"))
     }
 }
 
 @Composable
-private fun ConnectionRoute(state: ConnectionState, controller: ConnectionController, route: DashboardRoute,
-    openBrowser: () -> Unit, observer: HistoryUiObserver?, exporter: HistoryExporter, importer: HistoryImporter, selection: DashboardSelection, openDrawer: () -> Unit, back: () -> Unit, openAccountSettings: () -> Unit) {
-    val source = collectedHistory(controller, observer)
-    // Collection triggers a pass; this actual volatile slot is the permission on that pass.
-    val authority = selection.historyContext()
-    val periods = authority?.periods ?: CurrentHistoryPeriods()
-    var kind by remember(controller, source.generation) { mutableStateOf(WindowKind.FIVE_HOUR) }
-    var after by remember(controller, source.generation, route) { mutableStateOf<ObservationId?>(null) }
-    val navigation = HistoryNavigation(kind, after)
-    val current = HistoryPresentationRequest.Current(periods.fiveHour.window, periods.weekly.window)
-    val request = routeRequest(route, current, navigation)
-    ObserveHistoryRequest(controller, authority, request, source.request)
+private fun DetailPage(route: DashboardRoute, header: @Composable () -> Unit, body: @Composable () -> Unit) {
     val scroll = key(route) { rememberScrollState() }
-    DashboardRefresh(route == DashboardRoute.DASHBOARD, state, { controller.readUsage() }) {
-        Column(Modifier.fillMaxSize().testTag("connection-screen").verticalScroll(scroll).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(if (route == DashboardRoute.DASHBOARD) 4.dp else 20.dp)) {
-            RouteHeader(route, openDrawer, back)
-            RouteContent(route, state, controller, openBrowser, openAccountSettings, source, authority, current, navigation, observer, exporter, importer,
-                selection, { kind = it.kind }, { after = it })
-        }
+    Column(Modifier.fillMaxSize().testTag("connection-screen").verticalScroll(scroll).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (route == DashboardRoute.DASHBOARD) 4.dp else 20.dp)) {
+        header()
+        body()
     }
 }
 
@@ -105,11 +196,12 @@ private fun routeRequest(route: DashboardRoute, current: HistoryPresentationRequ
     when (route) {
         DashboardRoute.DASHBOARD -> current
         DashboardRoute.LOCAL_HISTORY_DETAILS -> HistoryPresentationRequest.Page(navigation.query)
-        DashboardRoute.CONNECTION_DETAILS, DashboardRoute.ACCOUNT_SETTINGS -> HistoryPresentationRequest.Idle
+        DashboardRoute.CONNECTION_DETAILS, DashboardRoute.ACCOUNTS, DashboardRoute.ACCOUNT_SETTINGS -> HistoryPresentationRequest.Idle
     }
 
 @Composable
-private fun RouteHeader(route: DashboardRoute, openDrawer: () -> Unit, back: () -> Unit) {
+private fun RouteHeader(route: DashboardRoute, openDrawer: () -> Unit, back: () -> Unit, backToAccounts: Boolean,
+    dropdown: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().testTag("route-header"), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         val menu = stringResource(R.string.dashboard_menu)
@@ -118,30 +210,10 @@ private fun RouteHeader(route: DashboardRoute, openDrawer: () -> Unit, back: () 
         }
         Text(stringResource(route.title), style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.weight(1f).testTag("route-title").semantics { heading() })
-        if (route == DashboardRoute.DASHBOARD) Box(Modifier.size(48.dp).testTag("chatgpt-brand")
-            .clearAndSetSemantics { hideFromAccessibility() }, contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.ic_chatgpt), contentDescription = null, modifier = Modifier.size(24.dp),
-                tint = if (isSystemInDarkTheme()) Color.White else Color.Black)
-        }
+        if (route == DashboardRoute.DASHBOARD) dropdown()
     }
     if (route != DashboardRoute.DASHBOARD) TextButton(onClick = back,
-        modifier = Modifier.heightIn(min = 48.dp).testTag("details-back")) { Text(stringResource(R.string.dashboard_back)) }
-}
-
-@Composable
-private fun RouteContent(route: DashboardRoute, state: ConnectionState, controller: ConnectionController,
-    browser: () -> Unit, openAccountSettings: () -> Unit, source: HistoryGraphSnapshot, authority: HistoryDisplayContext?, current: HistoryPresentationRequest.Current,
-    navigation: HistoryNavigation, observer: HistoryUiObserver?, exporter: HistoryExporter, importer: HistoryImporter,
-    selection: DashboardSelection, kind: (HistoryNavigation) -> Unit, page: (ObservationId?) -> Unit) {
-    when (route) {
-        DashboardRoute.DASHBOARD -> DashboardScreen(state, openAccountSettings, source, current, authority, observer, selection)
-        DashboardRoute.LOCAL_HISTORY_DETAILS -> {
-            val display = historyForDisplay(source, navigation.query, authority)
-            SideEffect { observer?.projected(source, display, state.refresh.evaluatedAt) }
-            StoredHistoryContent(navigation, display, state.refresh.evaluatedAt, kind, page)
-        }
-        DashboardRoute.CONNECTION_DETAILS -> Column(Modifier.testTag("connection-details")) { ConnectionContent(state, controller, openAccountSettings) }
-        DashboardRoute.ACCOUNT_SETTINGS -> AccountSettingsScreen(state, controller, browser, exporter, importer,
-            authority?.generation != null && source.partition != null)
+        modifier = Modifier.heightIn(min = 48.dp).testTag("details-back")) {
+        Text(stringResource(if (backToAccounts) R.string.accounts_back else R.string.dashboard_back))
     }
 }

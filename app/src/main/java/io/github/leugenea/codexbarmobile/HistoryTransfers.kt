@@ -13,7 +13,13 @@ import java.time.Instant
 
 /** A lifetime ticket, not a retained foreground capability or permission to target a successor. */
 internal class HistoryImportTarget(val generation: SessionGeneration, val partition: HistoryPartition)
-internal class HistoryImportPicker(val selection: DashboardSelection, val target: HistoryImportTarget, val label: String?)
+internal class HistoryTransferAccess(val controller: ConnectionController, displayed: ConnectionState,
+    val local: Boolean, addressCurrent: () -> Boolean) {
+    val generation = (controller.session.snapshot() as? SessionResult.Ready)?.envelope?.generation
+    val isCurrent = { addressCurrent() && displayed.operation === controller.accountRemoval }
+}
+internal class HistoryImportPicker(val access: HistoryTransferAccess, val target: HistoryImportTarget,
+    val label: String?, val isCurrent: () -> Boolean)
 internal class HistoryImportSelection(val picker: HistoryImportPicker, val text: String)
 internal class DetachedHistoryExport(val text: String, val label: String)
 
@@ -28,12 +34,12 @@ internal class HistoryTransfers {
 
     fun confirm(displayed: HistoryImportSelection, report: (HistoryImportOutcome) -> Unit) {
         val picker = displayed.picker
-        if (!confirmation.compareAndSet(displayed, null) || !picker.selection.isCurrent()) return
+        if (!confirmation.compareAndSet(displayed, null) || !picker.isCurrent()) return
         importing.value = true
         scope.launch {
             try {
-                report(picker.selection.controller.importHistory(picker.target, displayed.text,
-                    Instant.now(), picker.selection::isCurrent))
+                report(picker.access.controller.importHistory(picker.target, displayed.text,
+                    Instant.now(), picker.access.local, picker.isCurrent))
             } finally { importing.value = false }
         }
     }

@@ -40,6 +40,13 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     private var uncertainty = Uncertainty.NONE
     private val published = MutableStateFlow(initial)
     val snapshots: StateFlow<CatalogSnapshot> = published
+    private val epochs = MutableStateFlow(Any())
+    val selectionEpoch: StateFlow<Any> = epochs
+
+    private fun publishConfirmed(snapshot: CatalogSnapshot) {
+        if (published.value.selected != snapshot.selected) epochs.value = Any()
+        published.value = snapshot
+    }
     @Synchronized fun snapshot() = state.copy(entries = state.entries.toList())
 
     /** An uncertain Add can neither change a confirmed peer binding nor prove a target absent. */
@@ -277,7 +284,7 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
             file.write(next)
             if (readback) check(file.read() == next)
             state = next
-            published.value = next
+            publishConfirmed(next)
         }
         catch (failure: Exception) {
             uncertainty = onFailure
@@ -308,7 +315,7 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         file.sync()
         state = confirmed
         uncertainty = Uncertainty.NONE
-        published.value = confirmed
+        publishConfirmed(confirmed)
     }
 
     companion object {

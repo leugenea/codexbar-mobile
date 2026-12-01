@@ -231,15 +231,18 @@ internal class UsageHistoryRecorder(
 
     /** Owner-lane barrier: drain the admitted read/append pair before replacement, then reread.
      * No recorder can carry a pre-import N+1 across the replacement transaction. */
-    suspend fun importHistory(access: HistoryRuntimeAccess, text: String, now: java.time.Instant): HistoryImportOutcome {
+    suspend fun importHistory(access: HistoryRuntimeAccess, text: String, now: java.time.Instant, local: Boolean = false): HistoryImportOutcome {
         val current = binding?.takeIf { it.access === access && !it.revoked }
-            ?: return HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED)
+        if (!local && current == null) return HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED)
         if (replacing) return HistoryImportOutcome.Unavailable(HistoryUnavailable.WRITE_FAILURE)
         replacing = true
         return try {
             worker?.join()
             val result = withContext(storageDispatcher) { access.importHistory(text, now) }
-            if (result == HistoryImportOutcome.Imported && binding === current && !current.revoked) select(request)
+            // The account may become the visible dashboard while native replacement is suspended.
+            // Refresh only the exact access used to replace, never a successor.
+            val refresh = if (local) binding?.takeIf { it.access === access } else current?.takeIf { binding === it }
+            if (result == HistoryImportOutcome.Imported && refresh != null && !refresh.revoked) select(request)
             result
         } finally {
             replacing = false

@@ -9,6 +9,7 @@ class DashboardUiPolicyTest {
             DashboardRoute.DASHBOARD to DashboardRoute.DASHBOARD,
             DashboardRoute.LOCAL_HISTORY_DETAILS to DashboardRoute.DASHBOARD,
             DashboardRoute.CONNECTION_DETAILS to DashboardRoute.DASHBOARD,
+            DashboardRoute.ACCOUNTS to DashboardRoute.ACCOUNTS,
             DashboardRoute.ACCOUNT_SETTINGS to DashboardRoute.ACCOUNT_SETTINGS,
         )) {
             val allowed = allowedDashboardRoute(requested, diagnosticsEnabled = false)

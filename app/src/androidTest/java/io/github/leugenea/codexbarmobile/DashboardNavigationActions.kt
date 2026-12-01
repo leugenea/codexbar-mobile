@@ -3,6 +3,7 @@ package io.github.leugenea.codexbarmobile
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import io.github.leugenea.codexbarmobile.history.*
+import java.util.UUID
 import io.github.leugenea.codexbarmobile.usage.WindowKind
 
 /** Idempotent route commands based on the live UI, never on asynchronous recorder query state. */
@@ -28,10 +29,32 @@ internal fun openDetailRoute(compose: ComposeTestRule, owner: ConnectionControll
     settleConnectionCommands(compose, owner, "$route effect owner receipt")
 }
 
+internal fun openAccounts(compose: ComposeTestRule) {
+    if (compose.onAllNodesWithTag("accounts-screen").fetchSemanticsNodes().isNotEmpty()) return
+    compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("route-header"))
+    compose.onNodeWithTag("open-drawer").performClick()
+    compose.onNodeWithTag("drawer-ACCOUNTS").assertTextEquals("Accounts").performClick()
+    compose.waitUntil(8_000) { compose.onAllNodesWithTag("accounts-screen").fetchSemanticsNodes().size == 1 }
+}
+
+internal fun openAddressedSettings(compose: ComposeTestRule, id: UUID) {
+    val tag = "settings-address-$id"
+    if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
+    openAccounts(compose)
+    compose.onNodeWithTag("accounts-list").performScrollToNode(hasTestTag("account-row-$id"))
+    compose.onNodeWithTag("account-row-$id").performClick()
+    compose.waitUntil(8_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1 }
+}
+
 internal fun returnDashboard(compose: ComposeTestRule, owner: ConnectionController) {
     if (compose.onAllNodesWithTag("dashboard").fetchSemanticsNodes().isEmpty()) {
-        compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("details-back"))
-        compose.onNodeWithTag("details-back").performClick()
+        if (compose.onAllNodesWithTag("accounts-screen").fetchSemanticsNodes().isEmpty()) {
+            compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("details-back"))
+            compose.onNodeWithTag("details-back").performClick()
+        }
+        if (compose.onAllNodesWithTag("accounts-screen").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithTag("details-back").performClick()
+        }
         try { compose.waitUntil(8_000) { compose.onAllNodesWithTag("dashboard").fetchSemanticsNodes().size == 1 } }
         catch (error: ComposeTimeoutException) { throw AssertionError("Dashboard return: last=${owner.state.value}", error) }
         compose.waitForIdle()

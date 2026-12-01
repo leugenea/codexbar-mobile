@@ -79,7 +79,7 @@ def observe_ui(run, reports, clock, wait):
     """Actual unmodified, nondebuggable release; no credentials or injected owner/flags."""
     scenes = []
 
-    def snapshot(label, ready, *, scroll=False):
+    def snapshot(label, ready):
         deadline = clock() + 25
         for attempt in range(1, 6):
             # A platform dump can print an error with exit zero: never pull a previous scene.
@@ -105,16 +105,7 @@ def observe_ui(run, reports, clock, wait):
                 return tree
             if clock() >= deadline:
                 break
-            if scroll:
-                containers = [n for n in tree.iter('node') if n.get('package') == PACKAGE and n.get('scrollable') == 'true']
-                if len(containers) != 1:
-                    raise ValueError('Release Account settings must have one owning scroll container')
-                left, top, right, bottom = ui_bounds(containers[0])
-                x = (left + right) // 2
-                run(f'{label}-scroll-{attempt}', 'shell', 'input', 'swipe', x, top + (bottom - top) * 4 // 5,
-                    x, top + (bottom - top) // 5, 300, seconds=5)
-            else:
-                wait(1)
+            wait(1)
         raise ValueError('Release UI readiness deadline: ' + label)
 
     def enabled(tree, label, expected=True):
@@ -128,20 +119,31 @@ def observe_ui(run, reports, clock, wait):
         left, top, right, bottom = ui_bounds(node)
         run('tap-' + label.lower().replace(' ', '-'), 'shell', 'input', 'tap', (left + right) // 2, (top + bottom) // 2)
 
+    def text(tree, label):
+        return any(n.get('package') == PACKAGE and n.get('text') == label for n in tree.iter('node'))
+
     def dashboard(tree):
-        return enabled(tree, 'Open details menu') and enabled(tree, 'Account settings') and ui_action(tree, 'Close navigation menu') is None
+        return (ui_action(tree, 'Close navigation menu') is None and enabled(tree, 'Open details menu')
+                and enabled(tree, 'Accounts') and not text(tree, 'No saved Codex accounts'))
+
+    def empty_accounts(tree):
+        return (text(tree, 'No saved Codex accounts') and enabled(tree, 'Add account')
+                and ui_action(tree, 'Account settings') is None)
 
     tree = snapshot('release-dashboard', dashboard)
     tap(tree, 'Open details menu')
-    tree = snapshot('release-drawer', lambda t: enabled(t, 'Account settings') and enabled(t, 'Close navigation menu'))
-    tap(tree, 'Account settings')
-    snapshot('release-account-history-tools', lambda t: enabled(t, 'Export history') and enabled(t, 'Import history', False)
-             and any(n.get('text') == 'Local usage history' for n in t.iter('node')), scroll=True)
-    run('account-back', 'shell', 'input', 'keyevent', 'KEYCODE_BACK')
+    tree = snapshot('release-drawer', lambda t: enabled(t, 'Close navigation menu') and enabled(t, 'Accounts'))
+    tap(tree, 'Accounts')
+    tree = snapshot('release-accounts-empty', empty_accounts)
+    tap(tree, 'Add account')
+    snapshot('release-add-before-auth', lambda t: text(t, 'Choose a local name for this Codex account.')
+             and enabled(t, 'Continue to sign in', False) and ui_action(t, 'Open system browser') is None)
+    run('add-back', 'shell', 'input', 'keyevent', 'KEYCODE_BACK')
+    snapshot('release-back-accounts', empty_accounts)
+    run('accounts-back', 'shell', 'input', 'keyevent', 'KEYCODE_BACK')
     snapshot('release-back-dashboard', dashboard)
-    return {'scenes': scenes, 'diagnosticEntriesAbsent': True, 'accountHistoryToolsReachable': True,
-            'disconnectedExportEnabled': True, 'disconnectedImportDisabled': True,
-            'authenticatedSafFlowObserved': False}
+    return {'scenes': scenes, 'diagnosticEntriesAbsent': True, 'emptyAccountsObserved': True,
+            'addBeforeAuthenticationObserved': True, 'authenticatedSafFlowObserved': False}
 
 
 def observe(root, asset_dir, sdk, serial, reports, *, execute=subprocess.run, clock=time.monotonic, wait=time.sleep):

@@ -269,20 +269,24 @@ separate from sign-in credentials. The history detail route has no duplicate con
 Both document launchers register unconditionally above the selected dashboard subtree.
 Each launcher has one process-memory slot across navigation and Activity recreation;
 no document contents, account labels, or operation permissions enter saved state.
-Account settings retains Idle history-page interest: rendering these controls
-neither queries a history page nor activates dormant provider reads.
-Import availability still requires the current foreground history generation and partition,
-not a displayed page; export retains its existing busy-only UI gate and checked preparation.
+Account settings leaves dashboard history-page interest Idle. The addressed settings
+route neither queries a history page nor acquires provider observation or scheduling
+interest. Explicit SAF preparation and admitted replacement temporarily use the same
+controller's local storage port; they need the exact session generation and confirmed
+partition, not a displayed page. Export remains busy-gated with checked preparation.
 Export includes all retained entries plus coherent continuation
 state through SAF, off Main, without credentials/account metadata or the local
 partition UUID. The versioned production encoder/decoder, privacy boundary and
 forward-compatibility contract are documented in [history export v1](docs/history-export.md).
 Export writes the original detached snapshot and reports the initiating local account
 label. Import uses JSON-only SAF OpenDocument, then explicit replace confirmation
-for the captured entry/controller and its original generation and partition. Changing dashboard selection cancels an unconfirmed import, even if the
-original entry is selected again. An outstanding picker still drains its own late
-result before the slot is reused. Navigation and recreation do not change selection.
-An admitted import settles on the original entry under the existing lifetime fences.
+for the captured entry/controller and its original generation and partition, including
+when that settings entry is not the dashboard selection. Each confirmed dashboard-ID
+change revokes the captured selection epoch of a pending import, even if the original
+ID is selected again. An outstanding picker still drains its own late result before
+the slot is reused. Navigation and recreation do not change selection. Once the owner
+admits an import, even a local storage reopen settles on the original entry under the
+existing lifetime fences, independently of dashboard switches.
 Bounded UTF-8 input is strictly validated and rebound to the captured partition.
 The store's existing I/O lock spans one SQLite transaction replacing entries,
 high-water, reducer and retention
@@ -492,7 +496,7 @@ registry. Application behavior remains in the A10 and history-store suites. All 
 handwritten code remains in the unchanged >=90% compatible JVM/native INSTRUCTION union;
 compilation alone does not establish runtime or coverage acceptance.
 
-## Internal dashboard account selection
+## Dashboard account selection and Accounts
 
 The [local catalog](docs/account-catalog.md) and existing `AccountRuntimeOwner` retain
 entry-owned stacks. MainActivity collects a fresh identity-bearing selected projection.
@@ -511,8 +515,16 @@ churning foreground leases or cancelling the fresh login's accepted read. Desele
 hides delivered history while accepted rotation/native storage settles under its original
 entry. Root checks precede recorder/request/cache use, so A → B → equal-query A cannot
 re-authorize an already-delivered predecessor. Settings handles remain independently
-addressed and dormant. No new public list, dropdown, authentication/removal workflow,
-or SAF policy is introduced by this internal selection boundary.
+addressed and dormant. Both builds expose **Accounts**, a catalog-ordered list of
+confirmed entries with a fixed **Add account** action. A row opens only its exact
+settings entry, waiting for the original Add handle if a catalog operation confirms
+that entry before owner adoption. Back returns to Accounts, then Usage. A removed
+row's open settings cannot fall through to the dashboard or another entry. Only the dashboard
+picker explicitly changes an existing selection. Add uses the same process owner's
+candidate flow; durable admission selects and activates it, without a second UI
+selection or provider request. A live Add reattaches to the exact in-memory handle
+on configuration recreation; ordinary routes return to Usage. No authentication
+state or draft is saved. The existing attributed provider mark is reused.
 
 ## Local account display name
 

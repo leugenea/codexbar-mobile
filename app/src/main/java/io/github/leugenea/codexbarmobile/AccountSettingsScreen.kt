@@ -19,25 +19,25 @@ internal fun Modifier.observeAccountAction(action: () -> Unit) = semantics { thi
 /** Account commands stay on the existing process owner; this route owns only presentation. */
 @Composable
 internal fun AccountSettingsScreen(state: ConnectionState, controller: ConnectionController, openBrowser: () -> Unit,
-    exporter: HistoryExporter, importer: HistoryImporter, historyAvailable: Boolean) {
+    exporter: HistoryExporter, importer: HistoryImporter, access: HistoryTransferAccess, historyAvailable: Boolean) {
     val name by controller.accountName.collectAsState()
     Column(Modifier.fillMaxWidth().testTag("account-settings"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AccountNameHeader(name, controller::renameAccount)
         Text(stringResource(R.string.gate_identity))
         Text(stringResource(R.string.gate_state, state.phase.name, state.problem?.name ?: "—"), Modifier.testTag("account-settings-state"))
-        AccountSignIn(state, controller, openBrowser)
+        AccountSignIn(state, controller, access.local, openBrowser)
         AccountRemovalAction(state.phase, controller)
         Column(Modifier.fillMaxWidth().testTag("account-history-tools"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.account_history_tools), style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.testTag("account-history-tools-title").semantics { heading() })
-            HistoryExportAction(exporter)
-            HistoryImportAction(importer, historyAvailable)
+            HistoryExportAction(exporter, access)
+            HistoryImportAction(importer, access, historyAvailable)
         }
     }
 }
 
 @Composable
-private fun AccountSignIn(state: ConnectionState, controller: ConnectionController, openBrowser: () -> Unit) {
+private fun AccountSignIn(state: ConnectionState, controller: ConnectionController, saved: Boolean, openBrowser: () -> Unit) {
     val awaiting = state.auth as? AuthState.AwaitingUser
     if (awaiting != null) {
         Text(awaiting.verificationUrl, Modifier.testTag("verification-url"))
@@ -51,7 +51,7 @@ private fun AccountSignIn(state: ConnectionState, controller: ConnectionControll
         val connect: () -> Unit = { controller.connect(state.operation) }
         Button(onClick = connect, enabled = !state.busy,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("connect").observeAccountAction(connect)) {
-            Text(stringResource(if (state.phase == ConnectionPhase.REAUTH_REQUIRED) R.string.gate_reauth else R.string.account_add))
+            Text(stringResource(if (saved || state.phase == ConnectionPhase.REAUTH_REQUIRED) R.string.gate_reauth else R.string.account_add))
         }
     }
     if (state.phase == ConnectionPhase.AUTHENTICATING) {
@@ -64,11 +64,12 @@ private fun AccountSignIn(state: ConnectionState, controller: ConnectionControll
 }
 
 @Composable
-internal fun AccountSettingsLink(open: () -> Unit) {
+internal fun AccountSettingsLink(open: () -> Unit, accounts: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.account_settings_required), Modifier.testTag("account-settings-required"))
+        Text(stringResource(if (accounts) R.string.accounts_required else R.string.account_settings_required),
+            Modifier.testTag("account-settings-required"))
         Button(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open-account-settings")) {
-            Text(stringResource(R.string.account_settings_title))
+            Text(stringResource(if (accounts) R.string.accounts_title else R.string.account_settings_title))
         }
     }
 }

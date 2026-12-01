@@ -27,8 +27,6 @@ class InstallationTests(unittest.TestCase):
         self.now = 0
         self.ui_scene = 'dashboard'
         self.ui_mutation = lambda text: text
-        self.ui_scroll_needed = False
-        self.ui_scrolled = False
 
     def ui_xml(self):
         def action(label, y, enabled=True, description=False):
@@ -36,15 +34,16 @@ class InstallationTests(unittest.TestCase):
                     f'enabled="{str(enabled).lower()}" bounds="[10,{y}][500,{y + 48}]" '
                     f'{"content-desc" if description else "text"}="{label}"/>')
         if self.ui_scene == 'drawer':
-            nodes = (action('Account settings', 700)
+            nodes = (action('Accounts', 700)
                      + f'<node package="{PACKAGE}" class="android.view.View" clickable="true" enabled="true" '
                      'content-desc="Close navigation menu" bounds="[945,63][1080,1857]"/>')
-        elif self.ui_scene == 'account':
-            nodes = (f'<node package="{PACKAGE}" text="Local usage history"/>' + action('Export history', 300)
-                     + action('Import history', 400, False)) if not self.ui_scroll_needed or self.ui_scrolled else action('Add account', 200)
-            nodes = f'<node package="{PACKAGE}" scrollable="true" bounds="[0,100][1080,1800]">{nodes}</node>'
+        elif self.ui_scene == 'accounts':
+            nodes = f'<node package="{PACKAGE}" text="No saved Codex accounts"/>' + action('Add account', 700)
+        elif self.ui_scene == 'add':
+            nodes = (f'<node package="{PACKAGE}" text="Choose a local name for this Codex account."/>'
+                     + action('Continue to sign in', 400, False) + action('Cancel', 500))
         else:
-            nodes = action('Open details menu', 10, description=True) + action('Account settings', 200)
+            nodes = action('Open details menu', 10, description=True) + action('Accounts', 200)
         return self.ui_mutation('<hierarchy>' + nodes + '</hierarchy>')
 
     def clock(self):
@@ -75,13 +74,10 @@ class InstallationTests(unittest.TestCase):
         elif args[:3] == ['shell', 'uiautomator', 'dump'] or args[:2] in (['shell', 'screencap'], ['shell', 'rm']):
             text = ''
         elif args[:3] == ['shell', 'input', 'tap']:
-            self.ui_scene = 'drawer' if self.ui_scene == 'dashboard' else 'account'
+            self.ui_scene = {'dashboard': 'drawer', 'drawer': 'accounts', 'accounts': 'add'}[self.ui_scene]
             text = ''
         elif args[:3] == ['shell', 'input', 'keyevent']:
-            self.ui_scene = 'dashboard'
-            text = ''
-        elif args[:3] == ['shell', 'input', 'swipe']:
-            self.ui_scrolled = True
+            self.ui_scene = {'add': 'accounts', 'accounts': 'dashboard'}[self.ui_scene]
             text = ''
         elif args[:3] == ['shell', 'am', 'start']:
             text = f'Status: ok\nActivity: {PACKAGE}/{MAIN_ACTIVITY}\n'
@@ -111,11 +107,10 @@ class InstallationTests(unittest.TestCase):
         self.assertTrue(receipt['foregroundObserved'])
         ui = receipt['ui']
         self.assertEqual([scene['scene'] for scene in ui['scenes']], ['release-dashboard', 'release-drawer',
-                         'release-account-history-tools', 'release-back-dashboard'])
+                         'release-accounts-empty', 'release-add-before-auth', 'release-back-accounts', 'release-back-dashboard'])
         self.assertTrue(ui['diagnosticEntriesAbsent'])
-        self.assertTrue(ui['accountHistoryToolsReachable'])
-        self.assertTrue(ui['disconnectedExportEnabled'])
-        self.assertTrue(ui['disconnectedImportDisabled'])
+        self.assertTrue(ui['emptyAccountsObserved'])
+        self.assertTrue(ui['addBeforeAuthenticationObserved'])
         self.assertFalse(ui['authenticatedSafFlowObserved'])
         for scene in ui['scenes']:
             for kind in ('xml', 'screenshot'):
@@ -177,7 +172,7 @@ class InstallationTests(unittest.TestCase):
             self.assertEqual(self.calls[-1], ['uninstall', PACKAGE])
 
 
-    def test_captured_platform_drawer_reaches_account_tools(self):
+    def test_captured_platform_drawer_reaches_accounts(self):
         drawer = (Path(__file__).with_name('fixtures') / 'release-drawer.xml').read_text()
         self.ui_mutation = lambda text: drawer if self.ui_scene == 'drawer' else text
         self.observe()
@@ -220,12 +215,12 @@ class InstallationTests(unittest.TestCase):
                 self.assertEqual(self.calls[-1], ['uninstall', PACKAGE])
                 self.assertFalse((self.root / 'reports/identity.json').exists())
 
-    def test_release_ui_requires_real_package_controls_disabled_import_and_valid_xml(self):
+    def test_release_ui_requires_real_package_empty_accounts_disabled_sign_in_and_valid_xml(self):
         mutations = [lambda text: text.replace(PACKAGE, PACKAGE + '.dev'),
-                     lambda text: text.replace('Export history', 'Missing export'),
-                     lambda text: text.replace('Import history', 'Missing import'),
+                     lambda text: text.replace('Add account', 'Missing Add'),
+                     lambda text: text.replace('Continue to sign in', 'Missing Continue'),
                      lambda text: text.replace('enabled="false"', 'enabled="true"'),
-                     lambda text: text.replace('Local usage history', 'Missing group'),
+                     lambda text: text.replace('No saved Codex accounts', 'Missing empty state'),
                      lambda text: '<not-xml']
         for mutation in mutations:
             self.ui_scene = 'dashboard'
@@ -236,21 +231,20 @@ class InstallationTests(unittest.TestCase):
 
     def test_ui_bounds_and_ambiguous_actions_fail_closed(self):
         tree = observer.ui_tree(self.ui_xml())
-        node = observer.ui_action(tree, 'Account settings')
+        node = observer.ui_action(tree, 'Accounts')
         assert node is not None
         self.assertEqual(observer.ui_bounds(node), (10, 200, 500, 248))
         for bounds in ('', '[0,0][0,1]', '[-1,0][2,3]', '[0,2][1,1]'):
             node.set('bounds', bounds)
             with self.subTest(bounds=bounds), self.assertRaises(ValueError):
                 observer.ui_bounds(node)
-        tree.append(observer.ET.fromstring(f'<node package="{PACKAGE}" clickable="true" text="Account settings"/>'))
+        tree.append(observer.ET.fromstring(f'<node package="{PACKAGE}" clickable="true" text="Accounts"/>'))
         with self.assertRaisesRegex(ValueError, 'Ambiguous'):
-            observer.ui_action(tree, 'Account settings')
+            observer.ui_action(tree, 'Accounts')
         with self.assertRaisesRegex(ValueError, 'hierarchy'):
             observer.ui_tree('<hierarchy/>')
 
-    def test_account_tools_scroll_in_own_container_and_resolve_child_button_labels(self):
-        self.ui_scroll_needed = True
+    def test_resolves_child_button_labels_without_scrolling_or_submitting(self):
         def nested(text):
             tree = observer.ET.fromstring(text)
             for node in list(tree.iter('node')):
@@ -260,9 +254,9 @@ class InstallationTests(unittest.TestCase):
             return observer.ET.tostring(tree, encoding='unicode')
         self.ui_mutation = nested
         self.observe()
-        self.assertEqual([call for call in self.calls if call[:3] == ['shell', 'input', 'swipe']],
-                         [['shell', 'input', 'swipe', '540', '1460', '540', '440', '300']])
-        self.assertTrue((self.root / 'reports/release-account-history-tools-2.xml').is_file())
+        self.assertEqual(sum(call[:3] == ['shell', 'input', 'tap'] for call in self.calls), 3)
+        self.assertFalse(any(call[:3] == ['shell', 'input', 'swipe'] for call in self.calls))
+        self.assertTrue((self.root / 'reports/release-add-before-auth-1.xml').is_file())
 
     def test_missing_fresh_dump_or_lost_ui_foreground_never_reuses_prior_evidence(self):
         reports = self.root / 'reports'
@@ -278,7 +272,7 @@ class InstallationTests(unittest.TestCase):
         self.assertFalse(stale.exists())
         self.assertEqual(self.calls[-1], ['uninstall', PACKAGE])
         def lost(args):
-            if self.ui_scene == 'account' and args[:3] == ['shell', 'dumpsys', 'activity']:
+            if self.ui_scene == 'accounts' and args[:3] == ['shell', 'dumpsys', 'activity']:
                 return subprocess.CompletedProcess([], 0, 'mLastPausedActivity: stale')
         self.failure = lost
         with self.assertRaisesRegex(ValueError, 'left the verified foreground'):

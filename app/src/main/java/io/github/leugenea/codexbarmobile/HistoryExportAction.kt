@@ -19,14 +19,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
 
-internal data class HistoryExporter(val busy: Boolean, val start: () -> Unit)
+internal data class HistoryExporter(val busy: Boolean, val start: (HistoryTransferAccess) -> Unit)
 
 /** Register at the navigation root, even when recreation returns to the dashboard. */
 @Composable
-internal fun historyExporter(selection: DashboardSelection, transfers: HistoryTransfers, owner: HistoryPickerOwner): HistoryExporter {
+internal fun historyExporter(transfers: HistoryTransfers, owner: HistoryPickerOwner): HistoryExporter {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val controller = selection.controller
     val request = transfers.export
     val busy by request.busy.collectAsState()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -34,30 +33,32 @@ internal fun historyExporter(selection: DashboardSelection, transfers: HistoryTr
             if (uri != null) exportMessage(context, captured.label, writeHistoryDocument(context, uri, captured.text))
         }
     }
-    return HistoryExporter(busy) start@{
-        if (!selection.isCurrent()) return@start
+    return HistoryExporter(busy) start@{ access ->
+        if (!access.isCurrent()) return@start
+        val controller = access.controller
         val name = controller.accountName.value
         val label = name?.name?.text ?: context.getString(
             if (name?.storageFailed == true) R.string.account_name_unavailable else R.string.account_name_fallback)
-        val generation = (controller.session.snapshot() as? SessionResult.Ready)?.envelope?.generation
+        val generation = access.generation
         request.start(owner, scope, prepare = {
-            prepareHistoryDocument(context, controller) { selection.isCurrent() && it === generation }
+            prepareHistoryDocument(context, access) { access.isCurrent() && it === generation }
                 ?.let { DetachedHistoryExport(it, label) }
         }, launch = { launcher.launch("codexbar-history-v1.json") }, failure = { exportMessage(context, label, false) })
     }
 }
 
 @Composable
-internal fun HistoryExportAction(exporter: HistoryExporter) {
-    OutlinedButton(enabled = !exporter.busy, onClick = exporter.start,
+internal fun HistoryExportAction(exporter: HistoryExporter, access: HistoryTransferAccess) {
+    OutlinedButton(enabled = !exporter.busy, onClick = { exporter.start(access) },
         modifier = Modifier.fillMaxWidth().testTag("history-export")) { Text(stringResource(R.string.history_export)) }
 }
 
-private suspend fun prepareHistoryDocument(context: Context, controller: ConnectionController,
+private suspend fun prepareHistoryDocument(context: Context, access: HistoryTransferAccess,
     canPrepare: (SessionGeneration) -> Boolean): String? = withContext(Dispatchers.IO) {
     try {
         val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown"
-        controller.exportHistory(version, Instant.now(), canPrepare)
+        if (access.local) access.controller.exportLocalHistory(version, Instant.now(), canPrepare)
+        else access.controller.exportHistory(version, Instant.now(), canPrepare)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {

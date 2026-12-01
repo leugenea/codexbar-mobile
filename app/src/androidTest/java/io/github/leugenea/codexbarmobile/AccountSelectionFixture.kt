@@ -55,12 +55,17 @@ internal class AccountSelectionFixture {
     private var installed = false
     private val at = Instant.ofEpochSecond(1_800_000_000)
 
-    fun prepare() {
+    fun prepare(entries: Int = 2, bNameAvailable: Boolean = true) {
+        require(entries in 0..2)
         assertTrue(directory.mkdir())
         File(directory, "connection-session").writeText(slot.toString())
         catalog = AccountCatalog.open(directory, { slot })
-        a = seed(AccountStorage(UUID.randomUUID(), slot, true), "A", "12.375").also { assertTrue(catalog.insert(it)) }
-        b = seed(AccountStorage.fresh(), "B", "62.5").also { assertTrue(catalog.insert(it)) }
+        if (entries >= 1) a = seed(AccountStorage(UUID.randomUUID(), slot, true), "A", "12.375").also { assertTrue(catalog.insert(it)) }
+        if (entries == 2) {
+            val saved = seed(AccountStorage.fresh(), "B", "62.5")
+            b = (if (bNameAvailable) saved else saved.copy(name = null, nameAvailable = false))
+                .also { assertTrue(catalog.insert(it)) }
+        }
     }
 
     fun seedAddressed(label: String): CatalogEntry {
@@ -228,8 +233,11 @@ internal class AccountSelectionFixture {
         } finally {
             if (installed) NativeConnection.rootFactory = originalRootFactory
             val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-            (listOf(a.storage.credentialSlot, b.storage.credentialSlot) + additionalSlots)
-                .forEach { keys.deleteEntry(KeystoreCredentialStore.alias(context, it)) }
+            val persisted = if (::catalog.isInitialized) catalog.snapshot() else null
+            val savedSlots = persisted?.entries.orEmpty().map { it.storage.credentialSlot }
+            (savedSlots + additionalSlots + listOfNotNull(slot,
+                if (::b.isInitialized) b.storage.credentialSlot else null, persisted?.candidate?.credentialSlot))
+                .distinct().forEach { keys.deleteEntry(KeystoreCredentialStore.alias(context, it)) }
             check(directory.parentFile == application.noBackupFilesDir.canonicalFile && directory.name.startsWith("synthetic-selection-"))
             assertTrue(directory.deleteRecursively())
             assertFalse(directory.exists())

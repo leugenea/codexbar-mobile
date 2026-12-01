@@ -11,6 +11,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.leugenea.codexbarmobile.history.*
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -35,10 +37,9 @@ class HistoryImportLifecycleTest {
         val toast = AtomicReference<String>()
         val file = File(fixture.root, "import.json")
         val message = fixture.context.getString(R.string.history_import_success)
-        val unavailable = fixture.context.getString(R.string.history_import_unavailable)
         instrumentation.uiAutomation.setOnAccessibilityEventListener { event ->
             if (event.eventType == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
-                event.text.map { it.toString() }.firstOrNull { it == message || it == unavailable }?.let(toast::set)
+                event.text.map { it.toString() }.firstOrNull { it == message }?.let(toast::set)
             }
         }
         val monitor = object : Instrumentation.ActivityMonitor() {
@@ -112,7 +113,7 @@ class HistoryImportLifecycleTest {
                 verifyContinuation(access)
                 verifyAtomicSQLiteRollback()
                 assertEquals(requests, fixture.transport.requests.get())
-                verifyPendingImportCannotTargetSuccessor(toast, unavailable)
+                verifyPendingImportCannotTargetSuccessor()
                 access.revoke()
                 assertEquals(HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED), access.importHistory(text, Instant.now()))
             }
@@ -122,17 +123,39 @@ class HistoryImportLifecycleTest {
         }
     }
 
-    private fun verifyPendingImportCannotTargetSuccessor(toast: AtomicReference<String>, unavailable: String) {
+    private fun verifyPendingImportCannotTargetSuccessor() {
         openDetailRoute(compose, fixture.owner, DashboardRoute.ACCOUNT_SETTINGS)
         compose.onNodeWithTag("history-import").performScrollTo().performClick()
         val pending = NativeConnection.historyTransfers
-        await("predecessor confirmation selected") { pending.confirmation.value != null }
+        await("predecessor confirmation is armed after SAF returns") {
+            pending.confirmation.value != null && !pending.importPicker.busy.value && !pending.importing.value
+        }
         val selection = requireNotNull(pending.confirmation.value)
+        val predecessor = fixture.owner.session.snapshot() as SessionResult.Ready
+        assertSame(predecessor.envelope.generation, selection.picker.target.generation)
+        assertEquals(requireNotNull(fixture.owner.historyCapability(predecessor.envelope.generation)).partition,
+            selection.picker.target.partition)
+        assertTrue(selection.picker.isCurrent())
+        val confirm = compose.onNodeWithTag("history-import-confirm").assertIsDisplayed()
+            .fetchSemanticsNode().config[DisplayedAccountAction]
+        val dashboard = NativeConnection.dashboard(fixture.context)
+        val predecessorDashboard = requireNotNull(dashboard.value)
+        val predecessorPermission = fixture.owner.accountRemoval
+        val beforeLogout = fixture.transport.requests.get()
         fixture.owner.signOut()
-        await("logout completed with predecessor import still pending") { fixture.owner.state.value.phase == ConnectionPhase.SIGNED_OUT }
+        await("owner publishes completed predecessor logout") { fixture.owner.state.value.phase == ConnectionPhase.SIGNED_OUT }
+        assertSame("Logout retires the controller lifetime without replacing the legacy dashboard", predecessorDashboard, dashboard.value)
+        assertNotSame(predecessorPermission, fixture.owner.accountRemoval)
+        assertTrue(fixture.owner.session.snapshot() is SessionResult.Failed)
+        assertNull(fixture.owner.historyCapability(predecessor.envelope.generation))
+        assertFalse(selection.picker.isCurrent())
+        await("logout invalidates the displayed predecessor confirmation") {
+            pending.confirmation.value == null && !pending.importing.value && !pending.importPicker.busy.value
+        }
         settleConnectionCommands(compose, fixture.owner, "pending import logout receipt")
-        assertSame(selection, pending.confirmation.value)
+        compose.onNodeWithTag("history-import-confirm").assertDoesNotExist()
         val signedOutRequests = fixture.transport.requests.get()
+        assertEquals("Logout and confirmation invalidation are local", beforeLogout, signedOutRequests)
         fixture.owner.connect()
         await("successor read settled") { fixture.owner.state.value.phase == ConnectionPhase.OBSERVED && !fixture.owner.state.value.refresh.refreshing }
         settleConnectionCommands(compose, fixture.owner, "pending import successor receipt")
@@ -144,10 +167,15 @@ class HistoryImportLifecycleTest {
         val before = requireNotNull(successor.exportHistory("native", Instant.EPOCH))
         val requests = fixture.transport.requests.get()
         assertEquals("Only explicit successor sign-in admits its five requests", signedOutRequests + 5, requests)
-        toast.set(null)
-        compose.onNodeWithTag("history-import-confirm").performClick()
-        await("stale confirmation rejected and reported at owner boundary") { toast.get() == unavailable &&
-            pending.confirmation.value == null && !pending.importing.value && !pending.importPicker.busy.value }
+        compose.onNodeWithTag("history-import-confirm").assertDoesNotExist()
+        compose.runOnIdle { confirm() }
+        assertNull(pending.confirmation.value)
+        assertFalse(pending.importing.value)
+        assertFalse(pending.importPicker.busy.value)
+        // Even if a predecessor ticket arrives at the owner without the UI fence, its lifetime is gone.
+        assertEquals(HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED), runBlocking {
+            withTimeout(5_000) { fixture.owner.importHistory(selection.picker.target, selection.text, Instant.now()) }
+        })
         assertEquals("A predecessor file cannot replace successor history", before, successor.exportHistory("native", Instant.EPOCH))
         compose.onNodeWithTag("history-import").assertIsEnabled()
         assertEquals("Rejecting a stale local import adds no provider requests", requests, fixture.transport.requests.get())
@@ -190,7 +218,11 @@ class HistoryImportLifecycleTest {
     private fun snapshot(access: HistoryRuntimeAccess) = (access.read(HistoryReadQuery(access.partition, 256)) as HistoryReadOutcome.Ready).snapshot
     private fun await(step: String, condition: () -> Boolean) {
         try { compose.waitUntil(10_000, condition) } catch (failure: ComposeTimeoutException) {
-            throw AssertionError("$step: last=${fixture.owner.state.value}, history=${recordedHistory(fixture.owner)}", failure)
+            val transfers = NativeConnection.historyTransfers
+            val selection = transfers.confirmation.value
+            throw AssertionError("$step: last=${fixture.owner.state.value}, history=${recordedHistory(fixture.owner)}, " +
+                "confirmationPresent=${selection != null}, confirmationCurrent=${selection?.picker?.isCurrent()}, " +
+                "importing=${transfers.importing.value}, pickerBusy=${transfers.importPicker.busy.value}", failure)
         }
     }
 }
