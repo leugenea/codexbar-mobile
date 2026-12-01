@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796160713027,
+  "lastUpdate": 1796160715179,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -7777,6 +7777,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/7dac2be9fbd3ee737d6f21e46cff0f060049881d"
         },
         "date": 1796138208716,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "5336c46637a90d6e16e3fd19ee545c51c123dff8",
+          "message": "Verify and document the assembled v0.5.0 account flow (#270)\n\nPart of #247. Adds hosted migration and account isolation evidence and documents the manual acceptance still outstanding.",
+          "timestamp": "2026-12-02T00:30:56+03:00",
+          "tree_id": "fae977ce09caa6e0f8bfd4ef5701d8aa942c3fd1",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/5336c46637a90d6e16e3fd19ee545c51c123dff8"
+        },
+        "date": 1796160714979,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
