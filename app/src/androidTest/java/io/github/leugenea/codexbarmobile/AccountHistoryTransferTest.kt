@@ -388,6 +388,18 @@ class AccountHistoryTransferTest {
         settings(originalB)
         fixture.phase(originalB, ConnectionPhase.RESTORED)
         val sessionB = fixture.ready(originalB)
+        // Settings never registers B as a foreground observer. Drive B's controller lifecycle
+        // directly, without selecting or activating it, so the last detach pauses real storage.
+        val observerB = Any()
+        originalB.usageForeground(observerB, true, refreshOnGain = false)
+        fixture.settle(originalB)
+        assertEquals(fixture.b.partition, requireNotNull(originalB.historyCapability(sessionB.generation)).partition)
+        originalB.usageForeground(observerB, false)
+        fixture.receipt("B last foreground detach settled", originalB) { originalB.commandsSettled() }
+        assertNull("B storage is unbound before picker preparation", originalB.historyCapability(sessionB.generation))
+        assertSame(sessionB, fixture.ready(originalB))
+        assertTrue(fixture.aTransport.counts().isEmpty())
+        assertTrue(fixture.bTransport.counts().isEmpty())
         val originalA = fixture.owner.dashboard().value!!
         assertEquals(fixture.a.storage.id, originalA.id)
         val beforeA = fixture.bytes(fixture.a)
@@ -400,7 +412,9 @@ class AccountHistoryTransferTest {
         assertSame(originalB, ticket.access.controller)
         assertSame(sessionB.generation, ticket.target.generation)
         assertEquals(fixture.b.partition, ticket.target.partition)
-        try {
+        assertTrue(ticket.access.local)
+        assertTrue(ticket.isCurrent())
+        val afterCSelection = try {
             armed.set(true)
             compose.onNodeWithTag("history-import-confirm").performClick()
             reopen.await("owner admitted B import and is waiting for its local reopen")
@@ -416,18 +430,21 @@ class AccountHistoryTransferTest {
             // C uses the fixture's default transport; its explicit selection is the only traffic.
             assertReads(fixture.aTransport, 1L, "C explicit selection only")
             assertTrue(fixture.bTransport.counts().isEmpty())
+            fixture.bytes(c)
         } finally { reopen.release() }
 
         awaitImportSlot()
         assertEquals(HistoryImportOutcome.Imported, outcome.get())
         assertEquals(1, nativeAdmissions.get())
         assertSame(sessionB, fixture.ready(originalB))
+        assertNull("B storage is unbound again after import", originalB.historyCapability(sessionB.generation))
         assertEquals(file.readText(), fixture.receipt("exact replacement including B continuation") {
             originalB.exportLocalHistory("replacement", Instant.EPOCH) { it === sessionB.generation }
         })
         compose.onNodeWithTag("settings-address-${fixture.b.storage.id}").assertExists()
         assertEquals(c.storage.id, fixture.owner.dashboard().value?.id)
         assertEquals(beforeA, fixture.bytes(fixture.a))
+        assertEquals("C retains only its selection's changes", afterCSelection, fixture.bytes(c))
         assertReads(fixture.aTransport, 1L, "C explicit selection only, including after import/readback")
         assertTrue(fixture.bTransport.counts().isEmpty())
     }
