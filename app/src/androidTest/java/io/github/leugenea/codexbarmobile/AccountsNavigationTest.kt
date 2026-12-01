@@ -11,6 +11,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.leugenea.codexbarmobile.account.AccountCatalog
+import io.github.leugenea.codexbarmobile.account.AccountDisplayName
+import io.github.leugenea.codexbarmobile.account.AccountType
 import io.github.leugenea.codexbarmobile.account.CatalogEntry
 import io.github.leugenea.codexbarmobile.account.CatalogFile
 import io.github.leugenea.codexbarmobile.account.CatalogSnapshot
@@ -18,6 +20,10 @@ import io.github.leugenea.codexbarmobile.history.HistoryAppendOutcome
 import io.github.leugenea.codexbarmobile.transport.ReadOperation
 import io.github.leugenea.codexbarmobile.transport.TransportResult
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -342,6 +348,104 @@ class AccountsNavigationTest {
             assertNull(admitted.candidate)
             assertEquals(admitted, raw.read())
             assertEquals(2, replacements.get()) // One reservation, one selection; retries only confirm.
+            assertEquals(authOnly + mapOf(ReadOperation.USAGE.path to 1L, ReadOperation.RESET_INVENTORY.path to 1L), fixture.aTransport.counts())
+            assertTrue(fixture.bTransport.counts().isEmpty())
+            assertEquals(listOf(BackgroundRefreshTarget(requireNotNull(added.partition))), enrollments.toList())
+        }
+    }
+
+    @Test fun publishedRecoveredAddOpensExactSettingsBeforeOwnerAdoptionAndResolvesInPlace() {
+        recoveredAddSettings(leaveBeforeAdoption = false)
+    }
+
+    @Test fun abandonedRecoveredAddSettingsCannotTakeOverAnotherAccountRoute() {
+        recoveredAddSettings(leaveBeforeAdoption = true)
+    }
+
+    private fun recoveredAddSettings(leaveBeforeAdoption: Boolean) {
+        fixture.prepare(1)
+        val failSync = AtomicBoolean()
+        val holdNextRename = AtomicBoolean()
+        val replacements = AtomicInteger()
+        val peerWrite = fixture.gate()
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") },
+            beforeRename = {
+                replacements.incrementAndGet()
+                if (holdNextRename.compareAndSet(true, false)) peerWrite.pause("peer rename after Add publication")
+            }, beforeDirectorySync = {
+                if (failSync.get()) throw IOException("Synthetic Add replacement not synced")
+            })
+        val exchange = CodexAdditionFixture.EXCHANGE
+        val authOnly = mapOf("/api/accounts/deviceauth/usercode" to 1L, CodexAdditionFixture.POLL to 1L, exchange to 1L)
+        val original = fixture.a
+        val alias = "Synthetic confirmed before adoption"
+        fixture.aTransport.heldPath = exchange
+        launch().use {
+            openAccounts(compose)
+            val handle = requireNotNull(fixture.receipt("reserve exact Add") { fixture.owner.beginAddition(alias, AccountType.CODEX) })
+            fixture.await("exact candidate reached token exchange") { fixture.aTransport.liveHeldCall(exchange) != null }
+            val candidate = requireNotNull(fixture.catalog.snapshots.value.candidate)
+            failSync.set(true)
+            fixture.aTransport.releaseHeld()
+            fixture.await("original Add is waiting for durability") { handle.durabilityPending.value }
+            val raw = CatalogFile(File(fixture.directory, "account-catalog"))
+            assertEquals(candidate.id, raw.read().selected)
+            assertEquals(listOf(original), fixture.catalog.snapshots.value.entries)
+            compose.onNodeWithTag("account-row-${candidate.id}").assertDoesNotExist()
+            assertNull(fixture.receipt("private candidate has no settings") { fixture.owner.settings(candidate.id) })
+            assertEquals(authOnly, fixture.aTransport.counts())
+            assertTrue(enrollments.isEmpty())
+
+            val peerName = requireNotNull(AccountDisplayName.from(requireNotNull(original.name)))
+            val added = runBlocking {
+                holdNextRename.set(true)
+                failSync.set(false)
+                // A real unrelated catalog operation confirms the installed Add, then holds
+                // the catalog lock at its own write. The owner cannot finish Add settlement yet.
+                val rename = async(Dispatchers.IO) { fixture.catalog.reserveRename(original.storage.id, peerName) }
+                val published = try {
+                    peerWrite.await("peer rename reached its write after publishing the recovered Add")
+                    val snapshot = fixture.catalog.snapshots.value
+                    val entry = snapshot.entries.single { it.storage == candidate }
+                    assertEquals(candidate.id, snapshot.selected)
+                    assertNull(snapshot.candidate)
+                    assertSame(handle, fixture.owner.additionAwaitingDurability())
+                    assertEquals(original.storage.id, fixture.owner.dashboard().value?.id)
+                    assertNull(fixture.owner.runtime(candidate.id))
+
+                    waitForTag(row(entry))
+                    click(row(entry))
+                    compose.onNodeWithTag("account-settings-resolving").assertIsDisplayed()
+                    compose.onNodeWithTag("account-unavailable").assertDoesNotExist()
+                    compose.onNodeWithTag("settings-address-${original.storage.id}").assertDoesNotExist()
+                    compose.onNodeWithTag("account-settings").assertDoesNotExist()
+                    if (leaveBeforeAdoption) {
+                        click("details-back")
+                        compose.onNodeWithTag("accounts-screen").assertIsDisplayed()
+                        click(row(original))
+                    }
+                    assertEquals(authOnly, fixture.aTransport.counts())
+                    assertTrue(enrollments.isEmpty())
+                    entry
+                } finally { peerWrite.release() }
+                assertTrue(withTimeout(8_000) { rename.await() })
+                // Complete the same-name peer metadata operation; it must not activate either account.
+                fixture.catalog.finishRename(original.storage.id)
+                published
+            }
+            assertEquals(AdditionResult.Added(candidate.id), fixture.receipt("original Add adopted") { handle.result() })
+            awaitSelected(added)
+            val settingsId = if (leaveBeforeAdoption) original.storage.id else candidate.id
+            val otherId = if (leaveBeforeAdoption) candidate.id else original.storage.id
+            waitForTag("settings-address-$settingsId") // No navigation after adoption.
+            compose.onNodeWithTag("settings-address-$otherId").assertDoesNotExist()
+            compose.onNodeWithTag("account-name-edit").assertIsEnabled()
+            compose.onNodeWithTag("account-unavailable").assertDoesNotExist()
+            val resolved = fixture.receipt("settings bound to exact adopted runtime") { fixture.owner.settings(candidate.id) }
+            assertSame(fixture.owner.dashboard().value?.controller, resolved?.controller)
+            assertEquals(listOf(original, added), fixture.catalog.snapshots.value.entries)
+            assertEquals(candidate.id, fixture.catalog.snapshots.value.selected)
+            assertEquals(4, replacements.get()) // One Add reservation + admission, one peer rename reservation + settlement.
             assertEquals(authOnly + mapOf(ReadOperation.USAGE.path to 1L, ReadOperation.RESET_INVENTORY.path to 1L), fixture.aTransport.counts())
             assertTrue(fixture.bTransport.counts().isEmpty())
             assertEquals(listOf(BackgroundRefreshTarget(requireNotNull(added.partition))), enrollments.toList())

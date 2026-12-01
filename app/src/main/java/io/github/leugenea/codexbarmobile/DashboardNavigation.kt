@@ -47,7 +47,6 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
     add: AddAccountPresentation, observer: HistoryUiObserver?, exporter: HistoryExporter, importer: HistoryImporter,
     openBrowser: (ConnectionController, ConnectionState) -> Unit, openAddBrowser: (CodexAddition, AuthState.AwaitingUser) -> Unit) {
     var selectedRoute by remember { mutableStateOf(if (add.observing) DashboardRoute.ACCOUNTS else DashboardRoute.DASHBOARD) }
-    var settings by remember { mutableStateOf<AccountSettingsHandle?>(null) }
     var requestedSettings by remember { mutableStateOf<UUID?>(null) }
     var showAdd by remember { mutableStateOf(add.observing) }
     var selecting by remember { mutableStateOf(false) }
@@ -60,7 +59,6 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
     val accountsRoute = if (owner == null) DashboardRoute.ACCOUNT_SETTINGS else DashboardRoute.ACCOUNTS
     val back: () -> Unit = {
         selectedRoute = if (route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) DashboardRoute.ACCOUNTS else DashboardRoute.DASHBOARD
-        settings = null
         requestedSettings = null
     }
     LaunchedEffect(add.added) { if (add.added) showAdd = false }
@@ -69,7 +67,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
     }
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         DetailDrawer(route, accountsRoute) {
-            settings = null; requestedSettings = null; selectedRoute = it
+            requestedSettings = null; selectedRoute = it
             scope.launch { drawer.close() }
         }
     }) {
@@ -130,23 +128,31 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
             if (route == DashboardRoute.ACCOUNTS && owner != null) {
                 AccountsScreen(catalog, add.busy, accountScroll, { id ->
                     requestedSettings = id
-                    settings = owner.settings(id)
                     selectedRoute = DashboardRoute.ACCOUNT_SETTINGS
                 }, { add.open(owner); showAdd = true }, header)
                 if (showAdd) AddAccountDialog(add, owner, openAddBrowser) { showAdd = false }
             }
-            if (route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) key(requestedSettings) {
-                val target = settings
-                val entry = catalog?.entries?.firstOrNull { it.storage.id == requestedSettings }
+            if (route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) key(owner, requestedSettings) {
+                val id = requestedSettings
+                var target by remember { mutableStateOf<AccountSettingsHandle?>(null) }
+                var resolving by remember { mutableStateOf(true) }
+                LaunchedEffect(id) {
+                    target = id?.let { owner.settings(it) }
+                    resolving = false
+                }
+                val bound = target
+                val entry = catalog?.entries?.firstOrNull { it.storage.id == id }
                 DetailPage(route, header) {
-                    if (target == null || entry == null || !target.isCurrent()) {
+                    if (resolving && entry != null) {
+                        Text(stringResource(R.string.account_settings_resolving), Modifier.testTag("account-settings-resolving"))
+                    } else if (bound == null || entry == null || !bound.isCurrent()) {
                         Text(stringResource(R.string.account_unavailable), Modifier.testTag("account-unavailable"))
                     } else {
-                        val controller = target.controller
+                        val controller = bound.controller
                         val state = controller.state.collectAsState().value
-                        val access = HistoryTransferAccess(controller, state, true, target.isCurrent)
+                        val access = HistoryTransferAccess(controller, state, true, bound.isCurrent)
                         val historyReady = entry.partition != null && access.generation != null
-                        Box(Modifier.testTag("settings-address-${target.id}")) {
+                        Box(Modifier.testTag("settings-address-${bound.id}")) {
                             AccountSettingsScreen(state, controller, { openBrowser(controller, state) }, exporter, importer, access, historyReady)
                         }
                     }

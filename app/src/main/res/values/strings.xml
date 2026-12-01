@@ -415,6 +415,7 @@
     <string name="accounts_required">Add or manage a Codex account to view usage.</string>
     <string name="accounts_empty">No saved Codex accounts</string>
     <string name="accounts_unavailable">Saved accounts are unavailable.</string>
+    <string name="account_settings_resolving">Opening saved account…</string>
     <string name="account_unavailable">This saved account is no longer available.</string>
     <string name="accounts_back">Back to Accounts</string>
     <string name="account_codex_label">Codex (%1$s)</string>

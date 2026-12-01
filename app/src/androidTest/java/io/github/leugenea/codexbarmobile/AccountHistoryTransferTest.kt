@@ -24,6 +24,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
@@ -339,6 +340,7 @@ class AccountHistoryTransferTest {
         val request = startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT)
         deliver(request, replacement())
         awaitConfirmation()
+        val pending = requireNotNull(transfers.confirmation.value)
         val confirm = displayedAction("history-import-confirm")
         select(fixture.b)
         reselectA()
@@ -348,9 +350,86 @@ class AccountHistoryTransferTest {
         val beforeB = fixture.bytes(fixture.b)
         compose.runOnIdle { confirm() }
         awaitImportSlot()
+        val picker = pending.picker
+        // Also challenge the owner fence as if the original command had queued before the ABA.
+        assertEquals(HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED),
+            fixture.receipt("stale B ticket rejected on the owner lane") {
+                b.importHistory(picker.target, pending.text, Instant.now(), picker.access.local, picker.isCurrent)
+            })
         assertEquals(beforeB, fixture.bytes(fixture.b))
         assertReads(fixture.aTransport, 2L, "A dashboard selection only")
         assertReads(fixture.bTransport, 1L, "B dashboard selection only")
+    }
+
+    @Test fun admittedDormantBImportSurvivesDashboardSwitchWhileLocalHistoryReopens() {
+        // Select a third entry at the cut: selecting B would itself write quota history to B.
+        val c = fixture.seedAddressed("C")
+        assertTrue(fixture.catalog.select(fixture.a.storage.id)) // Passive setup, not owner activation.
+        val bPath = fixture.b.storage.historyDirectory(fixture.directory)
+        val reopen = fixture.gate()
+        val armed = AtomicBoolean()
+        val nativeAdmissions = AtomicInteger()
+        val outcome = AtomicReference<HistoryImportOutcome>()
+        fixture.decorateHistory = { path, storage ->
+            if (path != bPath) storage else object : HistoryLifetimeStorage by storage {
+                override fun restore(): HistoryLifetimeOutcome {
+                    // This is reached from the admitted import, before the real local restore.
+                    if (armed.compareAndSet(true, false)) reopen.pause("B import local history reopen")
+                    return observeImport(storage.restore(), outcome)
+                }
+            }
+        }
+        fixture.hooks = { path -> object : HistoryStorageHooks {
+            override fun beforeWriteAdmission() { if (path == bPath) nativeAdmissions.incrementAndGet() }
+        } }
+        launch(activate = false)
+        fixture.phase(a, ConnectionPhase.RESTORED)
+        val originalB = b
+        settings(originalB)
+        fixture.phase(originalB, ConnectionPhase.RESTORED)
+        val sessionB = fixture.ready(originalB)
+        val originalA = fixture.owner.dashboard().value!!
+        assertEquals(fixture.a.storage.id, originalA.id)
+        val beforeA = fixture.bytes(fixture.a)
+        val file = replacement()
+        val request = startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT)
+        assertNull("Picker preparation released B's dormant storage port", originalB.historyCapability(sessionB.generation))
+        deliver(request, file)
+        awaitConfirmation()
+        val ticket = requireNotNull(transfers.confirmation.value).picker
+        assertSame(originalB, ticket.access.controller)
+        assertSame(sessionB.generation, ticket.target.generation)
+        assertEquals(fixture.b.partition, ticket.target.partition)
+        try {
+            armed.set(true)
+            compose.onNodeWithTag("history-import-confirm").performClick()
+            reopen.await("owner admitted B import and is waiting for its local reopen")
+            assertTrue(transfers.importing.value)
+            assertEquals(0, nativeAdmissions.get())
+            assertTrue(fixture.aTransport.counts().isEmpty())
+            assertTrue(fixture.bTransport.counts().isEmpty())
+
+            select(c)
+            assertFalse("A→C revoked the captured pending epoch", ticket.isCurrent())
+            assertTrue(transfers.importing.value)
+            assertEquals(0, nativeAdmissions.get())
+            // C uses the fixture's default transport; its explicit selection is the only traffic.
+            assertReads(fixture.aTransport, 1L, "C explicit selection only")
+            assertTrue(fixture.bTransport.counts().isEmpty())
+        } finally { reopen.release() }
+
+        awaitImportSlot()
+        assertEquals(HistoryImportOutcome.Imported, outcome.get())
+        assertEquals(1, nativeAdmissions.get())
+        assertSame(sessionB, fixture.ready(originalB))
+        assertEquals(file.readText(), fixture.receipt("exact replacement including B continuation") {
+            originalB.exportLocalHistory("replacement", Instant.EPOCH) { it === sessionB.generation }
+        })
+        compose.onNodeWithTag("settings-address-${fixture.b.storage.id}").assertExists()
+        assertEquals(c.storage.id, fixture.owner.dashboard().value?.id)
+        assertEquals(beforeA, fixture.bytes(fixture.a))
+        assertReads(fixture.aTransport, 1L, "C explicit selection only, including after import/readback")
+        assertTrue(fixture.bTransport.counts().isEmpty())
     }
 
     private class HeldReplacement(val gate: SelectionGate) {

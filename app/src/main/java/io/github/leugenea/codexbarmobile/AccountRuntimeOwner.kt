@@ -281,10 +281,18 @@ internal class AccountRuntimeOwner(
     }.await()
 
     /** Addressed management does not select, acquire foreground interest or request the provider. */
-    fun settings(id: UUID): AccountSettingsHandle? {
+    suspend fun settings(id: UUID): AccountSettingsHandle? {
         val entry = confirmedEntry(id) ?: return null
-        val controller = runtime(id) ?: return null
-        return AccountSettingsHandle(id, controller) { !closing && confirmedEntry(id)?.storage == entry.storage }
+        // A peer catalog operation can confirm this Add before the owner adopts it.
+        // Wait for that exact handle; opening settings must not retry or activate it.
+        val pending = addition?.takeIf { it.address == entry.storage }?.handle
+        if (pending != null && pending.result() != AdditionResult.Added(id)) return null
+        val current = { !closing && confirmedEntry(id)?.storage == entry.storage }
+        return withContext(mutations) {
+            if (!current()) return@withContext null
+            val controller = runtime(id) ?: return@withContext null
+            AccountSettingsHandle(id, controller, current)
+        }
     }
 
     private fun confirmedEntry(id: UUID) = catalog?.snapshots?.value?.let { snapshot ->

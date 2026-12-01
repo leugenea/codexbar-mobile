@@ -590,7 +590,7 @@ internal class ConnectionController(
             ensureActive()
             if (!local) performHistoryImport(target, text, now)
             else withLocalHistory(target.generation) {
-                if (!canAdmit()) null else performHistoryImport(target, text, now, local = true)
+                performHistoryImport(target, text, now, local = true)
             } ?: HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED)
         }.also { historyImport = it }.await()
     }

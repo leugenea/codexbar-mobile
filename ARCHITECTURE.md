@@ -282,9 +282,11 @@ Export writes the original detached snapshot and reports the initiating local ac
 label. Import uses JSON-only SAF OpenDocument, then explicit replace confirmation
 for the captured entry/controller and its original generation and partition, including
 when that settings entry is not the dashboard selection. Each confirmed dashboard-ID
-change revokes the captured selection epoch, even if the original ID is selected again. An outstanding picker still drains its own late
-result before the slot is reused. Navigation and recreation do not change selection.
-An admitted import settles on the original entry under the existing lifetime fences.
+change revokes the captured selection epoch of a pending import, even if the original
+ID is selected again. An outstanding picker still drains its own late result before
+the slot is reused. Navigation and recreation do not change selection. Once the owner
+admits an import, even a local storage reopen settles on the original entry under the
+existing lifetime fences, independently of dashboard switches.
 Bounded UTF-8 input is strictly validated and rebound to the captured partition.
 The store's existing I/O lock spans one SQLite transaction replacing entries,
 high-water, reducer and retention
@@ -515,8 +517,9 @@ entry. Root checks precede recorder/request/cache use, so A → B → equal-quer
 re-authorize an already-delivered predecessor. Settings handles remain independently
 addressed and dormant. Both builds expose **Accounts**, a catalog-ordered list of
 confirmed entries with a fixed **Add account** action. A row opens only its exact
-settings entry, and Back returns to Accounts, then Usage. A removed row's open
-settings cannot fall through to the dashboard or another entry. Only the dashboard
+settings entry, waiting for the original Add handle if a catalog operation confirms
+that entry before owner adoption. Back returns to Accounts, then Usage. A removed
+row's open settings cannot fall through to the dashboard or another entry. Only the dashboard
 picker explicitly changes an existing selection. Add uses the same process owner's
 candidate flow; durable admission selects and activates it, without a second UI
 selection or provider request. A live Add reattaches to the exact in-memory handle

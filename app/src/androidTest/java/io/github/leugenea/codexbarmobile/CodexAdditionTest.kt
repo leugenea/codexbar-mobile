@@ -36,7 +36,7 @@ class CodexAdditionTest {
         val candidate = f.pending()
         assertEquals(a.storage.id, f.disk().selected)
         assertNull(f.owner.runtime(candidate.id))
-        assertNull(f.owner.settings(candidate.id))
+        assertNull(f.wait("unconfirmed candidate has no settings") { f.owner.settings(candidate.id) })
         assertNull(f.begin("Synthetic parallel"))
         assertSame(aController, f.owner.dashboard().value?.controller)
         assertEquals(2L, f.transport.gets.get())

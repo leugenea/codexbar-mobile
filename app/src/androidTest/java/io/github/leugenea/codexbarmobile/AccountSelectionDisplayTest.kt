@@ -70,7 +70,7 @@ class AccountSelectionDisplayTest {
             assertNull(hiddenB.storage); assertTrue(hiddenB.points.isEmpty())
             assertTrue(cache.project(hiddenB).fiveHour.samples.isEmpty())
             assertSame(oldPage, delivered.fiveHour.storage) // The hostile page itself remains intact.
-            assertSame(a, fixture.owner.settings(fixture.a.storage.id)!!.controller)
+            assertSame(a, fixture.receipt("A settings while B is displayed") { fixture.owner.settings(fixture.a.storage.id) }?.controller)
             val bRequests = fixture.bTransport.requests.get()
             assertEquals(2L, bRequests)
             // Return to exactly equal query/window/time keys, with a different accepted fact.
