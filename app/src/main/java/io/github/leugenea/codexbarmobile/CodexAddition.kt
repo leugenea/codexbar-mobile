@@ -17,6 +17,9 @@ internal sealed interface AdditionResult {
 internal class CodexAddition(private val owner: AccountRuntimeOwner) {
     private val progress = MutableStateFlow<AuthState>(AuthState.Idle)
     val auth = progress.asStateFlow()
+    private val pendingConfirmation = MutableStateFlow(false)
+    val durabilityPending = pendingConfirmation.asStateFlow()
+    internal fun awaitingDurability() { pendingConfirmation.value = true }
     private val completion = CompletableDeferred<AdditionResult>()
 
     suspend fun result() = completion.await()
@@ -24,9 +27,11 @@ internal class CodexAddition(private val owner: AccountRuntimeOwner) {
     suspend fun retryDurability() = owner.recoverAddition(this)
     suspend fun browserFailed(expected: AuthState.AwaitingUser) = owner.cancelAddition(this, expected)
     suspend fun verificationUrl(expected: AuthState.AwaitingUser) = owner.additionUrl(this, expected)
+    suspend fun copyCode(expected: AuthState.AwaitingUser, clipboard: DeviceCodeClipboard) = owner.copyAdditionCode(this, expected, clipboard)
 
     internal fun report(auth: AuthState) { progress.value = auth }
     internal fun complete(result: AdditionResult) {
+        pendingConfirmation.value = false
         if (progress.value !is AuthState.Failed) progress.value = AuthState.Idle
         completion.complete(result)
     }

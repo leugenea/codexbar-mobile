@@ -48,7 +48,9 @@ internal class AccountRuntimeOwner(
     private val slots = mutableSetOf<UUID>()
     private var legacyController: ConnectionController? = null
     private var unavailableLegacy: ConnectionController? = null
-    @Volatile private var catalog = initialCatalog ?: tryOpenCatalog()
+    private val catalogs = kotlinx.coroutines.flow.MutableStateFlow(initialCatalog ?: tryOpenCatalog())
+    val catalogMetadata: kotlinx.coroutines.flow.StateFlow<AccountCatalog?> = catalogs
+    private val catalog get() = catalogs.value
     @Volatile private var closing = false
     private val selected = kotlinx.coroutines.flow.MutableStateFlow<DashboardSelection?>(null)
     private val observers = mutableSetOf<Any>()
@@ -130,7 +132,10 @@ internal class AccountRuntimeOwner(
 
     private fun settleAddition(metadata: AccountCatalog, pending: PendingAddition): Rejected? {
         val commit = requireNotNull(pending.commit)
-        val confirmed = try { metadata.confirmAddition() } catch (_: Exception) { return null }
+        val confirmed = try { metadata.confirmAddition() } catch (_: Exception) {
+            pending.handle.awaitingDurability()
+            return null
+        }
         if (confirmed.entries.none { it.storage == commit.entry.storage }) return Rejected.STORAGE
         acceptAddition(pending, commit.prepared)
         return null
@@ -181,7 +186,7 @@ internal class AccountRuntimeOwner(
         val confirmed = tryOpenCatalog() ?: return null
         synchronized(this) {
             if (closing) return null
-            catalog = confirmed
+            catalogs.value = confirmed
             recoverCancellations(confirmed)
             if (observeDashboard) dashboard()
         }
@@ -272,7 +277,22 @@ internal class AccountRuntimeOwner(
     }.await()
 
     /** Addressed management does not select, acquire foreground interest or request the provider. */
-    fun settings(id: UUID): AccountSettingsHandle? = runtime(id)?.let { AccountSettingsHandle(id, it) }
+    fun settings(id: UUID): AccountSettingsHandle? {
+        val entry = confirmedEntry(id) ?: return null
+        val controller = runtime(id) ?: return null
+        return AccountSettingsHandle(id, controller) { !closing && confirmedEntry(id)?.storage == entry.storage }
+    }
+
+    private fun confirmedEntry(id: UUID) = catalog?.snapshots?.value?.let { snapshot ->
+        snapshot.entries.singleOrNull { it.storage.id == id }
+    }
+
+    suspend fun copyAdditionCode(handle: CodexAddition, expected: AuthState.AwaitingUser, clipboard: DeviceCodeClipboard): Boolean =
+        withContext(mutations) {
+            val pending = addition?.takeIf { it.handle === handle } ?: return@withContext false
+            if (url(pending, expected) == null) return@withContext false
+            clipboard.copy(expected.userCode)
+        }
 
     suspend fun registerForeground(): DashboardObserver = withContext(mutations) {
         check(!closing)

@@ -14,7 +14,7 @@ import io.github.leugenea.codexbarmobile.usage.WindowKind
 import io.github.leugenea.codexbarmobile.usage.UsageObservation
 
 @Composable
-internal fun DashboardScreen(state: ConnectionState, openAccountSettings: () -> Unit,
+internal fun DashboardScreen(state: ConnectionState, openAccountSettings: () -> Unit, accounts: Boolean,
     source: HistoryGraphSnapshot, current: HistoryPresentationRequest.Current, authority: HistoryDisplayContext?, observer: HistoryUiObserver?, selection: DashboardSelection) {
     val time = phoneTimeConfiguration()
     val usage = UsagePresentation.present(state, time.zone, time.locale)
@@ -26,7 +26,7 @@ internal fun DashboardScreen(state: ConnectionState, openAccountSettings: () -> 
     }
     Column(Modifier.fillMaxWidth().testTag("dashboard"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DashboardStatus(state, usage, time)
-        if (DashboardPresentation.loginVisible(state.phase)) AccountSettingsLink(openAccountSettings)
+        if (DashboardPresentation.loginVisible(state.phase)) AccountSettingsLink(openAccountSettings, accounts)
         DashboardWindow(usage.windows[0], five, time, usage.observation)
         DashboardWindow(usage.windows[1], weekly, time, usage.observation)
         BankedResetCard(BankedResetPresentation.present(state, time.zone, time.locale), time)

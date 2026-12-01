@@ -334,9 +334,10 @@ release omits both, including a release variant built with a development version
 `RELEASE_CHANNEL` controls version/provenance inputs only: RC/stable release builds
 have the same restricted UI; debug remains full irrespective of the version channel.
 There is no runtime switch. Disallowed internal/remembered selections resolve to
-the dashboard before rendering or submitting history interest. Selection is currently
-`remember(controller)` memory, not a saved route. Account settings and its existing
-root-owned history export/import callbacks are unchanged in both builds. Package IDs,
+the dashboard before rendering or submitting history interest. Ordinary routes are
+transient. Both builds show **Accounts** and the dashboard account picker. Account
+settings are addressed from the Accounts list and use the same root-owned history
+export/import launchers, even for an account not selected for Usage. Package IDs,
 production upgrade identity, dev isolation and the single `releaseRuntimeClasspath`
 inventory/signing/capsule remain unchanged. This policy makes no claim that diagnostic
 code/resources are removed from the APK and does not reinterpret historical APKs.
@@ -344,20 +345,20 @@ code/resources are removed from the APK and does not reinterpret historical APKs
 Hosted acceptance pairs the existing real debug drawer/detail and authenticated SAF
 native tests/captures with `verify_release_installation.py` on the **exact** signed,
 mock-downloaded nondebuggable RC. The latter saves actual platform UI XML and PNGs for
-launch, the restricted drawer, disconnected Account history tools and Back to dashboard;
+launch, the restricted drawer, empty Accounts, Add before authentication, Back to
+Accounts, and Back to the dashboard;
 each pair is hashed in the existing APK/certificate/build-bound `identity.json`.
 It uses only platform UIAutomator/ADB, bounded labelled steps and the existing emulator,
 outside coverage retries and within its existing four-minute bound. Missing/ambiguous
-controls, either diagnostic label, enabled disconnected import, invalid evidence or
-lost foreground identity fail the observer; installation, signature, byte identity,
-manifest and cleanup checks remain mandatory. Account content scrolls only through its
-own observed container when needed. Review the actual saved PNGs, not just receipts.
+controls, either diagnostic label, enabled sign-in without a local name, invalid evidence
+or lost foreground identity fail the observer; installation, signature, byte identity,
+manifest and cleanup checks remain mandatory. Review the actual saved PNGs, not just receipts.
 
-**Evidence boundary:** the credential-free release observer proves reachable controls
-and disconnected enabled-export/disabled-import policy, not an authenticated SAF
-round-trip or dormant *credential restoration*. Enabled export/import writes,
-cancellation, lifetime isolation and recreation use the unchanged shared callbacks
-exercised in the existing debug native suites. A completed authenticated flow in the
+**Evidence boundary:** the credential-free release observer exercises the real empty
+Accounts route and pre-authentication Add UI only; it does not seed a saved account.
+Addressed history export/import, cancellation, lifetime isolation and recreation are
+exercised with synthetic accounts through the actual shared Activity and root launchers
+in the debug native suites. A completed authenticated flow in the
 nondebuggable release still needs owner/device acceptance; no credentials, injected
 session, modified release APK or broad release-test framework is introduced.
 

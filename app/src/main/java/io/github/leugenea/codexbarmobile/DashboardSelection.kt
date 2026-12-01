@@ -15,4 +15,5 @@ internal class DashboardObserver(private val release: suspend () -> Unit) {
 }
 
 /** Management address is independent of whichever entry currently owns the dashboard. */
-internal class AccountSettingsHandle(val id: UUID, val controller: ConnectionController)
+internal class AccountSettingsHandle(val id: UUID, val controller: ConnectionController,
+    val isCurrent: () -> Boolean)

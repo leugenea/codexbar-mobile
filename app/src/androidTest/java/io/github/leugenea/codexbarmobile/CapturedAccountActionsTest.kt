@@ -43,7 +43,7 @@ class CapturedAccountActionsTest {
         fixture.aTransport.heldPath = "/api/accounts/deviceauth/token"
         fixture.installActivity()
         ActivityScenario.launch(MainActivity::class.java).use {
-            openDetailRoute(compose, a, DashboardRoute.ACCOUNT_SETTINGS)
+            openAddressedSettings(compose, fixture.a.storage.id)
             val reauth = displayedAction("connect")
             fixture.select(fixture.b); fixture.phase(b, ConnectionPhase.OBSERVED)
             peerAppend(b, 1)
@@ -54,7 +54,7 @@ class CapturedAccountActionsTest {
             assertEquals(fixture.a.storage, fixture.catalog.entry(fixture.a.storage.id)!!.storage)
             assertEquals(fixture.a.name, fixture.catalog.entry(fixture.a.storage.id)!!.name)
             fixture.select(fixture.a)
-            openDetailRoute(compose, a, DashboardRoute.ACCOUNT_SETTINGS)
+            openAddressedSettings(compose, fixture.a.storage.id)
             val first = a.state.value.auth as AuthState.AwaitingUser
             val browser = displayedAction("open-browser")
             val cancel = displayedAction("cancel-connect")
@@ -152,7 +152,7 @@ class CapturedAccountActionsTest {
         val launches = AtomicInteger()
         MainActivity.browserLauncher = { _, _ -> launches.incrementAndGet() }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            openDetailRoute(compose, a, DashboardRoute.ACCOUNT_SETTINGS)
+            openAddressedSettings(compose, fixture.a.storage.id)
             click("connect")
             await("first live A attempt", a) { a.state.value.auth is AuthState.AwaitingUser }
             val cancel = displayedAction("cancel-connect")
@@ -163,7 +163,7 @@ class CapturedAccountActionsTest {
             assertEquals(peer, fixture.bytes(fixture.b)); assertEquals(peerCounts, fixture.bTransport.counts())
 
             fixture.select(fixture.a)
-            openDetailRoute(compose, a, DashboardRoute.ACCOUNT_SETTINGS)
+            openAddressedSettings(compose, fixture.a.storage.id)
             click("connect")
             await("continuously composed second A attempt", a) { a.state.value.auth is AuthState.AwaitingUser }
             val second = a.state.value.auth as AuthState.AwaitingUser
@@ -239,7 +239,7 @@ class CapturedAccountActionsTest {
         assertEquals(0L, fixture.bTransport.requests.get())
         fixture.installActivity()
         ActivityScenario.launch(MainActivity::class.java).use {
-            openDetailRoute(compose, a, DashboardRoute.ACCOUNT_SETTINGS)
+            openAddressedSettings(compose, fixture.a.storage.id)
             compose.onNodeWithTag("remove-account").performScrollTo().assertIsEnabled().performClick()
             compose.onNodeWithTag("remove-account-cancel").performClick()
             fixture.settle(a)
@@ -266,7 +266,7 @@ class CapturedAccountActionsTest {
         fixture.phase(a, ConnectionPhase.REAUTH_REQUIRED); fixture.phase(b, ConnectionPhase.RESTORED)
         fixture.installActivity()
         ActivityScenario.launch(MainActivity::class.java).use {
-            openDetailRoute(compose, a, DashboardRoute.ACCOUNT_SETTINGS)
+            openAddressedSettings(compose, fixture.a.storage.id)
             compose.onNodeWithTag("remove-account").performScrollTo().assertIsEnabled().performClick()
             compose.onNodeWithTag("remove-account-cancel").performClick()
             compose.onNodeWithTag("remove-account").performScrollTo().performClick()
@@ -274,7 +274,7 @@ class CapturedAccountActionsTest {
             fixture.phase(a, ConnectionPhase.SIGNED_OUT)
             fixture.await("missing-credential removal selects B") { root.dashboard().value?.id == fixture.b.storage.id }
             fixture.phase(b, ConnectionPhase.OBSERVED)
-            openDetailRoute(compose, b, DashboardRoute.ACCOUNT_SETTINGS)
+            openAddressedSettings(compose, fixture.b.storage.id)
             compose.onNodeWithTag("remove-account").performScrollTo().performClick()
             compose.onNodeWithTag("remove-account-confirm").performClick()
             fixture.phase(b, ConnectionPhase.SIGNED_OUT)
@@ -283,8 +283,11 @@ class CapturedAccountActionsTest {
             // The retained legacy controller may show its terminal phase; it is not a saved entry.
             assertFalse(anonymous.hasSavedAccount)
             assertTrue(fixture.catalog.snapshot().entries.isEmpty())
-            openDetailRoute(compose, anonymous, DashboardRoute.ACCOUNT_SETTINGS)
-            compose.onNodeWithTag("remove-account").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithTag("account-unavailable").assertExists()
+            openAccounts(compose)
+            compose.onNodeWithText("No saved Codex accounts").assertIsDisplayed()
+            compose.onNodeWithTag("remove-account").assertDoesNotExist()
+            compose.onNodeWithTag("connect").assertDoesNotExist()
             fixture.assertRemoved(fixture.a); fixture.assertRemoved(fixture.b)
         }
     }

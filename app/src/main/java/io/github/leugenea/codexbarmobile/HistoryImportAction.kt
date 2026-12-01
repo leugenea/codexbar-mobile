@@ -13,46 +13,50 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import io.github.leugenea.codexbarmobile.credentials.SessionGeneration
 import io.github.leugenea.codexbarmobile.history.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal data class HistoryImporter(val busy: Boolean, val start: () -> Unit)
+internal data class HistoryImporter(val busy: Boolean, val start: (HistoryTransferAccess) -> Unit)
 
 /** Unconditional root registration survives a picker returning to a recreated dashboard. */
 @Composable
-internal fun historyImporter(selection: DashboardSelection, transfers: HistoryTransfers, owner: HistoryPickerOwner): HistoryImporter {
+internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: HistoryTransfers, owner: HistoryPickerOwner): HistoryImporter {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    val controller = selection.controller
     val busy by transfers.importPicker.busy.collectAsState()
     val confirmation by transfers.confirmation.collectAsState()
     val importing by transfers.importing.collectAsState()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         transfers.importPicker.finish(owner, transfers.scope) { picker ->
-            if (uri != null && picker.selection.isCurrent()) readImportSelection(context, transfers, picker, uri)
+            if (uri != null && picker.isCurrent()) readImportSelection(context, transfers, picker, uri)
         }
     }
     val displayed = confirmation
-    LaunchedEffect(selection, displayed) {
-        if (displayed != null && !displayed.picker.selection.isCurrent())
+    val validDisplayed = displayed?.picker?.isCurrent() == true
+    LaunchedEffect(epoch, displayed, validDisplayed) {
+        if (displayed != null && !validDisplayed)
             transfers.confirmation.compareAndSet(displayed, null)
     }
-    if (displayed != null && displayed.picker.selection === selection && selection.isCurrent()) {
+    if (displayed != null && validDisplayed) {
         HistoryImportConfirmation(displayed.picker.label,
             onDismiss = { transfers.confirmation.compareAndSet(displayed, null) },
             onConfirm = { transfers.confirm(displayed) { importMessage(context, it) } })
     }
-    return HistoryImporter(busy || importing || confirmation != null) start@{
-        if (!selection.isCurrent() || transfers.importing.value || transfers.confirmation.value != null) return@start
+    return HistoryImporter(busy || importing || confirmation != null) start@{ access ->
+        val valid = { currentEpoch() === epoch && access.isCurrent() }
+        if (!valid() || transfers.importing.value || transfers.confirmation.value != null) return@start
+        val controller = access.controller
         val label = controller.accountName.value?.name?.text
-        val generation = (controller.session.snapshot() as? SessionResult.Ready)?.envelope?.generation
+        val generation = access.generation
         transfers.importPicker.start(owner, scope, prepare = {
-            controller.historyImportTarget { selection.isCurrent() && it === generation }
-                ?.takeIf { selection.isCurrent() }?.let { HistoryImportPicker(selection, it, label) }
+            val allowed: (SessionGeneration) -> Boolean = { valid() && it === generation }
+            val target = if (access.local) controller.localHistoryImportTarget(allowed) else controller.historyImportTarget(allowed)
+            target?.takeIf { valid() }?.let { HistoryImportPicker(access, it, label, valid) }
         }, launch = { launcher.launch(arrayOf("application/json")) }, failure = {
-            if (selection.isCurrent()) importMessage(context, HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED))
+            if (valid()) importMessage(context, HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED))
         })
     }
 }
@@ -60,19 +64,19 @@ internal fun historyImporter(selection: DashboardSelection, transfers: HistoryTr
 private suspend fun readImportSelection(context: Context, transfers: HistoryTransfers, picker: HistoryImportPicker, uri: Uri) {
     try {
         val text = readHistoryDocument(context, uri)
-        if (picker.selection.isCurrent()) transfers.confirmation.value = HistoryImportSelection(picker, text)
+        if (picker.isCurrent()) transfers.confirmation.value = HistoryImportSelection(picker, text)
     } catch (_: HistoryImportTooLarge) {
-        if (picker.selection.isCurrent()) importMessage(context, HistoryImportOutcome.TooLarge)
+        if (picker.isCurrent()) importMessage(context, HistoryImportOutcome.TooLarge)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        if (picker.selection.isCurrent()) importMessage(context, HistoryImportOutcome.Invalid)
+        if (picker.isCurrent()) importMessage(context, HistoryImportOutcome.Invalid)
     }
 }
 
 @Composable
-internal fun HistoryImportAction(importer: HistoryImporter, available: Boolean) {
-    OutlinedButton(enabled = available && !importer.busy, onClick = importer.start,
+internal fun HistoryImportAction(importer: HistoryImporter, access: HistoryTransferAccess, available: Boolean) {
+    OutlinedButton(enabled = available && !importer.busy, onClick = { importer.start(access) },
         modifier = Modifier.fillMaxWidth().testTag("history-import")) { Text(stringResource(R.string.history_import)) }
 }
 

@@ -6,7 +6,7 @@ import android.content.Intent
 import androidx.core.net.toUri
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
+import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
@@ -43,6 +43,8 @@ class MainActivity : ComponentActivity() {
         // Activities observe the process owner; destruction never closes its work.
         dashboard = NativeConnection.dashboard(applicationContext)
         transfers = NativeConnection.historyTransfers
+        val management = NativeConnection.managementOwner(applicationContext)
+        val add = ViewModelProvider(this)[AddAccountPresentation::class.java]
         // The registry and Compose launcher keys restore from saved state, even without NonConfig.
         // This opaque ID only correlates the immediately preceding, detached in-memory owner.
         savedInstanceState?.getString(HISTORY_PICKER_OWNER)?.let { transfers.rebindPickers(it, pickerOwner) }
@@ -52,21 +54,23 @@ class MainActivity : ComponentActivity() {
                 val selection by dashboard.collectAsState()
                 val root = requireNotNull(selection)
                 // Each registry slot outlives the selected UI and drains its own delayed result.
-                val exporter = historyExporter(root, transfers, pickerOwner)
-                val importer = historyImporter(root, transfers, pickerOwner)
+                val metadata = management?.catalogMetadata?.collectAsState()?.value
+                val catalog = metadata?.snapshots?.collectAsState()?.value
+                val epoch = metadata?.selectionEpoch?.collectAsState()?.value ?: root
+                val exporter = historyExporter(transfers, pickerOwner)
+                val importer = historyImporter(epoch, {
+                    if (management == null) dashboard.value
+                    else management.catalogMetadata.value?.selectionEpoch?.value ?: dashboard.value
+                }, transfers, pickerOwner)
                 // Launch and recreation attach the same identity-tagged STARTED observer.
                 // Fresh restored owners remain dormant; already activated owners may resume reads.
                 ObserveUsageLifecycle(lifecycle) { NativeConnection.observeDashboard(applicationContext) }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
                     contentColor = MaterialTheme.colorScheme.onBackground) {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                        key(root) {
-                            // A fresh collection starts at this controller's value, not the previous account's.
-                            val displayedState = root.controller.state.collectAsState().value
-                            ConnectionScreen(displayedState, root.controller, {
-                                openVerificationBrowser(root.controller, displayedState)
-                            }, historyUiObserver, root, exporter, importer)
-                        }
+                        ConnectionScreen(root, management, catalog, add, historyUiObserver, exporter, importer,
+                            { controller, displayed -> openVerificationBrowser(controller, displayed) },
+                            { candidate, awaiting -> openAdditionBrowser(add, candidate, awaiting) })
                     }
                 }
             }
@@ -95,14 +99,25 @@ class MainActivity : ComponentActivity() {
         // platform effect against the original displayed permission, not a republished one.
         val state = target.state.value
         if (state.auth !== awaiting || displayed.operation !== target.accountRemoval) return@launch
+        if (!launchVerification(url)) target.browserFailed(awaiting)
+    }
+
+    private fun openAdditionBrowser(add: AddAccountPresentation, target: CodexAddition,
+        awaiting: AuthState.AwaitingUser) = lifecycleScope.launch {
+        if (!add.isActive(target)) return@launch
+        val url = target.verificationUrl(awaiting) ?: return@launch
+        if (!add.isActive(target) || target.auth.value !== awaiting) return@launch
+        if (!launchVerification(url)) target.browserFailed(awaiting)
+    }
+
+    private fun launchVerification(url: String): Boolean = try {
         val intent = Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
-        try {
-            browserLauncher(this@MainActivity, intent)
-        } catch (_: ActivityNotFoundException) {
-            target.browserFailed(awaiting)
-        } catch (_: SecurityException) {
-            target.browserFailed(awaiting)
-        }
+        browserLauncher(this, intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 
     internal companion object {

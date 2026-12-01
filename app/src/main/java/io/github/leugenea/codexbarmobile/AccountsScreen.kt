@@ -1,0 +1,98 @@
+package io.github.leugenea.codexbarmobile
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import io.github.leugenea.codexbarmobile.account.CatalogEntry
+import io.github.leugenea.codexbarmobile.account.CatalogSnapshot
+import java.util.UUID
+
+@Composable
+internal fun AccountsScreen(catalog: CatalogSnapshot?, busy: Boolean, scroll: LazyListState, onOpen: (UUID) -> Unit, add: () -> Unit,
+    header: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(16.dp).testTag("accounts-screen"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        header()
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("accounts-list"), state = scroll) {
+            when {
+                catalog == null -> item { Text(stringResource(R.string.accounts_unavailable), Modifier.padding(vertical = 12.dp)) }
+                catalog.entries.isEmpty() -> item { Text(stringResource(R.string.accounts_empty), Modifier.padding(vertical = 12.dp)) }
+                else -> items(catalog.entries, key = { it.storage.id }) { entry ->
+                    val id = entry.storage.id
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("account-row-$id")
+                        .clickable(role = Role.Button, onClick = { onOpen(id) }).padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CodexMark(Modifier.testTag("account-row-icon"))
+                        Text(accountLabel(entry), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+        HorizontalDivider()
+        Button(onClick = add, enabled = catalog != null && !busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("accounts-add")) {
+            Text("+", Modifier.padding(end = 8.dp).clearAndSetSemantics { hideFromAccessibility() })
+            Text(stringResource(if (busy) R.string.account_add_busy else R.string.account_add))
+        }
+    }
+}
+
+@Composable
+internal fun AccountDropdown(catalog: CatalogSnapshot?, selectedId: UUID?, busy: Boolean, select: (UUID) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val entries = catalog?.entries.orEmpty()
+    val current = entries.firstOrNull { it.storage.id == selectedId }
+    val description = if (current == null) stringResource(R.string.account_picker)
+        else stringResource(R.string.account_picker_current, accountLabel(current))
+    Box {
+        IconButton(onClick = { expanded = true }, enabled = entries.isNotEmpty() && !busy,
+            modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("account-picker")
+                .semantics { contentDescription = description }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CodexMark(Modifier.size(20.dp))
+                Text("▾", Modifier.clearAndSetSemantics { hideFromAccessibility() })
+            }
+        }
+        DropdownMenu(expanded = expanded && entries.isNotEmpty(), onDismissRequest = { expanded = false },
+            modifier = Modifier.widthIn(max = 300.dp).testTag("account-picker-menu")) {
+            entries.forEach { entry ->
+                val id = entry.storage.id
+                val active = id == selectedId
+                DropdownMenuItem(text = { Text(accountLabel(entry)) }, leadingIcon = { CodexMark() },
+                    trailingIcon = { if (active) Text("✓", Modifier.clearAndSetSemantics { hideFromAccessibility() }) },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("account-pick-$id").semantics { selected = active },
+                    onClick = {
+                        expanded = false
+                        if (!active && !busy) select(id)
+                    })
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CodexMark(modifier: Modifier = Modifier) {
+    // Existing reviewed OpenAI provider mark; do not imply a verified provider-account identity.
+    Icon(painterResource(R.drawable.ic_chatgpt), contentDescription = null, modifier = modifier.size(24.dp),
+        tint = if (isSystemInDarkTheme()) Color.White else Color.Black)
+}
+
+@Composable
+private fun accountLabel(entry: CatalogEntry): String {
+    val name = if (!entry.nameAvailable) stringResource(R.string.account_name_unavailable)
+        else entry.name ?: stringResource(R.string.account_name_fallback)
+    return stringResource(R.string.account_codex_label, name)
+}

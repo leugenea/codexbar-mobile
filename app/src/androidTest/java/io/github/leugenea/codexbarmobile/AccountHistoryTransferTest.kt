@@ -286,6 +286,69 @@ class AccountHistoryTransferTest {
         } finally { hold.gate.release() }
     }
 
+    @Test fun nonselectedSettingsExportAndImportUseOnlyBLocalStorageAndRemainBoundAcrossBackAndRecreation() {
+        launch(activate = false)
+        fixture.phase(a, ConnectionPhase.RESTORED)
+        settings(b)
+        fixture.phase(b, ConnectionPhase.RESTORED)
+        val beforeA = fixture.bytes(fixture.a)
+        val partitionB = requireNotNull(fixture.b.partition)
+        val originalExport = startPicker("history-export", Intent.ACTION_CREATE_DOCUMENT)
+        val detached = requireNotNull(transfers.export.pending)
+        assertEquals(fixture.b.name, detached.label)
+        assertEquals(listOf(1L, 2L, 3L), HistoryExport.decode(detached.text, partitionB).entries.map { it.id.ordinal })
+        val file = replacement()
+        val request = startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT)
+        returnDashboard(compose, a)
+        scenario.recreate()
+        awaitConnectionScreen(compose, a)
+        assertRestoredWithoutCustomNonConfig(setOf(request, originalExport))
+        val destination = File(fixture.directory, "nonselected-export.json")
+        deliver(originalExport, destination)
+        compose.waitUntil(10_000) { !transfers.export.busy.value }
+        assertEquals(detached.text, destination.readText())
+        deliver(request, file)
+        awaitConfirmation()
+        compose.onNodeWithText(fixture.context.getString(R.string.history_import_account_confirmation, fixture.b.name))
+            .assertIsDisplayed()
+        compose.onNodeWithTag("history-import-confirm").performClick()
+        awaitImportSlot()
+
+        settings(b)
+        val readback = startPicker("history-export", Intent.ACTION_CREATE_DOCUMENT)
+        val actual = HistoryExport.decode(requireNotNull(transfers.export.pending).text, partitionB)
+        val expected = HistoryExport.decode(file.readText(), partitionB)
+        assertEquals(expected.entries, actual.entries)
+        assertEquals(expected.state, actual.state)
+        deliver(readback, File(fixture.directory, "nonselected-readback.json"))
+        compose.waitUntil(10_000) { !transfers.export.busy.value }
+        assertEquals(fixture.a.storage.id, fixture.owner.dashboard().value?.id)
+        assertEquals(beforeA, fixture.bytes(fixture.a))
+        assertTrue(fixture.aTransport.counts().isEmpty())
+        assertTrue(fixture.bTransport.counts().isEmpty())
+        assertEquals(ConnectionPhase.RESTORED, b.state.value.phase)
+    }
+
+    @Test fun unconfirmedBImportIsInvalidatedByCommittedDashboardABAWhileSettingsStayOnB() {
+        launch()
+        settings(b)
+        val request = startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT)
+        deliver(request, replacement())
+        awaitConfirmation()
+        val confirm = displayedAction("history-import-confirm")
+        select(fixture.b)
+        reselectA()
+        awaitImportSlot()
+        assertEquals(fixture.a.storage.id, fixture.owner.dashboard().value?.id)
+        compose.onNodeWithTag("settings-address-${fixture.b.storage.id}").assertExists()
+        val beforeB = fixture.bytes(fixture.b)
+        compose.runOnIdle { confirm() }
+        awaitImportSlot()
+        assertEquals(beforeB, fixture.bytes(fixture.b))
+        assertReads(fixture.aTransport, 2L, "A dashboard selection only")
+        assertReads(fixture.bTransport, 1L, "B dashboard selection only")
+    }
+
     private class HeldReplacement(val gate: SelectionGate) {
         val armed = AtomicBoolean()
         val outcome = AtomicReference<HistoryImportOutcome>()
@@ -309,14 +372,14 @@ class AccountHistoryTransferTest {
         return hold
     }
 
-    private fun launch() {
+    private fun launch(activate: Boolean = true) {
         fixture.start()
         fixture.installActivity()
         // Recreation is not a last-observer STOP/START, which would legitimately refresh quota.
         fixture.observer()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         awaitConnectionScreen(compose, a)
-        select(fixture.a)
+        if (activate) select(fixture.a)
     }
 
     private fun select(entry: CatalogEntry) { fixture.select(entry); awaitSelected(entry) }
@@ -351,7 +414,8 @@ class AccountHistoryTransferTest {
     }
 
     private fun access(controller: ConnectionController) = requireNotNull(controller.historyCapability(fixture.ready(controller).generation))
-    private fun settings(controller: ConnectionController) = openDetailRoute(compose, controller, DashboardRoute.ACCOUNT_SETTINGS)
+    private fun settings(controller: ConnectionController) =
+        openAddressedSettings(compose, if (controller === a) fixture.a.storage.id else fixture.b.storage.id)
     private fun awaitConfirmation() = compose.waitUntil(10_000) { transfers.confirmation.value != null }
     private fun awaitImportSlot() = compose.waitUntil(10_000) {
         !transfers.importPicker.busy.value && !transfers.importing.value && transfers.confirmation.value == null
