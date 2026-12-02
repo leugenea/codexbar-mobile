@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796194915842,
+  "lastUpdate": 1796194918081,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -7845,6 +7845,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/5336c46637a90d6e16e3fd19ee545c51c123dff8"
         },
         "date": 1796160714979,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9f86f33e2074b8661cc01fdfc8b091191847ace3",
+          "message": "Set development target to 0.5.0 (#272)\n\nPart of #271. Align VERSION and the development-build example with the 0.5.0 release target.",
+          "timestamp": "2026-12-02T10:01:26+03:00",
+          "tree_id": "198b135ad77acfa59afdde7a7d48bdbf49842217",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/9f86f33e2074b8661cc01fdfc8b091191847ace3"
+        },
+        "date": 1796194917845,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
