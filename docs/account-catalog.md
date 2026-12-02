@@ -234,8 +234,12 @@ Read these cases in the current candidate's hosted connected-test XML, not just 
 or past green runs. Also require the existing hosted build, strict lint, JVM, combined ≥90%
 JaCoCo instruction coverage, signed fixture, CodeQL and repository/metrics checks. Review the
 actual PNGs from `AccountsNavigationTest`: `accounts-empty`, `accounts-one-unnamed`,
-`accounts-two`, `accounts-dashboard-dropdown`, `accounts-long-narrow-dark-large-font` and
-`accounts-long-scrolled-narrow-dark-large-font`. A green test report is not visual review.
+`accounts-two`, `accounts-dashboard-picker-closed`, `accounts-dashboard-dropdown`,
+`accounts-long-narrow-dark-large-font` and `accounts-long-scrolled-narrow-dark-large-font`.
+Use the closed and open picker captures to review the 4 dp gap between the provider
+icon and the dropdown arrow and the current account marked as selected in the open
+menu. These synthetic captures are not real-provider or manual device evidence.
+A green test report is not visual review.
 
 | Boundary | Named native cases to verify on the same candidate |
 | --- | --- |
