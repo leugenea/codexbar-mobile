@@ -61,7 +61,7 @@ internal fun AccountDropdown(catalog: CatalogSnapshot?, selectedId: UUID?, busy:
         IconButton(onClick = { expanded = true }, enabled = entries.isNotEmpty() && !busy,
             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("account-picker")
                 .semantics { contentDescription = description }) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 CodexMark(Modifier.size(20.dp))
                 Text("▾", Modifier.clearAndSetSemantics { hideFromAccessibility() })
             }

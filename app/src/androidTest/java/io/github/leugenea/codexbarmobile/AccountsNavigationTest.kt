@@ -285,6 +285,7 @@ class AccountsNavigationTest {
             rowB.assertIsDisplayed().assertTextEquals("Codex (Alias B)")
             assertEquals(fixture.a.storage.id, fixture.catalog.snapshot().selected)
             click("details-back")
+            assertPlatformScreenshot(compose, "accounts-dashboard-picker-closed", "account-picker")
             click("account-picker")
             compose.onNodeWithTag(pick(fixture.a)).assertIsSelected()
             compose.onNodeWithTag(pick(fixture.b)).assertIsNotSelected().assertTextEquals("Codex (Alias B)")
