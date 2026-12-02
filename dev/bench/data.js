@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796251611141,
+  "lastUpdate": 1796251614809,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -7913,6 +7913,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/9f86f33e2074b8661cc01fdfc8b091191847ace3"
         },
         "date": 1796194917845,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "031be99409e8a4e16bf935cba09e272de9b02d95",
+          "message": "Document dashboard account picker screenshot evidence (#275)\n\nPart of #273. Document closed and open dashboard picker captures and the visual verification boundary.",
+          "timestamp": "2026-12-03T01:46:09+03:00",
+          "tree_id": "c578cc6bccd905bb2b15820a8edc2cc53457a1ac",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/031be99409e8a4e16bf935cba09e272de9b02d95"
+        },
+        "date": 1796251614286,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
