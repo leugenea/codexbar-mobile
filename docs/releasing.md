@@ -66,6 +66,9 @@ and deleted/distributed history require owner reconciliation.
    Notes precede the final integrity marker; publish reruns must supply the same notes (outer whitespace is stripped).
 6. Verify the final Release ID, flags and downloaded assets. RC is prerelease and
    not latest; stable is non-prerelease and latest.
+7. Immediately after verifying stable publication, open a separate PR to bump
+   [`VERSION`](../VERSION) to the next development target and update the README's
+   development-build example to match. Do not bump the target after an RC.
 
 Prepare's versionCode is this dedicated workflow's API-verified `run_number`
 (1..2100000000); reruns keep it and gaps are legal. Before signing/publication the
