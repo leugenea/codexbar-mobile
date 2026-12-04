@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796395482606,
+  "lastUpdate": 1796403458237,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4006,6 +4006,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 8.121701051163615,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 6,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "25d1c4b8a680ac4e431c43579e0fa2e4362de9c4",
+          "message": "Add an optional battery-settings tip after connecting an account (#279)\n\n* Add optional background refresh settings tip\n\n* Use KTX to persist background tip dismissal",
+          "timestamp": "2026-12-04T19:56:51+03:00",
+          "tree_id": "f04dc818b8e9819b1a2539a7158cb3f7b56e60b4",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/25d1c4b8a680ac4e431c43579e0fa2e4362de9c4"
+        },
+        "date": 1796403457496,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 8.096308582796814,
             "unit": "%"
           },
           {
