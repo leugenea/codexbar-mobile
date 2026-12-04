@@ -8,8 +8,9 @@ import xml.etree.ElementTree as ET
 
 
 RES = Path(__file__).resolve().parents[2] / "app/src/main/res"
-# Count positional arguments and escaped percent signs, not literal prose such as "exact %".
+# Tokenize positional arguments and escaped percent signs, not prose such as "exact %".
 FORMAT = re.compile(r"%%|%\d+\$[ds]")
+RUSSIAN_PERCENTAGE_POINT_LABELS = {"dashboard_over_pace", "dashboard_reserve"}
 
 
 def texts(resource):
@@ -52,7 +53,12 @@ class LocalizedResourcesTest(unittest.TestCase):
                 with self.subTest(resource=name, quantity=quantity):
                     self.assertTrue(copy)
                     expected = canonical[quantity] if quantity in canonical else canonical["other"]
-                    self.assertEqual(Counter(FORMAT.findall(expected)), Counter(FORMAT.findall(copy)))
+                    expected_arguments = Counter(FORMAT.findall(expected))
+                    local_arguments = Counter(FORMAT.findall(copy))
+                    expected_percents = expected_arguments.pop("%%", 0)
+                    local_percents = local_arguments.pop("%%", 0)
+                    self.assertEqual(expected_arguments, local_arguments)
+                    self.assertEqual(0 if name in RUSSIAN_PERCENTAGE_POINT_LABELS else expected_percents, local_percents)
 
 
 if __name__ == "__main__":

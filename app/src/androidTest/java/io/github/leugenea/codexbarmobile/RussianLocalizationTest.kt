@@ -40,6 +40,15 @@ class RussianLocalizationTest {
         assertEquals("Usage", fallback.getString(R.string.dashboard_title))
         assertEquals("Использование", localized.getString(R.string.dashboard_title))
         assertEquals("Codex (A+B / Test)", localized.getString(R.string.account_codex_label, "A+B / Test"))
+        assertEquals("Расход выше расчётного ориентира на 12,4\u00a0п. п.",
+            localized.getString(R.string.dashboard_over_pace, "12,4"))
+        assertEquals("Расход ниже расчётного ориентира на 12,4\u00a0п. п.",
+            localized.getString(R.string.dashboard_reserve, "12,4"))
+        assertEquals("Расход соответствует расчётному ориентиру", localized.getString(R.string.dashboard_on_pace))
+        assertEquals("Данные о накопленных сбросах расходятся", localized.getString(R.string.dashboard_inventory_discrepant))
+        assertEquals("удаление аккаунта с этого устройства",
+            localized.getString(connectionPhaseLabel(ConnectionPhase.SIGNING_OUT)))
+        assertEquals("аккаунт удалён с этого устройства", localized.getString(connectionPhaseLabel(ConnectionPhase.SIGNED_OUT)))
         for (phase in ConnectionPhase.entries) {
             val resource = connectionPhaseLabel(phase)
             assertEquals(phase.name, english.getString(resource))

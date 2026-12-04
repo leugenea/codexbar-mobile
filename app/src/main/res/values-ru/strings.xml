@@ -382,9 +382,9 @@
     <string name="dashboard_hours_short">%1$d ч</string>
     <string name="dashboard_minutes_short">%1$d мин</string>
     <string name="dashboard_less_than_minute">&lt;1 мин</string>
-    <string name="dashboard_over_pace">Выше плана на %1$s %%</string>
-    <string name="dashboard_reserve">Ниже плана на %1$s %%</string>
-    <string name="dashboard_on_pace">Расход по плану</string>
+    <string name="dashboard_over_pace">Расход выше расчётного ориентира на %1$s п. п.</string>
+    <string name="dashboard_reserve">Расход ниже расчётного ориентира на %1$s п. п.</string>
+    <string name="dashboard_on_pace">Расход соответствует расчётному ориентиру</string>
     <string name="dashboard_history_warning">Не удалось полностью обновить историю.</string>
     <string name="dashboard_geometry_warning">Некоторые значения не показаны на графике. Точные значения есть в деталях.</string>
     <string name="dashboard_banked_count">Накопленные сбросы (%1$d)</string>
@@ -409,7 +409,7 @@
     <string name="dashboard_inventory_unavailable">Список сбросов недоступен</string>
     <string name="dashboard_inventory_malformed">Некорректные сведения о сбросах</string>
     <string name="dashboard_inventory_expired">Срок действия истёк</string>
-    <string name="dashboard_inventory_discrepant">Число записей не совпадает с данными сервиса</string>
+    <string name="dashboard_inventory_discrepant">Данные о накопленных сбросах расходятся</string>
     <string name="dashboard_banked_partial">Список неполный</string>
     <string name="dashboard_banked_stale">Список мог устареть</string>
     <string name="history_import">Импортировать историю</string>
@@ -457,8 +457,8 @@
     <string name="gate_phase_observed">запрос завершён</string>
     <string name="gate_phase_restored">сеанс восстановлен</string>
     <string name="gate_phase_cancelled">операция отменена</string>
-    <string name="gate_phase_signing_out">выход из аккаунта</string>
-    <string name="gate_phase_signed_out">выполнен выход из аккаунта</string>
+    <string name="gate_phase_signing_out">удаление аккаунта с этого устройства</string>
+    <string name="gate_phase_signed_out">аккаунт удалён с этого устройства</string>
     <string name="gate_phase_reauth_required">нужно войти снова</string>
     <string name="gate_phase_failed">сбой</string>
     <string name="gate_problem_storage">хранилище</string>
