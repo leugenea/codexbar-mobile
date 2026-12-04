@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 
 internal const val BACKGROUND_REFRESH_TIP_PREFS = "dashboard_tips"
 internal const val BACKGROUND_REFRESH_TIP_DISMISSED = "background_refresh_dismissed"
@@ -45,7 +46,7 @@ internal fun BackgroundRefreshTip() {
                     Text(stringResource(R.string.background_refresh_open_settings))
                 }
                 TextButton(onClick = {
-                    preferences.edit().putBoolean(BACKGROUND_REFRESH_TIP_DISMISSED, true).apply()
+                    preferences.edit { putBoolean(BACKGROUND_REFRESH_TIP_DISMISSED, true) }
                     dismissed = true
                 }, modifier = Modifier.heightIn(min = 48.dp).testTag("background-refresh-dismiss")) {
                     Text(stringResource(R.string.background_refresh_got_it))
