@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796403462147,
+  "lastUpdate": 1796421519677,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4045,6 +4045,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin CCN > 10",
             "value": 6,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "fc0437ffdec9f4459aba73ac4962839d62f81c8a",
+          "message": "Localize the Android interface into Russian (#283)\n\n* Localize CodexBar Mobile into Russian\n\n* Clarify Russian usage and account status labels\n\n* Describe pending device-local cleanup accurately in Russian",
+          "timestamp": "2026-12-05T00:57:53+03:00",
+          "tree_id": "90d1ae43f6e559661e7d3118d333f9df8742a5ef",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/fc0437ffdec9f4459aba73ac4962839d62f81c8a"
+        },
+        "date": 1796421518680,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 8.48710821788891,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 7,
             "unit": "functions"
           }
         ]
