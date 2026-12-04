@@ -457,7 +457,7 @@
     <string name="gate_phase_observed">запрос завершён</string>
     <string name="gate_phase_restored">сеанс восстановлен</string>
     <string name="gate_phase_cancelled">операция отменена</string>
-    <string name="gate_phase_signing_out">удаление аккаунта с этого устройства</string>
+    <string name="gate_phase_signing_out">очистка локальных данных на этом устройстве</string>
     <string name="gate_phase_signed_out">аккаунт удалён с этого устройства</string>
     <string name="gate_phase_reauth_required">нужно войти снова</string>
     <string name="gate_phase_failed">сбой</string>

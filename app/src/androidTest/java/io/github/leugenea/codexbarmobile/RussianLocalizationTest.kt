@@ -46,7 +46,7 @@ class RussianLocalizationTest {
             localized.getString(R.string.dashboard_reserve, "12,4"))
         assertEquals("Расход соответствует расчётному ориентиру", localized.getString(R.string.dashboard_on_pace))
         assertEquals("Данные о накопленных сбросах расходятся", localized.getString(R.string.dashboard_inventory_discrepant))
-        assertEquals("удаление аккаунта с этого устройства",
+        assertEquals("очистка локальных данных на этом устройстве",
             localized.getString(connectionPhaseLabel(ConnectionPhase.SIGNING_OUT)))
         assertEquals("аккаунт удалён с этого устройства", localized.getString(connectionPhaseLabel(ConnectionPhase.SIGNED_OUT)))
         for (phase in ConnectionPhase.entries) {
