@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796403458237,
+  "lastUpdate": 1796403462147,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -8049,6 +8049,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/8d6ad6e44292186cf43a4bd535ba6564b929eaf6"
         },
         "date": 1796395482145,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "25d1c4b8a680ac4e431c43579e0fa2e4362de9c4",
+          "message": "Add an optional battery-settings tip after connecting an account (#279)\n\n* Add optional background refresh settings tip\n\n* Use KTX to persist background tip dismissal",
+          "timestamp": "2026-12-04T19:56:51+03:00",
+          "tree_id": "f04dc818b8e9819b1a2539a7158cb3f7b56e60b4",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/25d1c4b8a680ac4e431c43579e0fa2e4362de9c4"
+        },
+        "date": 1796403461623,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
