@@ -1,6 +1,10 @@
 package io.github.leugenea.codexbarmobile
 
 import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.view.KeyEvent
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -8,6 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.leugenea.codexbarmobile.account.AccountCatalog
@@ -216,6 +221,115 @@ class AccountsNavigationTest {
             assertNull(fixture.catalog.snapshot().candidate)
             assertNoReads()
         }
+    }
+
+    @Test fun firstConnectionShowsBackgroundRefreshTipAndDismissalSurvivesAccountChanges() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val preferences = context.getSharedPreferences(BACKGROUND_REFRESH_TIP_PREFS, Context.MODE_PRIVATE)
+        val previous = preferences.getBoolean(BACKGROUND_REFRESH_TIP_DISMISSED, false)
+        val hadPreference = preferences.contains(BACKGROUND_REFRESH_TIP_DISMISSED)
+        val previousLauncher = appDetailsLauncher
+        val launches = CopyOnWriteArrayList<Intent>()
+        try {
+            assertTrue(preferences.edit().remove(BACKGROUND_REFRESH_TIP_DISMISSED).commit())
+            appDetailsLauncher = { _, intent ->
+                launches += intent
+                if (launches.size == 1) throw ActivityNotFoundException("Synthetic unavailable app details")
+            }
+            fixture.prepare(0)
+            device.apply(false, 1f)
+            val first = launch().use { scenario ->
+                device.observe(compose, scenario, landscape = false, dark = false, font = 1f)
+                compose.onNodeWithTag("background-refresh-tip").assertDoesNotExist()
+                assertNoReads()
+                fixture.aTransport.heldPath = ReadOperation.USAGE.path
+                val added = connectForBackgroundRefreshTip("Synthetic A")
+                assertEquals(listOf(added), fixture.catalog.snapshot().entries)
+                fixture.await("first quota response held") { fixture.aTransport.liveHeldCall(ReadOperation.USAGE.path) != null }
+                compose.onNodeWithTag("background-refresh-tip").assertIsDisplayed() // Connection, not usage success.
+                fixture.aTransport.releaseHeld()
+                awaitSelected(added)
+                assertTrue("No automatic settings launch", launches.isEmpty())
+                val before = fixture.aTransport.counts()
+                compose.onNodeWithTag("background-refresh-tip").assertIsDisplayed().assertHasNoClickAction()
+                val layout = HistoryAcceptanceCapture(compose).label("background-refresh-tip-copy")
+                assertEquals("Android may delay background refresh. If history isn’t updating, check the app’s battery settings.",
+                    layout.layoutInput.text.text)
+                for ((tag, label) in listOf("background-refresh-open-settings" to "Open settings", "background-refresh-dismiss" to "Got it")) {
+                    val node = compose.onNodeWithTag(tag).assertIsDisplayed().assertIsEnabled().assertTextEquals(label).fetchSemanticsNode()
+                    assertTrue(node.size.height >= 48 * layout.layoutInput.density.density)
+                }
+                assertPlatformScreenshot(compose, "background-refresh-tip-portrait-light", "background-refresh-tip-copy")
+
+                click("background-refresh-open-settings")
+                compose.onNodeWithTag("background-refresh-directions").assertIsDisplayed()
+                    .assertTextEquals("In Android Settings, go to Apps > ${context.getString(R.string.app_name)} > Battery.")
+                compose.onNodeWithTag("open-drawer").assertIsDisplayed().assertIsEnabled()
+                click("background-refresh-open-settings")
+                compose.onNodeWithTag("background-refresh-directions").assertDoesNotExist()
+                assertEquals(2, launches.size)
+                launches.forEach { intent ->
+                    assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intent.action)
+                    assertEquals(Uri.fromParts("package", context.packageName, null), intent.data)
+                    assertNull(intent.component)
+                    assertNull(intent.`package`)
+                    assertNull(intent.extras)
+                    assertNull(intent.categories)
+                    assertEquals(0, intent.flags)
+                }
+                assertFalse(preferences.contains(BACKGROUND_REFRESH_TIP_DISMISSED))
+                assertEquals(before, fixture.aTransport.counts())
+
+                click("background-refresh-dismiss")
+                compose.onNodeWithTag("background-refresh-tip").assertDoesNotExist()
+                assertTrue(preferences.getBoolean(BACKGROUND_REFRESH_TIP_DISMISSED, false))
+                scenario.recreate()
+                awaitConnectionScreen(compose, fixture.runtime(added))
+                compose.onNodeWithTag("background-refresh-tip").assertDoesNotExist()
+                added
+            }
+
+            // Same app data; reconstruct the owner as well as closing and relaunching the Activity.
+            fixture.installActivity { fixture.start() }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                val restored = fixture.runtime(first)
+                awaitConnectionScreen(compose, restored)
+                fixture.phase(restored, ConnectionPhase.RESTORED)
+                compose.onNodeWithTag("background-refresh-tip").assertDoesNotExist()
+                val second = connectForBackgroundRefreshTip("Synthetic B")
+                assertNotEquals(first.storage.id, second.storage.id)
+                awaitSelected(second)
+                compose.onNodeWithTag("background-refresh-tip").assertDoesNotExist()
+                fixture.aTransport.advance(1_000)
+                click("account-picker"); click(pick(first)); awaitSelected(first)
+                compose.onNodeWithTag("background-refresh-tip").assertDoesNotExist()
+                assertEquals("Only the two user taps launch settings", 2, launches.size)
+            }
+        } finally {
+            appDetailsLauncher = previousLauncher
+            val edit = preferences.edit()
+            if (hadPreference) edit.putBoolean(BACKGROUND_REFRESH_TIP_DISMISSED, previous)
+            else edit.remove(BACKGROUND_REFRESH_TIP_DISMISSED)
+            assertTrue(edit.commit())
+        }
+    }
+
+    private fun connectForBackgroundRefreshTip(alias: String): CatalogEntry {
+        openAccounts(compose)
+        click("accounts-add")
+        submit(alias)
+        fixture.await("confirmed and adopted $alias") {
+            val selected = fixture.owner.dashboard().value?.id
+            fixture.catalog.snapshot().entries.any { it.name == alias && it.storage.id == selected }
+        }
+        val entry = fixture.catalog.snapshot().entries.single { it.name == alias }
+        awaitNavigation("Add dialog closes after $alias connects") {
+            compose.onAllNodesWithTag("add-account-dialog").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("background-refresh-tip").assertDoesNotExist() // Not an Accounts banner.
+        click("details-back")
+        compose.onNodeWithTag("dashboard").assertExists()
+        return entry
     }
 
     @Test fun oneUnnamedAccountKeepsAnAccessibleRowInCatalogOrder() {

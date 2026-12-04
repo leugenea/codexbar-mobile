@@ -339,6 +339,10 @@
     <string name="account_name_storage_failed">Local name storage is unavailable or the change could not be saved. Retry editing when available.</string>
 
     <string name="dashboard_title">Usage</string>
+    <string name="background_refresh_tip">Android may delay background refresh. If history isn’t updating, check the app’s battery settings.</string>
+    <string name="background_refresh_open_settings">Open settings</string>
+    <string name="background_refresh_got_it">Got it</string>
+    <string name="background_refresh_manual_directions">In Android Settings, go to Apps > %1$s > Battery.</string>
     <string name="dashboard_menu">Open details menu</string>
     <string name="dashboard_back">Back to dashboard</string>
     <string name="drawer_history">Full local history details</string>

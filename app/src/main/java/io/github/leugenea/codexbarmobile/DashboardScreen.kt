@@ -26,6 +26,8 @@ internal fun DashboardScreen(state: ConnectionState, openAccountSettings: () -> 
     }
     Column(Modifier.fillMaxWidth().testTag("dashboard"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DashboardStatus(state, usage, time)
+        // The confirmed selection excludes the empty dashboard and uncommitted Add candidates.
+        if (selection.id != null) BackgroundRefreshTip()
         if (DashboardPresentation.loginVisible(state.phase)) AccountSettingsLink(openAccountSettings, accounts)
         DashboardWindow(usage.windows[0], five, time, usage.observation)
         DashboardWindow(usage.windows[1], weekly, time, usage.observation)
