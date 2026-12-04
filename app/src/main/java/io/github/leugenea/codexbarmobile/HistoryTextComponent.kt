@@ -130,6 +130,7 @@ private fun HistoryWindowDetail(window: HistoryTextWindow) {
 @Composable
 private fun HistoryFact(fact: HistoryTextFact) {
     val value = fact.state?.let { stringResource(historyStateResource(it)) }
+        ?: fact.flag?.let { stringResource(if (it) R.string.history_value_true else R.string.history_value_false) }
         ?: fact.value ?: stringResource(R.string.history_unknown)
     val chunks = HistoryTextPresentation.chunks(value)
     if (chunks.size == 1) {

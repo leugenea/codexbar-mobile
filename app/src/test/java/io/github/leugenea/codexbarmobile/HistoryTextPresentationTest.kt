@@ -23,8 +23,23 @@ class HistoryTextPresentationTest {
         assertTrue(five.facts.any { it.state == BreakReason.FIRST_OBSERVATION })
         assertTrue(five.facts.any { it.state == ResetCause.UNKNOWN })
         assertNotNull(five.reset!!.absolute)
-        assertTrue(detail.facts.any { it.label == R.string.history_allowed && it.value == "false" })
-        assertTrue(detail.facts.any { it.label == R.string.history_limit && it.value == "true" })
+        assertTrue(detail.facts.any { it.label == R.string.history_allowed && it.flag == false })
+        assertTrue(detail.facts.any { it.label == R.string.history_limit && it.flag == true })
+    }
+
+    @Test fun russianExactDecimalsKeepScaleSignAndExponentWithoutChangingTheSource() {
+        val russian = Locale.forLanguageTag("ru-RU")
+        fun facts(value: String): List<HistoryTextFact> {
+            val usage = SyntheticHistory.usage(primary = SyntheticHistory.window(percent = Input.Value(BigDecimal(value))))
+            val entry = SyntheticHistory.append(usage = usage).entry
+            val shown = detail(entry, russian)
+            assertEquals(value, entry.windows.first().percent!!.value.toString())
+            return shown.windows.first().facts
+        }
+        val measured = facts("12.37500")
+        assertEquals("12,37500", measured.single { it.label == R.string.history_measured }.value)
+        assertEquals("-67,62500", measured.single { it.label == R.string.history_delta }.value)
+        assertEquals("1,234E-10000", facts("1.234E-10000").single { it.label == R.string.history_measured }.value)
     }
 
     @Test fun typedAbsenceAndAllResetSourcesSurviveWithoutInventedValues() {
@@ -76,6 +91,6 @@ class HistoryTextPresentationTest {
         assertTrue(detail(replaced).windows.single().facts.any { it.state == DistributionUnavailable.InvalidFact.DURATION })
     }
 
-    private fun detail(entry: HistoryEntry): HistoryTextDetail = HistoryTextPresentation.detail(
-        HistoryGraphEntry(entry, entry.windows.map(::HistoryGraphWindow)), SyntheticHistory.at, zone, Locale.US)
+    private fun detail(entry: HistoryEntry, locale: Locale = Locale.US): HistoryTextDetail = HistoryTextPresentation.detail(
+        HistoryGraphEntry(entry, entry.windows.map(::HistoryGraphWindow)), SyntheticHistory.at, zone, locale)
 }

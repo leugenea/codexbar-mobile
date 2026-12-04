@@ -2,12 +2,16 @@ package io.github.leugenea.codexbarmobile
 
 import io.github.leugenea.codexbarmobile.history.*
 import io.github.leugenea.codexbarmobile.usage.Field
+import java.math.BigDecimal
+import java.text.DecimalFormatSymbols
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 
 /** Resource-ready exact facts, not a second quota/reference calculation. */
-internal data class HistoryTextFact(val label: Int, val value: String? = null, val state: Enum<*>? = null)
+internal data class HistoryTextFact(
+    val label: Int, val value: String? = null, val state: Enum<*>? = null, val flag: Boolean? = null,
+)
 internal data class HistoryTextWindow(
     val kind: Enum<*>, val facts: List<HistoryTextFact>, val reset: PresentedTime?,
 )
@@ -40,7 +44,7 @@ internal object HistoryTextPresentation {
     private fun window(source: HistoryGraphWindow, observed: Instant?, now: Instant?, zone: ZoneId, locale: Locale): HistoryTextWindow {
         val window = source.source
         val facts = mutableListOf(HistoryTextFact(R.string.history_selection, state = window.selection))
-        facts += field(R.string.history_measured, window.percent)
+        facts += field(R.string.history_measured, window.percent, window.percent?.value?.let { exactDecimal(it, locale) })
         facts += field(R.string.history_duration, window.duration)
         facts += HistoryTextFact(R.string.history_reset_provenance, state = window.reset.provenance)
         window.reset.facts?.let { reset ->
@@ -65,8 +69,8 @@ internal object HistoryTextPresentation {
 
     private fun comparisonFacts(comparison: UsedComparison, zone: ZoneId, locale: Locale): List<HistoryTextFact> = when (comparison) {
         is UsedComparison.Available -> listOf(
-            HistoryTextFact(R.string.history_baseline_value, comparison.baselinePercent.toString()),
-            HistoryTextFact(R.string.history_delta, comparison.deltaPercentagePoints.toString()),
+            HistoryTextFact(R.string.history_baseline_value, exactDecimal(comparison.baselinePercent, locale)),
+            HistoryTextFact(R.string.history_delta, exactDecimal(comparison.deltaPercentagePoints, locale)),
             HistoryTextFact(R.string.history_nominal_start, TimePresentation.timestamp(comparison.reference.nominalStartAt, zone, locale)),
             HistoryTextFact(R.string.history_nominal_end, TimePresentation.timestamp(comparison.reference.window.resetAt, zone, locale)),
         )
@@ -82,8 +86,12 @@ internal object HistoryTextPresentation {
     private fun timeField(label: Int, field: Field<Instant>, zone: ZoneId, locale: Locale): List<HistoryTextFact> =
         field(label, field, TimePresentation.timestamp(field.value, zone, locale))
 
-    private fun field(label: Int, field: Field<*>?, value: String? = field?.value?.toString()): List<HistoryTextFact> = buildList {
-        add(HistoryTextFact(label, value))
+    // Change only the UI separator: keep all digits, trailing zeroes, sign and exponent.
+    private fun exactDecimal(value: BigDecimal, locale: Locale): String =
+        value.toString().replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator)
+
+    private fun field(label: Int, field: Field<*>?, value: Any? = field?.value): List<HistoryTextFact> = buildList {
+        add(if (value is Boolean) HistoryTextFact(label, flag = value) else HistoryTextFact(label, value?.toString()))
         field?.let { add(HistoryTextFact(R.string.history_knowledge, state = it.knowledge)) }
         field?.reason?.let { add(HistoryTextFact(R.string.history_reason, state = it)) }
     }

@@ -438,4 +438,24 @@
     <string name="account_settings_title">Account settings</string>
     <string name="account_add">Add account</string>
     <string name="account_settings_required">Add an account in Account settings to view usage.</string>
+
+    <!-- Connection and history diagnostics display labels, not protocol fields. -->
+    <string name="gate_phase_restoring">RESTORING</string>
+    <string name="gate_phase_idle">IDLE</string>
+    <string name="gate_phase_authenticating">AUTHENTICATING</string>
+    <string name="gate_phase_reading">READING</string>
+    <string name="gate_phase_observed">OBSERVED</string>
+    <string name="gate_phase_restored">RESTORED</string>
+    <string name="gate_phase_cancelled">CANCELLED</string>
+    <string name="gate_phase_signing_out">SIGNING_OUT</string>
+    <string name="gate_phase_signed_out">SIGNED_OUT</string>
+    <string name="gate_phase_reauth_required">REAUTH_REQUIRED</string>
+    <string name="gate_phase_failed">FAILED</string>
+    <string name="gate_problem_storage">STORAGE</string>
+    <string name="gate_problem_auth">AUTH</string>
+    <string name="gate_problem_read">READ</string>
+    <string name="gate_problem_browser">BROWSER</string>
+    <string name="gate_problem_none">—</string>
+    <string name="history_value_true">true</string>
+    <string name="history_value_false">false</string>
 </resources>
