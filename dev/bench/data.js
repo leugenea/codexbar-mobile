@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796395478839,
+  "lastUpdate": 1796395482606,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -7981,6 +7981,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/031be99409e8a4e16bf935cba09e272de9b02d95"
         },
         "date": 1796251614286,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8d6ad6e44292186cf43a4bd535ba6564b929eaf6",
+          "message": "Set development target to 0.6.0 (#278)",
+          "timestamp": "2026-12-04T17:44:00+03:00",
+          "tree_id": "b6ee27c2c156980f386c4e1fe8389352ac3e5f58",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/8d6ad6e44292186cf43a4bd535ba6564b929eaf6"
+        },
+        "date": 1796395482145,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
