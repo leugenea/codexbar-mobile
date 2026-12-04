@@ -169,8 +169,7 @@ internal fun ConnectionContent(state: ConnectionState, controller: ConnectionCon
     Text(stringResource(R.string.gate_identity))
     Text(stringResource(R.string.gate_boundary))
     Text(stringResource(R.string.gate_lifecycle))
-    Text(stringResource(R.string.gate_state, state.phase.name, state.problem?.name ?: "—"),
-        Modifier.testTag("gate-state"))
+    ConnectionStatusText(state, Modifier.testTag("gate-state"))
     if (state.auth is AuthState.Connected) Text(stringResource(R.string.gate_exchange_completed))
     if (DashboardPresentation.loginVisible(state.phase)) AccountSettingsLink(openAccountSettings, accounts)
     OutlinedButton(onClick = { controller.readUsage() }, enabled = !state.busy && controller.session.snapshot() is SessionResult.Ready,

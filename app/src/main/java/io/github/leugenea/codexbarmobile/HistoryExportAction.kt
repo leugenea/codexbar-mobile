@@ -1,6 +1,7 @@
 package io.github.leugenea.codexbarmobile
 
 import android.content.Context
+import android.content.res.Resources
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -11,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import io.github.leugenea.codexbarmobile.credentials.SessionGeneration
@@ -25,25 +27,32 @@ internal data class HistoryExporter(val busy: Boolean, val start: (HistoryTransf
 @Composable
 internal fun historyExporter(transfers: HistoryTransfers, owner: HistoryPickerOwner): HistoryExporter {
     val context = LocalContext.current.applicationContext
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val request = transfers.export
     val busy by request.busy.collectAsState()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         request.finish(owner, transfers.scope) { captured ->
-            if (uri != null) exportMessage(context, captured.label, writeHistoryDocument(context, uri, captured.text))
+            if (uri != null) {
+                val successful = writeHistoryDocument(context, uri, captured.text)
+                val label = captured.label ?: resources.getString(captured.fallbackLabel)
+                exportMessage(context, resources, label, successful)
+            }
         }
     }
     return HistoryExporter(busy) start@{ access ->
         if (!access.isCurrent()) return@start
         val controller = access.controller
         val name = controller.accountName.value
-        val label = name?.name?.text ?: context.getString(
-            if (name?.storageFailed == true) R.string.account_name_unavailable else R.string.account_name_fallback)
+        val label = name?.name?.text
+        val fallbackLabel = if (name?.storageFailed == true) R.string.account_name_unavailable else R.string.account_name_fallback
         val generation = access.generation
         request.start(owner, scope, prepare = {
             prepareHistoryDocument(context, access) { access.isCurrent() && it === generation }
-                ?.let { DetachedHistoryExport(it, label) }
-        }, launch = { launcher.launch("codexbar-history-v1.json") }, failure = { exportMessage(context, label, false) })
+                ?.let { DetachedHistoryExport(it, label, fallbackLabel) }
+        }, launch = { launcher.launch("codexbar-history-v1.json") }, failure = {
+            exportMessage(context, resources, label ?: resources.getString(fallbackLabel), false)
+        })
     }
 }
 
@@ -79,7 +88,7 @@ internal suspend fun writeHistoryDocument(context: Context, uri: Uri, document: 
     }
 }
 
-private fun exportMessage(context: Context, label: String, successful: Boolean) {
-    val message = context.getString(if (successful) R.string.history_export_account_success else R.string.history_export_account_failure, label)
+private fun exportMessage(context: Context, resources: Resources, label: String, successful: Boolean) {
+    val message = resources.getString(if (successful) R.string.history_export_account_success else R.string.history_export_account_failure, label)
     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 }

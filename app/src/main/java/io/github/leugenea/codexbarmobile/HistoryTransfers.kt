@@ -21,7 +21,7 @@ internal class HistoryTransferAccess(val controller: ConnectionController, displ
 internal class HistoryImportPicker(val access: HistoryTransferAccess, val target: HistoryImportTarget,
     val label: String?, val isCurrent: () -> Boolean)
 internal class HistoryImportSelection(val picker: HistoryImportPicker, val text: String)
-internal class DetachedHistoryExport(val text: String, val label: String)
+internal class DetachedHistoryExport(val text: String, val label: String?, val fallbackLabel: Int)
 
 /** One process-memory slot per launcher, independent of dashboard and Activity lifetimes. */
 internal class HistoryTransfers {

@@ -24,7 +24,7 @@ internal fun AccountSettingsScreen(state: ConnectionState, controller: Connectio
     Column(Modifier.fillMaxWidth().testTag("account-settings"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AccountNameHeader(name, controller::renameAccount)
         Text(stringResource(R.string.gate_identity))
-        Text(stringResource(R.string.gate_state, state.phase.name, state.problem?.name ?: "—"), Modifier.testTag("account-settings-state"))
+        ConnectionStatusText(state, Modifier.testTag("account-settings-state"))
         AccountSignIn(state, controller, access.local, openBrowser)
         AccountRemovalAction(state.phase, controller)
         Column(Modifier.fillMaxWidth().testTag("account-history-tools"), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,6 +1,7 @@
 package io.github.leugenea.codexbarmobile
 
 import android.content.Context
+import android.content.res.Resources
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -11,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import io.github.leugenea.codexbarmobile.credentials.SessionGeneration
@@ -26,13 +28,14 @@ internal data class HistoryImporter(val busy: Boolean, val start: (HistoryTransf
 @Composable
 internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: HistoryTransfers, owner: HistoryPickerOwner): HistoryImporter {
     val context = LocalContext.current.applicationContext
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val busy by transfers.importPicker.busy.collectAsState()
     val confirmation by transfers.confirmation.collectAsState()
     val importing by transfers.importing.collectAsState()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         transfers.importPicker.finish(owner, transfers.scope) { picker ->
-            if (uri != null && picker.isCurrent()) readImportSelection(context, transfers, picker, uri)
+            if (uri != null && picker.isCurrent()) readImportSelection(context, resources, transfers, picker, uri)
         }
     }
     val displayed = confirmation
@@ -48,7 +51,7 @@ internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: H
     if (displayed != null && validDisplayed) {
         HistoryImportConfirmation(displayed.picker.label,
             onDismiss = { transfers.confirmation.compareAndSet(displayed, null) },
-            onConfirm = { transfers.confirm(displayed) { importMessage(context, it) } })
+            onConfirm = { transfers.confirm(displayed) { importMessage(context, resources, it) } })
     }
     return HistoryImporter(busy || importing || confirmation != null) start@{ access ->
         val valid = { currentEpoch() === epoch && access.isCurrent() }
@@ -61,21 +64,22 @@ internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: H
             val target = if (access.local) controller.localHistoryImportTarget(allowed) else controller.historyImportTarget(allowed)
             target?.takeIf { valid() }?.let { HistoryImportPicker(access, it, label, valid) }
         }, launch = { launcher.launch(arrayOf("application/json")) }, failure = {
-            if (valid()) importMessage(context, HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED))
+            if (valid()) importMessage(context, resources, HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED))
         })
     }
 }
 
-private suspend fun readImportSelection(context: Context, transfers: HistoryTransfers, picker: HistoryImportPicker, uri: Uri) {
+private suspend fun readImportSelection(context: Context, resources: Resources, transfers: HistoryTransfers,
+    picker: HistoryImportPicker, uri: Uri) {
     try {
         val text = readHistoryDocument(context, uri)
         if (picker.isCurrent()) transfers.confirmation.value = HistoryImportSelection(picker, text)
     } catch (_: HistoryImportTooLarge) {
-        if (picker.isCurrent()) importMessage(context, HistoryImportOutcome.TooLarge)
+        if (picker.isCurrent()) importMessage(context, resources, HistoryImportOutcome.TooLarge)
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: Exception) {
-        if (picker.isCurrent()) importMessage(context, HistoryImportOutcome.Invalid)
+        if (picker.isCurrent()) importMessage(context, resources, HistoryImportOutcome.Invalid)
     }
 }
 
@@ -113,6 +117,6 @@ internal fun historyImportMessage(outcome: HistoryImportOutcome): Int = when (ou
     is HistoryImportOutcome.Unavailable -> R.string.history_import_unavailable
 }
 
-private fun importMessage(context: Context, outcome: HistoryImportOutcome) {
-    Toast.makeText(context, historyImportMessage(outcome), Toast.LENGTH_SHORT).show()
+private fun importMessage(context: Context, resources: Resources, outcome: HistoryImportOutcome) {
+    Toast.makeText(context, resources.getString(historyImportMessage(outcome)), Toast.LENGTH_SHORT).show()
 }
