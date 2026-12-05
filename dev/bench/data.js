@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796449708627,
+  "lastUpdate": 1796458764672,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4103,6 +4103,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/456aebe06e6728f7eb176b6a73334c5cbd49e84c"
         },
         "date": 1796449704366,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 8.481404321657243,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 7,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7e6dc7ce10335d93381319834a15b8600fbf540b",
+          "message": "Expose English and Russian in Android App Languages (#286)\n\n* Expose English and Russian in Android App Languages\n\n* Mark the Android 13 manifest locale declaration",
+          "timestamp": "2026-12-05T11:18:54+03:00",
+          "tree_id": "c17fd361fb1eaac2285220afea43d437af950583",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/7e6dc7ce10335d93381319834a15b8600fbf540b"
+        },
+        "date": 1796458763606,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
