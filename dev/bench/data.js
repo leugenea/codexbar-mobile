@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796449705068,
+  "lastUpdate": 1796449708627,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -8185,6 +8185,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/fc0437ffdec9f4459aba73ac4962839d62f81c8a"
         },
         "date": 1796421524172,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "456aebe06e6728f7eb176b6a73334c5cbd49e84c",
+          "message": "Use Android Material You dynamic colors (#285)",
+          "timestamp": "2026-12-05T08:47:47+03:00",
+          "tree_id": "274a45bbb4634ec1a7f9425b4b110b9a1bf2954d",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/456aebe06e6728f7eb176b6a73334c5cbd49e84c"
+        },
+        "date": 1796449708173,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
