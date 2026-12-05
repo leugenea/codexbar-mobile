@@ -70,7 +70,7 @@ class UsageNormalizerTest {
             assertEquals(false, result.allowed.value)
             assertEquals(false, result.limitReached.value)
         }
-        for (percent in listOf(0.toByte(), 100.toShort(), 100L)) {
+        for (percent in listOf(0.toByte(), 100.toShort(), 100L, BigDecimal("0.00"), BigDecimal("100.00"))) {
             assertEquals(BigDecimal(percent.toString()), window(normalize(M0Fixtures.usage(M0Fixtures.window(percent)))).usedPercent.value)
         }
     }

@@ -1,5 +1,6 @@
 package io.github.leugenea.codexbarmobile.usage
 
+import io.github.leugenea.codexbarmobile.isInPercentRange
 import java.math.BigDecimal
 import java.time.DateTimeException
 import java.time.Instant
@@ -42,7 +43,7 @@ internal object PrimitiveNormalizer {
     fun percent(input: Input<Any>): Field<BigDecimal> = read(input) {
         val number = decimal(it)
         val value = number.value ?: return@read number
-        if (value < BigDecimal.ZERO || value > BigDecimal(100)) malformed(Reason.OUT_OF_RANGE)
+        if (!value.isInPercentRange()) malformed(Reason.OUT_OF_RANGE)
         else number
     }
 

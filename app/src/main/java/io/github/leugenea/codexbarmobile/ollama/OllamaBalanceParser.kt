@@ -1,5 +1,6 @@
 package io.github.leugenea.codexbarmobile.ollama
 
+import io.github.leugenea.codexbarmobile.isInPercentRange
 import io.github.leugenea.codexbarmobile.transport.JsonBoundary
 import io.github.leugenea.codexbarmobile.transport.JsonResult
 import io.github.leugenea.codexbarmobile.transport.ResponseBody
@@ -37,7 +38,6 @@ internal object OllamaBalanceParser {
     private const val MAX_DECIMAL_CHARS = 128
     private val legacyKeys = setOf("session", "weekly")
     private val monthlyKeys = setOf("balance_usd", "allowance_usd", "period")
-    private val maxPercent = BigDecimal(100)
     private val utcTimestamp = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,9})?(?:Z|\\+00:00)")
 
     fun parse(body: ResponseBody): OllamaBalanceResult {
@@ -83,7 +83,7 @@ internal object OllamaBalanceParser {
     }
 
     private fun window(source: JsonObject?): OllamaBalance.Window? {
-        val remaining = source?.get("remaining_percent").decimal()?.takeIf { it in BigDecimal.ZERO..maxPercent }
+        val remaining = source?.get("remaining_percent").decimal()?.takeIf { it.isInPercentRange() }
         val reset = source?.get("resets_at").utc()
         if (remaining == null && reset == null) return null
         return OllamaBalance.Window(remaining, reset)
