@@ -76,7 +76,7 @@ def check_resource_spec(resources, reference, logical_name):
     specs = re.findall(r'(?m)^[ \t]*spec resource (\S+) (\S+): ([^\r\n]*)\r?$', resources)
     related = [row for row in specs if row[0] == reference or row[1] == logical_name]
     if len(related) != 1 or related[0][:2] != (reference, logical_name):
-        raise ValueError('APK backup reference differs from the unique intended source resource')
+        raise ValueError('APK XML reference differs from the unique intended source resource')
     if not re.fullmatch(r'0x[0-9a-f]{8}', reference) or not re.fullmatch(r'flags=0x[0-9a-f]{8}', related[0][2]):
         raise ValueError('APK XML resource declaration is malformed or unsupported')
 
@@ -116,6 +116,24 @@ def inspect_backup(apk, tools, xmltree, reports):
         check_xml_member(apk, member)
         tree = dump_apk(tools, apk, filename, ['xmltree', member], reports)
         backup_exclusions(tree, roots)
+    return resources
+
+
+def inspect_app_languages(apk, tools, manifest, resources, reports):
+    app = xmltree_elements(manifest, 'application')[0]
+    reference = attribute(app, 'localeConfig', r'(@0x[0-9a-f]{8})(?: \(Raw: "@xml/locales_config"\))?')[1:]
+    member = resource_xml_path(resources, reference, PACKAGE + ':xml/locales_config')
+    check_xml_member(apk, member)
+    tree = dump_apk(tools, apk, 'locales_config', ['xmltree', member], reports)
+    # aapt xmltree indents two spaces per namespace/element level (tools/aapt/XMLNode.cpp).
+    expected = ['N: android=http://schemas.android.com/apk/res/android',
+                r'  E: locale-config \(line=\d+\)']
+    for tag in ('en', 'ru'):
+        expected += [r'    E: locale \(line=\d+\)',
+                     rf'      A: android:name\(0x01010003\)="{tag}"(?: \(Raw: "{tag}"\))?']
+    lines = tree.splitlines()
+    if len(lines) != len(expected) or not all(re.fullmatch(row, line) for row, line in zip(expected, lines)):
+        raise ValueError('Packaged locale config must declare exactly en and ru')
 
 def apk_bytes(apk):
     data = apk.read_bytes()
@@ -162,7 +180,8 @@ def signer_certificate(output, expected):
     return expected
 
 
-def inspect_apk(apk, expected, sdk, report_dir, *, expected_signer=None, apk_contract=None):
+def inspect_apk(apk, expected, sdk, report_dir, *, expected_signer=None, apk_contract=None,
+                require_app_languages=False):
     if is_legacy(apk_contract):
         check_binding(expected, {key: expected[key] for key in ('tag', 'source')}, apk_contract)
         if expected_signer is None:
@@ -195,7 +214,9 @@ def inspect_apk(apk, expected, sdk, report_dir, *, expected_signer=None, apk_con
         if status != 0:
             raise ValueError('Final APK signature verification failed')
         signer_certificate(signature, expected_signer)
-    inspect_backup(apk, tools, results['manifest'], report_dir)
+    resources = inspect_backup(apk, tools, results['manifest'], report_dir)
+    if require_app_languages:
+        inspect_app_languages(apk, tools, results['manifest'], resources, report_dir)
     inspection = {'backupExclusionsVerified': True, 'package': package[0][0], 'versionCode': int(package[0][1]), 'versionName': package[0][2],
                  'requestedPermissions': permissions, 'cleartextPermitted': False,
                  'allowBackup': False, 'debuggable': False, 'launcher': MAIN_ACTIVITY,

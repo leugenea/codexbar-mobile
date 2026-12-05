@@ -187,7 +187,9 @@ def observe(root, asset_dir, sdk, serial, reports, *, execute=subprocess.run, cl
         run('pull', 'pull', path, pulled, seconds=30)
         if pulled.read_bytes() != apk.read_bytes():
             raise ValueError('Installed APK differs from exact mock-downloaded signed bytes')
-        release_artifact.inspect_apk(pulled, expected, sdk, reports / 'installed-inspection', expected_signer=certificate)
+        # This APK was built by the current hosted fixture, not read from release history.
+        release_artifact.inspect_apk(pulled, expected, sdk, reports / 'installed-inspection',
+                                     expected_signer=certificate, require_app_languages=True)
         launch = run('launch', 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.MAIN',
                      '-c', 'android.intent.category.LAUNCHER', '-n', PACKAGE + '/' + MAIN_ACTIVITY, seconds=30)
         if (not re.search(r'(?m)^Status: ok\r?$', launch)

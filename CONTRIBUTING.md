@@ -362,6 +362,16 @@ in the debug native suites. A completed authenticated flow in the
 nondebuggable release still needs owner/device acceptance; no credentials, injected
 session, modified release APK or broad release-test framework is introduced.
 
+The same observer checks the manifest-referenced locale resource from the pulled
+signed fixture APK and keeps its `locales_config.txt` dump; it must advertise
+exactly `en` and `ru`. The hosted debug native suite checks the installed locale
+metadata with `LocaleConfig`, applies English/Russian and clears the override
+through `LocaleManager`, then reads back both synthetic accounts and their SQLite
+history. The localization suite separately checks English resource fallback for
+an unsupported locale. These do not drive Android's Settings screen or run on
+Android 12 and earlier; the Settings choices and older Android behavior remain
+separate device checks.
+
 RC/stable builds require explicit `RELEASE_CHANNEL=rc|stable`, an exact
 `RELEASE_TAG=v<target>-rc.<positive N>|v<target>` pointing at clean checkout HEAD,
 and canonical integer `RELEASE_VERSION_CODE` (1..2100000000) strictly greater than

@@ -135,7 +135,7 @@ class RussianLocalizationTest {
 
     @RequiresApi(33)
     private fun withRussianActivity(block: (ActivityScenario<MainActivity>) -> Unit) {
-        // Test-only configuration, as in PhoneTimeEvidence. No app language registration.
+        // Test-only selection through the platform API, not through the Settings screen.
         val locales = target.getSystemService(LocaleManager::class.java)
         val original = locales.applicationLocales
         try {

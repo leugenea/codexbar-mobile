@@ -133,6 +133,42 @@ class ArtifactTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'reference'):
                 artifact.inspect_backup(self.apk, self.root, TREE, self.reports)
 
+    def test_current_fixture_requires_exact_packaged_app_languages(self):
+        manifest = TREE.replace('    E: activity',
+                                '    A: android:localeConfig(0x0101069a)=@0x7f080002\n    E: activity', 1)
+        member = 'res/L0.xml'  # The optimized member need not retain the source path.
+        self.zip(xml_paths=('res/xml/backup_rules.xml', 'res/xml/data_extraction_rules.xml', member))
+        spec = f'      spec resource 0x7f080002 {PACKAGE}:xml/locales_config: flags=0x00000000\n'
+        resources = (RESOURCES.replace('      config', spec + '      config', 1)
+                     + f'        resource 0x7f080002 {PACKAGE}:xml/locales_config: t=0x03 d=0x00000007 (s=0x0008 r=0x00)\n'
+                     + f'          (string8) "{member}"\n')
+        tree = ('N: android=http://schemas.android.com/apk/res/android\n'
+                '  E: locale-config (line=2)\n'
+                '    E: locale (line=3)\n'
+                '      A: android:name(0x01010003)="en" (Raw: "en")\n'
+                '    E: locale (line=4)\n'
+                '      A: android:name(0x01010003)="ru" (Raw: "ru")\n')
+
+        def inspect(xmltree, table, locales):
+            outputs = [(0, PERMISSIONS), (0, xmltree), (0, BADGING), (1, SIGNATURE),
+                       (0, table), (0, LEGACY), (0, EXTRACTION), (0, locales)]
+            with patch.object(artifact, 'run_tool', side_effect=outputs) as run:
+                artifact.inspect_apk(self.apk, EXPECTED, self.root, self.reports, require_app_languages=True)
+                self.assertEqual(run.call_args.args[0][-1], member)
+
+        inspect(manifest, resources, tree)
+        self.assertEqual((self.reports / 'locales_config.txt').read_text(), tree)
+        for xmltree, table, locales in (
+            (TREE, resources, tree),
+            (manifest.replace('@0x7f080002', '@0x7f080000'), resources, tree),
+            (manifest, resources.replace(member, 'res/absent.xml'), tree),
+            (manifest, resources, tree.replace('"ru"', '"en"')),
+            (manifest, resources, '\n'.join(tree.splitlines()[:-2]) + '\n'),
+            (manifest, resources, tree + '    E: locale (line=5)\n      A: android:name(0x01010003)="de"\n'),
+        ):
+            with self.subTest(xmltree=xmltree, table=table, locales=locales), self.assertRaises(ValueError):
+                inspect(xmltree, table, locales)
+
     def test_renamed_and_unrenamed_xml_members_use_values_and_exact_distinct_paths(self):
         layouts = (('res/4j.xml', 'res/Qq.xml'), ('res/xml/backup_rules.xml', 'res/xml/data_extraction_rules.xml'))
         for backup, extraction in layouts:

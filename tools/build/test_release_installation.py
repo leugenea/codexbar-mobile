@@ -102,6 +102,7 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(self.calls[-1], ['uninstall', PACKAGE])
         self.assertIn(['shell', 'pidof', PACKAGE], self.calls)
         self.assertEqual(inspect.call_args.kwargs['expected_signer'], 'c' * 64)
+        self.assertTrue(inspect.call_args.kwargs['require_app_languages'])
         receipt = json.loads((self.root / 'reports/identity.json').read_text())
         self.assertEqual(receipt['downloadedSha256'], receipt['installedSha256'])
         self.assertTrue(receipt['foregroundObserved'])
