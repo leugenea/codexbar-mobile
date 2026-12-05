@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796458767998,
+  "lastUpdate": 1796487277312,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4137,6 +4137,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/7e6dc7ce10335d93381319834a15b8600fbf540b"
         },
         "date": 1796458763606,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 8.481404321657243,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 7,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "195a5070724ab94489482da48ed0a1745c6cf2d9",
+          "message": "Set development target to 0.7.0 (#288)",
+          "timestamp": "2026-12-05T19:14:07+03:00",
+          "tree_id": "67a5eaf651b839f51cffa964e641238fc5fa0eb7",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/195a5070724ab94489482da48ed0a1745c6cf2d9"
+        },
+        "date": 1796487276542,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
