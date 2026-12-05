@@ -146,7 +146,7 @@ class CurrentWindowHistoryTest {
                     .targetContext.resources.displayMetrics.density
                 val point = drawing.isolated.single()
                 val pixels = HistoryAcceptancePixels(bitmap, androidx.compose.ui.geometry.Rect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()), density)
-                pixels.sample("observation", point, androidx.compose.material3.lightColorScheme().primary.toArgb(), true)
+                pixels.sample("observation", point, scenario.expectedRootColorScheme().primary.toArgb(), true)
             } finally { bitmap.recycle() }
             val pattern = "MMM d, HH:mm"
             val startLabel = requireNotNull(TimePresentation.chartTime(series.measuredDomain.time.first, java.time.ZoneOffset.UTC, java.util.Locale.US, pattern))

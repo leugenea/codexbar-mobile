@@ -3,8 +3,7 @@ package io.github.leugenea.codexbarmobile
 import android.graphics.Bitmap
 import android.content.res.Configuration
 import android.os.Build
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -71,7 +70,7 @@ internal class DashboardCapture(private val compose: ComposeTestRule) {
                     JSONArray(listOf(window(frame, WindowKind.FIVE_HOUR), window(frame, WindowKind.WEEKLY))) else JSONArray())
                 data.put("inventoryCount", frame.state.refresh.inventory.success?.inventory?.reportedAvailableCount?.value ?: JSONObject.NULL)
                 data.put("inventoryRows", frame.state.refresh.inventory.success?.inventory?.items?.size ?: 0)
-                if (kind != null) chart(data, bitmap, frame, kind, tag)
+                if (kind != null) chart(data, bitmap, frame, kind, tag, scenario.expectedRootColorScheme())
                 if (name == "dashboard-banked-table-portrait-light") data.put("bankedTableRows", bankedTableRows())
                 if (name == "dashboard-drawer-portrait-dark") data.put("drawerLabels", JSONArray(listOf(
                     text("drawer-LOCAL_HISTORY_DETAILS"), text("drawer-CONNECTION_DETAILS"), text("drawer-ACCOUNT_SETTINGS"))))
@@ -275,7 +274,7 @@ internal class DashboardCapture(private val compose: ComposeTestRule) {
             .put("lastAdmitted", source.storage?.lastAdmitted?.ordinal ?: 0)
     }
 
-    private fun chart(data: JSONObject, bitmap: Bitmap, frame: Frame, kind: WindowKind, tag: String) {
+    private fun chart(data: JSONObject, bitmap: Bitmap, frame: Frame, kind: WindowKind, tag: String, colors: ColorScheme) {
         val node = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
         assertTrue(node.config.contains(SemanticsProperties.HideFromAccessibility))
         val full = Rect(node.positionInRoot, node.size.toSize())
@@ -292,7 +291,6 @@ internal class DashboardCapture(private val compose: ComposeTestRule) {
         val plot = HistoryPlotInputs.project(if (kind == WindowKind.FIVE_HOUR) current.fiveHour else current.weekly)
         val series = if (kind == WindowKind.WEEKLY) plot.weekly else plot.fiveHour
         val drawing = historyChartDrawing(series)
-        val colors = if (data.getBoolean("dark")) darkColorScheme() else lightColorScheme()
         val pixels = HistoryAcceptancePixels(bitmap, full, data.getDouble("density").toFloat())
         drawing.observations.forEach { pixels.sample("observation", it, colors.primary.toArgb(), true) }
         drawing.measured.forEach { pixels.between("edge", it.start, it.end, colors.primary.toArgb(), true) }

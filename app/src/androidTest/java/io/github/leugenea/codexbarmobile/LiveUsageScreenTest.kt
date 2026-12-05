@@ -117,7 +117,7 @@ class LiveUsageScreenTest {
             settings.observe(compose, scenario, landscape = false, dark = dark, font = 1f)
             read()
             val capture = LiveUsageCapture(compose)
-            capture.inheritedContent(dark)
+            capture.inheritedContent(scenario)
             representativeFacts()
             capture.capture(name, dark, scenario, owner)
             if (largeFont) {

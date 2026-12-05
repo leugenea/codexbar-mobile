@@ -3,8 +3,7 @@ package io.github.leugenea.codexbarmobile
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -23,10 +22,10 @@ import kotlin.math.roundToInt
 
 /** Samples the real secure Activity's Compose bitmap, retaining the existing test capture seam. */
 internal class LiveUsageCapture(private val compose: ComposeTestRule) {
-    fun inheritedContent(dark: Boolean) {
+    fun inheritedContent(scenario: ActivityScenario<MainActivity>) {
         val node = compose.onNodeWithTag("gate-state").performScrollTo()
         val layout = HistoryAcceptanceCapture(compose).layout(node)
-        val colors = if (dark) darkColorScheme() else lightColorScheme()
+        val colors = scenario.expectedRootColorScheme()
         assertEquals("Root Text inherits onBackground", colors.onBackground, layout.layoutInput.style.color)
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         try { glyph(bitmap, fullBounds(node), colors.onBackground.toArgb()) }
@@ -46,7 +45,7 @@ internal class LiveUsageCapture(private val compose: ComposeTestRule) {
             val facts = JSONObject()
             tags.forEach { facts.put(it, layouts.getValue(it).layoutInput.text.text) }
             data.put("visibleFacts", facts)
-            paint(data, bitmap, dark)
+            paint(data, bitmap, scenario.expectedRootColorScheme())
             save(name, bitmap, data)
         } finally { bitmap.recycle() }
     }
@@ -72,8 +71,7 @@ internal class LiveUsageCapture(private val compose: ComposeTestRule) {
         return data.put("layoutFontScale", effective.fontScale).put("layoutDensity", effective.density)
     }
 
-    private fun paint(data: JSONObject, bitmap: Bitmap, dark: Boolean) {
-        val colors = if (dark) darkColorScheme() else lightColorScheme()
+    private fun paint(data: JSONObject, bitmap: Bitmap, colors: ColorScheme) {
         val bounds = fullBounds(compose.onNodeWithTag("live-five-hour-percent", useUnmergedTree = true))
         val bar = fullBounds(compose.onNodeWithTag("live-five-hour-progress"))
         val density = data.getDouble("density").toFloat()
