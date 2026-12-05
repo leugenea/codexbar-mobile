@@ -15,11 +15,17 @@ sealed interface JsonResult {
 object JsonBoundary {
     fun parse(body: ResponseBody): JsonResult = parse(body.copyBytes())
 
-    fun parse(bytes: ByteArray): JsonResult {
+    fun parse(bytes: ByteArray): JsonResult = parse(bytes, requireFiniteDouble = true)
+
+    /** Decimal consumers validate numeric lexemes field by field without rounding through Double. */
+    internal fun parseExactDecimals(body: ResponseBody): JsonResult =
+        parse(body.copyBytes(), requireFiniteDouble = false)
+
+    private fun parse(bytes: ByteArray, requireFiniteDouble: Boolean): JsonResult {
         if (bytes.size > ResponseBody.MAX_BYTES) return JsonResult.Failure(TransportFailure.BODY_TOO_LARGE)
         return try {
             val text = Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString()
-            JsonSyntax(text).validate()
+            JsonSyntax(text, requireFiniteDouble).validate()
             JsonResult.Tree(Json.parseToJsonElement(text))
         } catch (_: IllegalArgumentException) {
             JsonResult.Failure()
@@ -30,7 +36,7 @@ object JsonBoundary {
 }
 
 /** Validate before the tree parser can discard duplicate keys or accept bare literals. */
-private class JsonSyntax(private val text: String) {
+private class JsonSyntax(private val text: String, private val requireFiniteDouble: Boolean) {
     private var position = 0
 
     fun validate() {
@@ -110,9 +116,8 @@ private class JsonSyntax(private val text: String) {
             digits()
         }
         exponent()
-        val token = text.substring(start, position)
         // A safety boundary, not a conversion: the original numeric lexeme is retained.
-        require(token.toDoubleOrNull()?.isFinite() == true)
+        if (requireFiniteDouble) require(text.substring(start, position).toDoubleOrNull()?.isFinite() == true)
     }
 
     private fun exponent() {
