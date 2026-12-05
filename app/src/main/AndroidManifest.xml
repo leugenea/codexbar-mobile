@@ -15,8 +15,10 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
         android:supportsRtl="true"
-        android:theme="@style/Theme.CodexBarMobile">
+        android:theme="@style/Theme.CodexBarMobile"
+        tools:targetApi="33">
         <service android:name="androidx.work.impl.foreground.SystemForegroundService" tools:node="remove" />
         <activity android:name="io.github.leugenea.codexbarmobile.MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>

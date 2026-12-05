@@ -26,6 +26,12 @@ Launch and Activity recreation always render this flow. There is no saved previe
 or tab selector, and no legacy Bundle selection can switch the destination.
 No storage migration is needed for the retired ephemeral UI choices.
 
+The shared manifest advertises exactly `en` and `ru` through Android's
+`localeConfig`. Android 13+ owns the per-app selection and System default;
+earlier Android versions use the device locale. The unqualified English strings
+remain the fallback. No app picker, locale persistence, or account/history logic
+participates in language selection.
+
 The source manifest requests exactly INTERNET, ACCESS_NETWORK_STATE,
 RECEIVE_BOOT_COMPLETED and WAKE_LOCK, with `usesCleartextTraffic="false"`.
 Debug installs as `io.github.leugenea.codexbarmobile.dev`; release installs as

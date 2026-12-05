@@ -18,6 +18,10 @@ Production `io.github.leugenea.codexbarmobile` and debug
 `io.github.leugenea.codexbarmobile.dev` install side by side with isolated data;
 there is no data migration between them.
 
+On Android 13 and later, use Android Settings → App Languages to choose English,
+Russian, or System default for CodexBar Mobile. With System default (and on
+Android 12 or earlier), the app follows the device language, falling back to English.
+
 ## What works today
 
 - Default connection/live screen with truthful disconnected, loading, reauthorization,
