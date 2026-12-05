@@ -31,7 +31,14 @@ internal class OllamaBalanceClient(
     private val clock: TransportClock = SystemTransportClock,
     calls: (OkHttpClient, Request) -> Call = { client, request -> client.newCall(request) },
 ) {
-    private val exchange = BoundedHttpExchange(appVersion, clock, calls = calls, readResponseBody = { it == 200 })
+    private val exchange = BoundedHttpExchange(
+        appVersion, clock, calls = calls, readResponseBody = { it == 200 },
+        networkInterceptor = { chain ->
+            val response = chain.proceed(chain.request())
+            // OkHttp handles 503 Retry-After even when connection retries are disabled.
+            if (response.code == 503) response.newBuilder().removeHeader("Retry-After").build() else response
+        },
+    )
 
     fun read(apiKey: SensitiveValue, terminal: (OllamaBalanceResult) -> Unit): CancellationHandle =
         exchange.execute(ProviderHttpRequest.Get(balanceUrl, apiKey), ReadDeadline.after(clock.now())) {

@@ -6,6 +6,8 @@ import io.github.leugenea.codexbarmobile.transport.ResponseBody
 import io.github.leugenea.codexbarmobile.transport.RetryAfter
 import io.github.leugenea.codexbarmobile.transport.TransportFailure
 import io.github.leugenea.codexbarmobile.transport.TransportTime
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -17,6 +19,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 class OllamaBalanceClientTest {
@@ -55,6 +58,18 @@ class OllamaBalanceClientTest {
         assertEquals(OllamaBalanceResult.HttpFailure(503), Wire().read { reply(503, FAKE_KEY) })
     }
 
+    @Test fun serviceUnavailableWithZeroRetryAfterDoesNotRepeatTheGet() {
+        assertSingleResponse(503, "0", OllamaBalanceResult.HttpFailure(503))
+    }
+
+    @Test fun serviceUnavailableWithOverflowingRetryAfterRemainsAnHttpFailure() {
+        assertSingleResponse(503, "2147483648", OllamaBalanceResult.HttpFailure(503))
+    }
+
+    @Test fun rateLimitRetryAfterStillReachesTheParser() {
+        assertSingleResponse(429, "2", OllamaBalanceResult.RateLimited(RetryAfter.NotBefore(2200)))
+    }
+
     @Test fun mapsMalformedUnavailableOversizedAndNetworkFailuresWithoutRawContent() {
         assertEquals(OllamaBalanceResult.Malformed, Wire().read { reply(200, FAKE_KEY) })
         assertEquals(OllamaBalanceResult.Unavailable, Wire().read { reply(200, "{}") })
@@ -82,6 +97,26 @@ class OllamaBalanceClientTest {
         val badKey = SensitiveValue.copyOf("$FAKE_KEY\ninvalid".toByteArray())
         client.read(badKey) { results.add(it) }
         assertEquals(listOf(OllamaBalanceResult.TransportError(TransportFailure.INVALID_RESPONSE)), results)
+    }
+
+    private fun assertSingleResponse(status: Int, retryAfter: String, expected: OllamaBalanceResult) {
+        MockWebServer().apply { start() }.use { server ->
+            server.enqueue(MockResponse.Builder().code(status).addHeader("Retry-After", retryAfter).build())
+            // A sentinel response makes an unintended follow-up finish rather than hang.
+            server.enqueue(MockResponse.Builder().code(403).build())
+            val client = OllamaBalanceClient("0.1.0", { TransportTime(Instant.EPOCH, 200) }) { http, request ->
+                http.newCall(request.newBuilder().url(server.url(request.url.encodedPath)).build())
+            }
+            val results = LinkedBlockingQueue<OllamaBalanceResult>()
+            val handle = client.read(key) { results.add(it) }
+            try {
+                val result = results.poll(5, TimeUnit.SECONDS)
+                assertEquals("Wire request count for $status with Retry-After: $retryAfter", 1, server.requestCount)
+                assertEquals("Terminal result for $status with Retry-After: $retryAfter", expected, result)
+            } finally {
+                handle.cancel()
+            }
+        }
     }
 
     private class Wire {

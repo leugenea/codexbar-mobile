@@ -6,6 +6,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.HttpUrl
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -57,6 +58,7 @@ internal class BoundedHttpExchange(
     readTimeoutMillis: Long = ReadDeadline.MAX_DURATION_MILLIS,
     private val calls: (OkHttpClient, Request) -> Call = { client, request -> client.newCall(request) },
     private val readResponseBody: (Int) -> Boolean = { true },
+    networkInterceptor: Interceptor? = null,
 ) {
     private val userAgent = "codexbar-mobile/$appVersion"
     internal val client: OkHttpClient
@@ -70,6 +72,7 @@ internal class BoundedHttpExchange(
             .retryOnConnectionFailure(false)
             .callTimeout(ReadDeadline.MAX_DURATION_MILLIS, TimeUnit.MILLISECONDS)
             .readTimeout(readTimeoutMillis, TimeUnit.MILLISECONDS)
+            .apply { networkInterceptor?.let { addNetworkInterceptor(it) } }
             .build()
     }
 
