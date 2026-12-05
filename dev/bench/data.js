@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796487281081,
+  "lastUpdate": 1796508759805,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4176,6 +4176,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 8.481404321657243,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 7,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3e6c21893212fa747894f678c12132ef9660ab57",
+          "message": "Add Ollama Cloud balance client and parser (#291)\n\n* Add Ollama Cloud balance client and parser\n\n* Prevent Ollama 503 automatic follow-up requests\n\n* Reuse percentage range validation in Codex and Ollama",
+          "timestamp": "2026-12-06T01:12:07+03:00",
+          "tree_id": "df507d028ed9259bd8ff437c75b42808638ddbae",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/3e6c21893212fa747894f678c12132ef9660ab57"
+        },
+        "date": 1796508759463,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 8.381043842894028,
             "unit": "%"
           },
           {
