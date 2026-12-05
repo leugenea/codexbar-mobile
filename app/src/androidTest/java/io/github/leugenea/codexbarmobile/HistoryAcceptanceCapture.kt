@@ -2,8 +2,7 @@ package io.github.leugenea.codexbarmobile
 
 import android.graphics.Bitmap
 import android.os.Build
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -71,7 +70,7 @@ internal class HistoryAcceptanceCapture(private val compose: ComposeTestRule) {
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         try {
             val data = metadata(name, scenario, fixture, bitmap, visible)
-            if (chart) chart(data, bitmap, fixture)
+            if (chart) chart(data, bitmap, fixture, scenario.expectedRootColorScheme())
             save(name, bitmap, data)
         } finally { bitmap.recycle() }
     }
@@ -134,7 +133,7 @@ internal class HistoryAcceptanceCapture(private val compose: ComposeTestRule) {
             .put("visibleLegendCount", visible.fetchSemanticsNodes().size).put("hiddenFromAccessibility", hidden)
     }
 
-    private fun chart(data: JSONObject, bitmap: Bitmap, fixture: HistoryNavigationFixture) {
+    private fun chart(data: JSONObject, bitmap: Bitmap, fixture: HistoryNavigationFixture, colors: ColorScheme) {
         assertEquals("Compact legend receipt belongs only to the dashboard", "DASHBOARD", data.getString("route"))
         data.put("compactLegend", compactLegend())
         val node = compose.onNodeWithTag(canvasTag, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
@@ -149,7 +148,6 @@ internal class HistoryAcceptanceCapture(private val compose: ComposeTestRule) {
         }
         val series = HistoryPlotInputs.project(recordedHistory(fixture.owner)).fiveHour
         val drawing = historyChartDrawing(series)
-        val colors = if (data.getBoolean("dark")) darkColorScheme() else lightColorScheme()
         val pixels = HistoryAcceptancePixels(bitmap, bounds, data.getDouble("density").toFloat())
         drawing.observations.forEach { pixels.sample("observation", it, colors.primary.toArgb(), true) }
         drawing.measured.forEach { pixels.between("edge", it.start, it.end, colors.primary.toArgb(), true) }

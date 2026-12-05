@@ -26,11 +26,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 
 class MainActivity : ComponentActivity() {
     private lateinit var dashboard: kotlinx.coroutines.flow.StateFlow<DashboardSelection?>
@@ -51,7 +50,7 @@ class MainActivity : ComponentActivity() {
         savedInstanceState?.getString(HISTORY_PICKER_OWNER)?.let { transfers.rebindPickers(it, pickerOwner) }
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            MaterialTheme(colorScheme = appColorScheme(LocalContext.current, isSystemInDarkTheme())) {
                 val selection by dashboardFlow.collectAsState()
                 val root = requireNotNull(selection)
                 // Each registry slot outlives the selected UI and drains its own delayed result.

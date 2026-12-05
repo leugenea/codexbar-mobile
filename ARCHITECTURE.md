@@ -1237,10 +1237,12 @@ an assertion that a newly authored test or screenshot has already passed:
 | Hosted phone layout/theme/readability/accessibility | Ten inherited synthetic reusable-component captures establish their component scopes, not integrated reachability; two inherited production-entry captures establish basic navigation. All owner/query/lifecycle/privacy adversaries remain required, not duplicated here. | Four new mandatory native methods add five representative real-entry viewports: fresh portrait/light, single portrait/dark, gap/correction/reset landscape/dark, unknown portrait/light at effective font scale 2, and bounded-page landscape/light. Native text-layout complete-line/ellipsis/extent checks, full versus independently clipped bounds, root containment, hidden decorative Canvas, exact-fact ownership and click/reachable-control assertions accompany them. Actual effective resource configuration is checked against native text-layout density/font scale, not inferred from filenames/requested settings. |
 
 The phone fixture changes hosted night/font settings and restores them on failure;
-orientation changes use the real Activity. The unchanged production theme reads the
-effective system configuration. Each viewport is intentionally scrollable: the native
-driver checks complete labels/details after reaching them rather than claiming an entire
-history page fits in one image. The campaign is not a full configuration Cartesian product,
+orientation changes use the real Activity. The root Material 3 theme reads the
+effective system light/dark configuration, using Android's dynamic palette on API 31+
+and the original Material 3 defaults on older versions. Each viewport is
+intentionally scrollable: the native driver checks complete labels/details after
+reaching them rather than claiming an entire history page fits in one image. The
+campaign is not a full configuration Cartesian product,
 a blanket contrast certification or a physical-device accessibility audit.
 
 The assembled and current-period native tests retain their screenshot producers,
