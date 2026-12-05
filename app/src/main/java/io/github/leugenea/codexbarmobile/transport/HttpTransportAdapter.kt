@@ -35,10 +35,29 @@ class HttpTransportAdapter internal constructor(
     private val routes: (ReadOperation) -> HttpUrl,
     private val bearer: () -> SensitiveValue,
     appVersion: String,
+    clock: TransportClock = SystemTransportClock,
+    readTimeoutMillis: Long = ReadDeadline.MAX_DURATION_MILLIS,
+    calls: (OkHttpClient, Request) -> Call = { client, request -> client.newCall(request) },
+) : ProviderTransport {
+    private val exchange = BoundedHttpExchange(appVersion, clock, readTimeoutMillis, calls)
+    internal val client: OkHttpClient get() = exchange.client
+
+    override fun read(request: ReadRequest, terminal: (TransportResult) -> Unit): CancellationHandle =
+        execute(ProviderHttpRequest.Get(routes(request.operation), bearer()), request.deadline, terminal)
+
+    fun execute(
+        request: ProviderHttpRequest, deadline: ReadDeadline, terminal: (TransportResult) -> Unit,
+    ): CancellationHandle = exchange.execute(request, deadline, terminal)
+}
+
+/** Fixed-route clients select requests; this boundary owns I/O, limits and redaction. */
+internal class BoundedHttpExchange(
+    appVersion: String,
     private val clock: TransportClock = SystemTransportClock,
     readTimeoutMillis: Long = ReadDeadline.MAX_DURATION_MILLIS,
     private val calls: (OkHttpClient, Request) -> Call = { client, request -> client.newCall(request) },
-) : ProviderTransport {
+    private val readResponseBody: (Int) -> Boolean = { true },
+) {
     private val userAgent = "codexbar-mobile/$appVersion"
     internal val client: OkHttpClient
 
@@ -53,9 +72,6 @@ class HttpTransportAdapter internal constructor(
             .readTimeout(readTimeoutMillis, TimeUnit.MILLISECONDS)
             .build()
     }
-
-    override fun read(request: ReadRequest, terminal: (TransportResult) -> Unit): CancellationHandle =
-        execute(ProviderHttpRequest.Get(routes(request.operation), bearer()), request.deadline, terminal)
 
     fun execute(
         request: ProviderHttpRequest, deadline: ReadDeadline, terminal: (TransportResult) -> Unit,
@@ -195,6 +211,7 @@ class HttpTransportAdapter internal constructor(
     }
 
     private fun bounded(response: Response): TransportResult {
+        if (!readResponseBody(response.code)) return responseResult(response, byteArrayOf())
         val body = response.body
         if (body.contentLength() > ResponseBody.MAX_BYTES) return oversized()
         val output = ByteArrayOutputStream()
@@ -206,9 +223,12 @@ class HttpTransportAdapter internal constructor(
             output.write(chunk, 0, count)
             if (output.size() > ResponseBody.MAX_BYTES) return oversized()
         }
-        return TransportResult.Response.bounded(response.code, output.toByteArray(),
-            RetryAfterParser.parse(response.header("Retry-After"), clock.now()))
+        return responseResult(response, output.toByteArray())
     }
+
+    private fun responseResult(response: Response, bytes: ByteArray): TransportResult =
+        TransportResult.Response.bounded(response.code, bytes,
+            RetryAfterParser.parse(response.header("Retry-After"), clock.now()))
 
     private fun oversized(): TransportResult = TransportResult.Failure(TransportFailure.BODY_TOO_LARGE)
 
