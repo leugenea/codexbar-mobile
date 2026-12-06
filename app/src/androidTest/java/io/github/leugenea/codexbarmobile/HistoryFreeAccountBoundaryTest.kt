@@ -5,8 +5,11 @@ import io.github.leugenea.codexbarmobile.account.*
 import io.github.leugenea.codexbarmobile.credentials.KeystoreCredentialStore
 import io.github.leugenea.codexbarmobile.history.HistoryPartition
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -18,6 +21,49 @@ class HistoryFreeAccountBoundaryTest {
     private val type = AccountType.OLLAMA_CLOUD
 
     @After fun cleanup() = fixture.cleanup()
+
+    @Test fun ownerRetriesExactHistoryFreeRemovalAfterReplacementBeforeDirectorySync() {
+        fixture.prepare(entries = 0)
+        val peer = save("Synthetic peer")
+        val removed = save("Synthetic target")
+        val failSync = AtomicBoolean(false)
+        val replacements = AtomicInteger()
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") },
+            beforeRename = { replacements.incrementAndGet() }, beforeDirectorySync = {
+                if (failSync.get() && raw().entries.none { it.storage == removed.storage }) throw IOException("held removal sync")
+            })
+        val owner = fixture.start()
+        val roots = owner.dashboard()
+        val originalRoot = requireNotNull(roots.value)
+        val address = requireNotNull(owner.historyFreeSettings(removed.storage.id))
+        assertEquals(address.id, originalRoot.id)
+
+        failSync.set(true)
+        assertFalse(fixture.receipt("removal replacement cannot confirm directory sync") { owner.removeHistoryFree(address) })
+        assertEquals(listOf(peer), raw().entries)
+        assertEquals(peer.storage.id, raw().selected)
+        assertTrue(raw().deletions.isEmpty())
+        assertEquals(listOf(peer, removed), fixture.catalog.snapshots.value.entries)
+        val receipt = fixture.catalog.snapshots.value.physicalDeletions.single()
+        assertEquals(address.id, receipt.entry)
+        assertEquals(type, receipt.type)
+        assertSame(originalRoot, roots.value)
+        assertFalse(fixture.receipt("exact retry remains fenced while sync fails") { owner.removeHistoryFree(address) })
+        assertEquals(listOf(receipt), fixture.catalog.snapshots.value.physicalDeletions)
+        assertEquals(2, replacements.get()) // One reservation, one removal replacement.
+
+        failSync.set(false)
+        val wrongBinding = address.copy(credentialSlot = UUID.randomUUID())
+        assertFalse(fixture.receipt("another binding cannot acknowledge the removal") { owner.removeHistoryFree(wrongBinding) })
+        assertTrue(fixture.receipt("exact retry acknowledges the original replacement") { owner.removeHistoryFree(address) })
+        assertFalse(fixture.receipt("completed removal cannot be replayed") { owner.removeHistoryFree(address) })
+        assertEquals(2, replacements.get())
+        assertEquals(raw(), fixture.catalog.snapshots.value)
+        assertEquals(peer.storage.id, roots.value?.id)
+        assertFalse(originalRoot.isCurrent())
+        assertNull(roots.value?.controller)
+        assertEquals(0L, fixture.aTransport.requests.get())
+    }
 
     @Test fun selectionAndRemovalKeepCodexPeerDormantUntilItIsTheActualTarget() {
         fixture.prepare(entries = 1)

@@ -60,6 +60,7 @@ internal class AccountRuntimeOwner(
     @Volatile private var addition: PendingAddition? = null
     private var additionActivation: AdditionActivation? = null
     private val cancelling = mutableSetOf<UUID>() // process mutation lane
+    private val historyFreeRemovals = mutableMapOf<AccountStorage, AccountCatalog.DeletionSettlement>() // process mutation lane
 
     init {
         catalog?.let { recoverCancellations(it) }
@@ -303,8 +304,13 @@ internal class AccountRuntimeOwner(
     /** There are no provider artifacts to delete in this slice. Settle only this exact receipt. */
     suspend fun removeHistoryFree(address: AccountStorage): Boolean = scope.async(mutations) {
         val metadata = catalog?.takeUnless { closing } ?: return@async false
-        val receipt = try { metadata.beginHistoryFreeDeletion(address) } catch (_: Exception) { null }
-        val removed = receipt != null && metadata.deletionSettlement(receipt)()
+        val settlement = historyFreeRemovals[address] ?: run {
+            val receipt = try { metadata.beginHistoryFreeDeletion(address) } catch (_: Exception) { null }
+            receipt?.let { metadata.deletionSettlement(it).also { ticket -> historyFreeRemovals[address] = ticket } }
+        }
+        // An installed but unsynced replacement can be missing both the entry and its receipt.
+        val removed = settlement?.invoke() == true
+        if (removed) historyFreeRemovals.remove(address)
         if (selected.value != null) display(metadata.snapshots.value)?.join()
         removed
     }.await()

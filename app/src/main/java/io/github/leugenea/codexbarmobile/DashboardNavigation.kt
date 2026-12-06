@@ -107,7 +107,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     }
                 } else if (route != DashboardRoute.ACCOUNTS && route != DashboardRoute.ACCOUNT_SETTINGS) {
                     val openAccounts = { selectedRoute = accountsRoute }
-                    DashboardRefresh(route == DashboardRoute.DASHBOARD, state, { controller.readUsage() }) {
+                    DashboardRefresh(route == DashboardRoute.DASHBOARD, state, { controller.readUsage(selection::isCurrent) }) {
                         DetailPage(route, header) {
                             when (route) {
                                 DashboardRoute.DASHBOARD -> DashboardScreen(state, openAccounts, owner != null, source, current, authority, observer, selection)
