@@ -10,6 +10,8 @@ import io.github.leugenea.codexbarmobile.transport.SystemTransportClock
 import io.github.leugenea.codexbarmobile.transport.TransportClock
 import io.github.leugenea.codexbarmobile.transport.TransportFailure
 import io.github.leugenea.codexbarmobile.transport.TransportResult
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -44,6 +46,13 @@ internal class OllamaBalanceClient(
         exchange.execute(ProviderHttpRequest.Get(balanceUrl, apiKey), ReadDeadline.after(clock.now())) {
             terminal(project(it))
         }
+
+    suspend fun await(key: SensitiveValue): OllamaBalanceResult = suspendCancellableCoroutine { continuation ->
+        if (!continuation.isActive) return@suspendCancellableCoroutine
+        // The exchange delivers at most one terminal, even when cancellation races completion.
+        val handle = read(key) { continuation.resume(it) }
+        continuation.invokeOnCancellation { handle.cancel() }
+    }
 
     private fun project(result: TransportResult): OllamaBalanceResult = when (result) {
         is TransportResult.Failure -> OllamaBalanceResult.TransportError(result.category)

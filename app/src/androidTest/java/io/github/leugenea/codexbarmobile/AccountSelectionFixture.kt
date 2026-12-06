@@ -8,6 +8,8 @@ import io.github.leugenea.codexbarmobile.account.*
 import io.github.leugenea.codexbarmobile.auth.AuthTransport
 import io.github.leugenea.codexbarmobile.credentials.*
 import io.github.leugenea.codexbarmobile.history.*
+import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaKeySlot
 import io.github.leugenea.codexbarmobile.transport.*
 import io.github.leugenea.codexbarmobile.usage.*
 import kotlinx.coroutines.*
@@ -46,6 +48,7 @@ internal class AccountSelectionFixture {
     var enrollment: (BackgroundRefreshTarget, Boolean) -> Unit = { _, _ -> }
     var cancelEnrollment: (suspend (BackgroundRefreshTarget) -> Unit)? = null
     var afterSelectionCommit: suspend (UUID) -> Unit = {}
+    var ollamaRead: (suspend (SensitiveValue) -> OllamaBalanceResult)? = null
     var hooks: (File) -> HistoryStorageHooks = { object : HistoryStorageHooks {} }
     var decorateHistory: (File, HistoryLifetimeStorage) -> HistoryLifetimeStorage = { _, storage -> storage }
     data class AppendReceipt(val directory: File, val admission: HistoryAdmission, val result: HistoryAppendOutcome)
@@ -87,7 +90,7 @@ internal class AccountSelectionFixture {
 
     fun start(): AccountRuntimeOwner {
         owner = AccountRuntimeOwner(context, catalog, transport, aTransport.clock, aTransport::pause,
-            enrollment = enrollment, cancelEnrollment = cancelEnrollment, afterSelectionCommit = afterSelectionCommit,
+            enrollment = enrollment, cancelEnrollment = cancelEnrollment, afterSelectionCommit = afterSelectionCommit, ollamaRead = ollamaRead,
             credentials = { app, id -> decorateCredential(id, KeystoreCredentialStore(app, id)) },
             historyStorage = { path ->
                 val storage = decorateHistory(path, SQLiteHistoryLifetimeStorage(SQLiteHistoryStore(path, hooks = hooks(path))))
@@ -245,9 +248,13 @@ internal class AccountSelectionFixture {
             if (installed) NativeConnection.rootFactory = originalRootFactory
             val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             val persisted = if (::catalog.isInitialized) catalog.snapshot() else null
-            val savedSlots = persisted?.entries.orEmpty().map { it.storage.credentialSlot }
+            val addresses = persisted?.entries.orEmpty().map { it.storage } + listOfNotNull(persisted?.candidate)
+            addresses.filter { it.type == AccountType.OLLAMA_CLOUD }.forEach {
+                OllamaKeySlot(directory, context.packageName, it.credentialSlot).deleteKey()
+            }
+            val savedSlots = addresses.filter { it.type == AccountType.CODEX }.map { it.credentialSlot }
             (savedSlots + additionalSlots + listOfNotNull(slot,
-                if (::b.isInitialized) b.storage.credentialSlot else null, persisted?.candidate?.credentialSlot))
+                if (::b.isInitialized) b.storage.credentialSlot else null))
                 .distinct().forEach { keys.deleteEntry(KeystoreCredentialStore.alias(context, it)) }
             check(directory.parentFile == application.noBackupFilesDir.canonicalFile && directory.name.startsWith("synthetic-selection-"))
             assertTrue(directory.deleteRecursively())

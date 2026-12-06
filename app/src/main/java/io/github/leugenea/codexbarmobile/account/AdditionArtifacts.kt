@@ -4,27 +4,37 @@ import android.content.Context
 import io.github.leugenea.codexbarmobile.credentials.AndroidCredentialCipher
 import io.github.leugenea.codexbarmobile.credentials.KeystoreCredentialStore
 import io.github.leugenea.codexbarmobile.credentials.syncDirectory
+import io.github.leugenea.codexbarmobile.ollama.OllamaKeySlot
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 
-/** Physical cleanup is authorized only by the current catalog reservation, after runtime drain. */
+/** Only a checked catalog reservation (or deletion receipt) authorizes physical cleanup. */
 internal class AdditionArtifacts(private val context: Context, private val root: File) {
-    private fun slot(address: AccountStorage) = KeystoreCredentialStore.file(context, address.credentialSlot).parentFile!!
+    fun ollamaSlot(address: AccountStorage): OllamaKeySlot {
+        require(address.type == AccountType.OLLAMA_CLOUD)
+        return OllamaKeySlot(root, context.packageName, address.credentialSlot)
+    }
+
+    private fun slot(address: AccountStorage) = if (address.type == AccountType.OLLAMA_CLOUD) ollamaSlot(address).directory
+        else KeystoreCredentialStore.file(context, address.credentialSlot).parentFile!!
 
     fun sync(address: AccountStorage) {
         val credential = slot(address)
         syncDirectory(credential)
         syncDirectory(credential.parentFile!!)
-        syncDirectory(address.historyDirectory(root))
+        if (address.type == AccountType.CODEX) syncDirectory(address.historyDirectory(root))
         syncDirectory(root)
     }
 
     fun remove(address: AccountStorage): Boolean {
-        val key = runCatching { AndroidCredentialCipher(KeystoreCredentialStore.alias(context, address.credentialSlot)).deleteKey() }
+        val key = runCatching {
+            if (address.type == AccountType.OLLAMA_CLOUD) ollamaSlot(address).deleteKey()
+            else AndroidCredentialCipher(KeystoreCredentialStore.alias(context, address.credentialSlot)).deleteKey()
+        }
         val credential = runCatching { removeDirectory(slot(address)) }
-        val history = runCatching { removeDirectory(address.historyDirectory(root)) }
-        return key.isSuccess && credential.isSuccess && history.isSuccess
+        val history = address.type != AccountType.CODEX || runCatching { removeDirectory(address.historyDirectory(root)) }.isSuccess
+        return key.isSuccess && credential.isSuccess && history
     }
 
     private fun removeDirectory(directory: File) {

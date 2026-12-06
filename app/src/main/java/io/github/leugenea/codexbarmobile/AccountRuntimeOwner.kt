@@ -12,9 +12,16 @@ import io.github.leugenea.codexbarmobile.auth.DeviceCodeAuthenticator
 import io.github.leugenea.codexbarmobile.credentials.CredentialStore
 import io.github.leugenea.codexbarmobile.credentials.KeystoreCredentialStore
 import io.github.leugenea.codexbarmobile.credentials.SessionGeneration
+import io.github.leugenea.codexbarmobile.credentials.SensitiveValue
 import io.github.leugenea.codexbarmobile.history.*
+import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceClient
+import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaConnectResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import io.github.leugenea.codexbarmobile.transport.TransportClock
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,6 +44,7 @@ internal class AccountRuntimeOwner(
     private val cancelEnrollment: (suspend (BackgroundRefreshTarget) -> Unit)? = null,
     // A hosted regression can hold the off-lane caller after durable publication, outside the catalog lock.
     private val afterSelectionCommit: suspend (UUID) -> Unit = {},
+    ollamaRead: (suspend (SensitiveValue) -> OllamaBalanceResult)? = null,
 ) {
     // Retain only application-scoped context. Native fixtures supply a storage-isolating
     // ContextWrapper here, so preserve Context rather than casting it to Application.
@@ -56,6 +64,16 @@ internal class AccountRuntimeOwner(
     private val observers = mutableSetOf<Any>()
     private var selectionWatch: Job? = null
     private val artifacts = AdditionArtifacts(applicationContext, root)
+    private val ollamaBalance by lazy {
+        ollamaRead ?: OllamaBalanceClient(
+            applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0).versionName ?: "0.1.0",
+            clock,
+        )::await
+    }
+    private val ollamaStates = MutableStateFlow<Map<UUID, OllamaUsage>>(emptyMap())
+    val ollamaUsage = ollamaStates.asStateFlow()
+    private val ollamaReads = mutableMapOf<UUID, Job>() // process mutation lane
+    @Volatile private var ollamaCommit: AccountStorage? = null // exact uncertain admission, no key
     private val recovery = Mutex()
     @Volatile private var addition: PendingAddition? = null
     private var additionActivation: AdditionActivation? = null
@@ -77,7 +95,7 @@ internal class AccountRuntimeOwner(
 
     private suspend fun reserveCodexAddition(name: AccountDisplayName): CodexAddition? = recovery.withLock {
         val metadata = catalog ?: return@withLock null
-        if (closing || addition != null || !removeOrphan(metadata)) return@withLock null
+        if (closing || addition != null || ollamaCommit != null || !removeOrphan(metadata)) return@withLock null
         if (closing) return@withLock null
         val address = try { metadata.reserveAddition(name, AccountType.CODEX) } catch (_: Exception) {
             removeOrphan(metadata)
@@ -172,7 +190,7 @@ internal class AccountRuntimeOwner(
     /** Startup/explicit retry. Uncertain live admission keeps its original runtime, never a second one. */
     suspend fun recoverAddition(expected: CodexAddition? = null): Boolean = scope.async(mutations) {
         recovery.withLock {
-            if (closing) return@withLock false
+            if (closing || ollamaCommit != null) return@withLock false
             val pending = addition
             if (expected != null && pending?.handle !== expected) return@withLock false
             val metadata = catalog ?: recoverCatalog() ?: return@withLock false
@@ -204,7 +222,7 @@ internal class AccountRuntimeOwner(
             val address = metadata.confirmAddition().candidate
             if (address == null) true
             else if (expected != null && address != expected) false
-            else if (address.type == AccountType.CODEX && !withContext(Dispatchers.IO) { artifacts.remove(address) }) false
+            else if (!withContext(Dispatchers.IO) { artifacts.remove(address) }) false
             else metadata.discardAddition(address)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -297,19 +315,114 @@ internal class AccountRuntimeOwner(
         }
     }
 
-    /** Metadata-only management. Capturing an address never grants Codex capabilities. */
+    suspend fun connectOllama(input: String, key: SensitiveValue): OllamaConnectResult = withContext(mutations) {
+        val name = AccountDisplayName.from(input) ?: return@withContext OllamaConnectResult.NameConflict
+        val metadata = catalog?.takeUnless { closing || addition != null || ollamaCommit != null }
+            ?: return@withContext OllamaConnectResult.StorageFailure
+        if (metadata.snapshots.value.entries.any { it.type == AccountType.OLLAMA_CLOUD && it.name == name.text })
+            return@withContext OllamaConnectResult.NameConflict
+        val result = ollamaBalance(key)
+        if (result !is OllamaBalanceResult.Available) return@withContext OllamaConnectResult.VerificationFailed(result)
+        recovery.withLock {
+            if (closing || addition != null || ollamaCommit != null || !removeOrphan(metadata))
+                return@withLock OllamaConnectResult.StorageFailure
+            ensureActive()
+            val address = try { metadata.reserveAddition(name, AccountType.OLLAMA_CLOUD) } catch (_: Exception) {
+                // No key has been staged; a later confirmation can discard exactly this reservation.
+                return@withLock OllamaConnectResult.StorageFailure
+            } ?: return@withLock OllamaConnectResult.NameConflict
+            // No suspension after reserving. The catalog protects this exact scope through process interruption.
+            if (!saveOllamaKey(address, key)) return@withLock rejectOllama(metadata, address)
+            ollamaStates.value += address.id to OllamaUsage.Read(result)
+            ollamaCommit = address
+            val admitted = try { metadata.admitAddition(CatalogEntry(address, null, name.text, true)) } catch (_: Exception) {
+                return@withLock settleOllama(metadata, address)
+            }
+            if (admitted) acceptOllama(metadata) else rejectOllama(metadata, address)
+        }
+    }
+
+    private fun saveOllamaKey(address: AccountStorage, key: SensitiveValue): Boolean = try {
+        artifacts.ollamaSlot(address).write(key).also { if (it) artifacts.sync(address) }
+    } catch (_: Exception) { false }
+
+    fun pendingOllamaAddition(): AccountStorage? = ollamaCommit.takeUnless { closing }
+
+    suspend fun confirmOllamaAddition(address: AccountStorage): OllamaConnectResult = scope.async(mutations) {
+        recovery.withLock {
+            val metadata = catalog?.takeUnless { closing || ollamaCommit != address }
+                ?: return@withLock OllamaConnectResult.StorageFailure
+            settleOllama(metadata, address)
+        }
+    }.await()
+
+    private fun settleOllama(metadata: AccountCatalog, address: AccountStorage): OllamaConnectResult {
+        val confirmed = try { metadata.confirmAddition() } catch (_: Exception) { return OllamaConnectResult.Pending(address) }
+        return if (confirmed.entries.any { it.storage == address }) acceptOllama(metadata) else rejectOllama(metadata, address)
+    }
+
+    private fun acceptOllama(metadata: AccountCatalog): OllamaConnectResult {
+        ollamaCommit = null
+        dashboard()
+        display(metadata.snapshots.value)
+        return OllamaConnectResult.Added
+    }
+
+    private fun rejectOllama(metadata: AccountCatalog, address: AccountStorage): OllamaConnectResult {
+        ollamaStates.value -= address.id
+        // The reservation is kept if artifact removal or catalog durability fails.
+        try {
+            if (metadata.confirmAddition().candidate == address && artifacts.remove(address)) metadata.discardAddition(address)
+        } catch (_: Exception) { /* Exact reservation remains recoverable. */ }
+        ollamaCommit = null
+        return OllamaConnectResult.StorageFailure
+    }
+
+    suspend fun refreshOllama(target: DashboardSelection) = scope.async(mutations) {
+        val id = target.id ?: return@async
+        val address = historyFreeSettings(id)?.takeIf { target.isCurrent() &&
+            catalog?.snapshots?.value?.selected == id && canReadOllama(it) } ?: return@async
+        if (id in ollamaReads || (ollamaStates.value[id] as? OllamaUsage.Read)?.result == OllamaBalanceResult.Unauthorized)
+            return@async
+        val key = artifacts.ollamaSlot(address).read()
+        if (key == null) {
+            ollamaStates.value += id to OllamaUsage.StorageFailure
+            return@async
+        }
+        ollamaReads[id] = coroutineContext.job
+        ollamaStates.value += id to OllamaUsage.Refreshing
+        try {
+            val result = ollamaBalance(key)
+            if (canReadOllama(address)) ollamaStates.value += id to OllamaUsage.Read(result)
+        } finally {
+            ollamaReads.remove(id)
+            if (ollamaStates.value[id] == OllamaUsage.Refreshing) ollamaStates.value -= id
+        }
+    }.await()
+
+    private fun canReadOllama(address: AccountStorage): Boolean {
+        val snapshot = catalog?.snapshots?.value ?: return false
+        return !closing && snapshot.entries.any { it.storage == address } &&
+            snapshot.physicalDeletions.none { it.entry == address.id }
+    }
+
+    /** Addressed management grants no Codex capabilities. */
     fun historyFreeSettings(id: UUID): AccountStorage? =
         confirmedEntry(id)?.storage?.takeIf { !closing && it.type == AccountType.OLLAMA_CLOUD }
 
-    /** There are no provider artifacts to delete in this slice. Settle only this exact receipt. */
+    /** Remove credentials only after a durable, exact typed receipt. Failed removals can be retried. */
     suspend fun removeHistoryFree(address: AccountStorage): Boolean = scope.async(mutations) {
         val metadata = catalog?.takeUnless { closing } ?: return@async false
         val settlement = historyFreeRemovals[address] ?: run {
             val receipt = try { metadata.beginHistoryFreeDeletion(address) } catch (_: Exception) { null }
             receipt?.let { metadata.deletionSettlement(it).also { ticket -> historyFreeRemovals[address] = ticket } }
         }
+        if (settlement == null) return@async false
+        ollamaReads[address.id]?.cancel()
+        ollamaStates.value -= address.id
+        if (!artifacts.remove(address)) return@async false
         // An installed but unsynced replacement can be missing both the entry and its receipt.
-        val removed = settlement?.invoke() == true
+        val removed = settlement.invoke()
         if (removed) historyFreeRemovals.remove(address)
         if (selected.value != null) display(metadata.snapshots.value)?.join()
         removed

@@ -38,7 +38,7 @@ class InstallationTests(unittest.TestCase):
                      + f'<node package="{PACKAGE}" class="android.view.View" clickable="true" enabled="true" '
                      'content-desc="Close navigation menu" bounds="[945,63][1080,1857]"/>')
         elif self.ui_scene == 'accounts':
-            nodes = f'<node package="{PACKAGE}" text="No saved Codex accounts"/>' + action('Add account', 700)
+            nodes = f'<node package="{PACKAGE}" text="No saved accounts"/>' + action('Add account', 700)
         elif self.ui_scene == 'add':
             nodes = (f'<node package="{PACKAGE}" text="Choose a local name for this Codex account."/>'
                      + action('Continue to sign in', 400, False) + action('Cancel', 500))
@@ -221,7 +221,7 @@ class InstallationTests(unittest.TestCase):
                      lambda text: text.replace('Add account', 'Missing Add'),
                      lambda text: text.replace('Continue to sign in', 'Missing Continue'),
                      lambda text: text.replace('enabled="false"', 'enabled="true"'),
-                     lambda text: text.replace('No saved Codex accounts', 'Missing empty state'),
+                     lambda text: text.replace('No saved accounts', 'Missing empty state'),
                      lambda text: '<not-xml']
         for mutation in mutations:
             self.ui_scene = 'dashboard'

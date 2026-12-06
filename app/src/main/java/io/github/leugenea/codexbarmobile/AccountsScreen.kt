@@ -24,7 +24,7 @@ import java.util.UUID
 @Composable
 internal fun AccountsScreen(catalog: CatalogSnapshot?, busy: Boolean, scroll: LazyListState, onOpen: (UUID) -> Unit, add: () -> Unit,
     header: @Composable () -> Unit) {
-    val entries = catalog?.entries.orEmpty().filter { it.type == AccountType.CODEX }
+    val entries = catalog?.entries.orEmpty()
     Column(Modifier.fillMaxSize().padding(16.dp).testTag("accounts-screen"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         header()
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("accounts-list"), state = scroll) {
@@ -36,7 +36,7 @@ internal fun AccountsScreen(catalog: CatalogSnapshot?, busy: Boolean, scroll: La
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("account-row-$id")
                         .clickable(role = Role.Button, onClick = { onOpen(id) }).padding(horizontal = 12.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CodexMark(Modifier.testTag("account-row-icon"))
+                        AccountMark(entry.type, Modifier.testTag("account-row-icon"))
                         Text(accountLabel(entry), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                     }
                     HorizontalDivider()
@@ -55,7 +55,7 @@ internal fun AccountsScreen(catalog: CatalogSnapshot?, busy: Boolean, scroll: La
 @Composable
 internal fun AccountDropdown(catalog: CatalogSnapshot?, selectedId: UUID?, busy: Boolean, select: (UUID) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    val entries = catalog?.entries.orEmpty().filter { it.type == AccountType.CODEX }
+    val entries = catalog?.entries.orEmpty()
     val current = entries.firstOrNull { it.storage.id == selectedId }
     val description = if (current == null) stringResource(R.string.account_picker)
         else stringResource(R.string.account_picker_current, accountLabel(current))
@@ -64,7 +64,7 @@ internal fun AccountDropdown(catalog: CatalogSnapshot?, selectedId: UUID?, busy:
             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("account-picker")
                 .semantics { contentDescription = description }) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                CodexMark(Modifier.size(20.dp))
+                AccountMark(current?.type ?: AccountType.CODEX, Modifier.size(20.dp))
                 Text("▾", Modifier.clearAndSetSemantics { hideFromAccessibility() })
             }
         }
@@ -73,7 +73,7 @@ internal fun AccountDropdown(catalog: CatalogSnapshot?, selectedId: UUID?, busy:
             entries.forEach { entry ->
                 val id = entry.storage.id
                 val active = id == selectedId
-                DropdownMenuItem(text = { Text(accountLabel(entry)) }, leadingIcon = { CodexMark() },
+                DropdownMenuItem(text = { Text(accountLabel(entry)) }, leadingIcon = { AccountMark(entry.type) },
                     trailingIcon = { if (active) Text("✓", Modifier.clearAndSetSemantics { hideFromAccessibility() }) },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("account-pick-$id").semantics { selected = active },
                     onClick = {
@@ -93,8 +93,16 @@ internal fun CodexMark(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun accountLabel(entry: CatalogEntry): String {
+private fun AccountMark(type: AccountType, modifier: Modifier = Modifier) {
+    if (type == AccountType.CODEX) CodexMark(modifier)
+    else Box(modifier.size(24.dp).clearAndSetSemantics { hideFromAccessibility() }, contentAlignment = Alignment.Center) {
+        Text("O", style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+@Composable
+internal fun accountLabel(entry: CatalogEntry): String {
     val name = if (!entry.nameAvailable) stringResource(R.string.account_name_unavailable)
         else entry.name ?: stringResource(R.string.account_name_fallback)
-    return stringResource(R.string.account_codex_label, name)
+    return stringResource(if (entry.type == AccountType.CODEX) R.string.account_codex_label else R.string.ollama_account_label, name)
 }

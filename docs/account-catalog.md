@@ -1,10 +1,10 @@
-# Local Codex account catalog
+# Local account catalog
 
 The catalog provides durable **local** entry addressing. The process holder retains
 entry-owned controller/session/credential/history/recorder stacks. The drawer's **Accounts**
 list opens exact-entry settings without selecting or enrolling that entry. A successful **Add
 account** selects only after durable admission; the top-right Usage picker changes among
-saved entries and requests the chosen entry's quotas. Construction and restoration are dormant.
+saved entries and requests the chosen Codex entry's quotas. Construction and restoration are dormant.
 [Periodic workers](background-refresh.md) address exact enrolled lifetimes independently of
 selection. [History transfers](history-export.md) are addressed by settings, not the dashboard.
 
@@ -25,12 +25,24 @@ are migrated. New internal storage references use independently generated slot I
 sibling `usage-history-<entry ID>` directories with the same existing stores/formats;
 allocating a reference does not authenticate or activate another runtime.
 
-The internal `OLLAMA_CLOUD` address can be exercised only by synthetic fixtures in
-this slice. It has no history partition, Codex runtime or worker authority, and
-allocating its slot reference creates no protected storage. A reserved candidate is
-not a saved account; admission and selection are published together after the
-catalog durability barrier. A captured typed address can remove only that entry
-through the existing journal. No provider secret or user-facing flow is added.
+An `OLLAMA_CLOUD` address has no history partition, Codex runtime or worker authority.
+**Add account → Ollama Cloud** verifies the masked API key with a single bounded GET
+at `https://ollama.com/api/balance`. Only usable quota data permits reservation and
+secret persistence. The key is encrypted with a separate Android Keystore alias and
+slot-bound authenticated format under `noBackupFilesDir/ollama-credentials`; Codex
+formats are unchanged. Admission and selection publish together after durability is
+confirmed. If that confirmation is uncertain, an explicit retry checks the same
+admission without another provider request. Cold orphan recovery erases only the
+credential slot still named by the abandoned reservation. Removal settles the existing
+typed journal only after the addressed key and ciphertext are gone; an interrupted
+removal can be retried from that account's settings.
+
+Usage displays the returned legacy session/weekly quota or monthly balance, allowance
+and period, with purchased credits separate. Unavailable data is not treated as zero.
+Results are kept only in the current process. Selecting or reopening the entry does
+not fetch data: only verification on Add and an explicit Usage **Refresh** read the
+provider. A saved key rejected with HTTP 401 keeps its entry and selection; recovery
+is local removal and re-add, not editing or automatic retries.
 
 The user key is the exact validated `(local name, account type)` pair. Existing alias
 validation, whitespace handling and Unicode limits remain unchanged. A conflicting key
