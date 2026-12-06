@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796578250455,
+  "lastUpdate": 1796578254402,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -8593,6 +8593,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/8aaaa21ea009d204b309280439767af24a7df73a"
         },
         "date": 1796561040642,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "11876d9fc701652fc2c7d6be1eb1955fd01b4171",
+          "message": "Persist Ollama Cloud quota snapshots locally (#303)\n\n* Persist Ollama Cloud quota snapshots locally\n\n* Specify SQLite retention bind argument type",
+          "timestamp": "2026-12-06T20:30:15+03:00",
+          "tree_id": "164968236a9109697d80c40c06970bf096e9360e",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/11876d9fc701652fc2c7d6be1eb1955fd01b4171"
+        },
+        "date": 1796578253956,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
