@@ -64,7 +64,9 @@ class HistoryFreeAccountBoundaryTest {
         assertSame(original.generation, fixture.ready(codex).generation)
         val restored = fixture.protectedReadback(fixture.a)
         assertArrayEquals(original.accessToken.copyBytes(), restored.accessToken.copyBytes())
-        assertArrayEquals(original.refreshToken.copyBytes(), restored.refreshToken.copyBytes())
+        val originalRefresh = requireNotNull(original.refreshToken) { "The Codex peer must have a refresh token" }
+        val restoredRefresh = requireNotNull(restored.refreshToken) { "Protected readback must retain the Codex refresh token" }
+        assertArrayEquals(originalRefresh.copyBytes(), restoredRefresh.copyBytes())
         assertEquals(0L, fixture.aTransport.requests.get())
         assertTrue(enrollment.isEmpty())
         assertEquals(listOf(fixture.a.storage.credentialSlot), credentialSlots.toList())
