@@ -500,6 +500,25 @@
     <string name="ollama_period_until">Конец периода (не включительно)</string>
     <string name="ollama_purchased">Купленные кредиты</string>
     <string name="ollama_field">%1$s: %2$s</string>
+    <string name="ollama_history_title">Локальная история квот</string>
+    <string name="ollama_history_loading">Чтение локальной истории…</string>
+    <string name="ollama_history_empty">Сохранённых наблюдений пока нет. Они могут появиться после успешного обновления вручную.</string>
+    <string name="ollama_history_unavailable">Локальная история квот недоступна.</string>
+    <string name="ollama_history_write_failed">Не удалось сохранить результат последнего обновления в локальной истории.</string>
+    <string name="ollama_history_observed_only">Только сохранённые наблюдения. Пропуски не означают нулевые значения.</string>
+    <string name="ollama_history_no_amounts">Нет числовых значений для графика. В сохранённых наблюдениях можно посмотреть сведения о сбросе или периоде.</string>
+    <string name="ollama_history_session">Остаток квоты сеанса</string>
+    <string name="ollama_history_weekly">Остаток недельной квоты</string>
+    <string name="ollama_history_monthly_balance">Остаток включённой месячной квоты</string>
+    <string name="ollama_history_monthly_allowance">Лимит включённой месячной квоты</string>
+    <string name="ollama_history_purchased">Остаток купленных кредитов</string>
+    <string name="ollama_history_usd_scale">Шкала (снизу вверх): от %1$s до %2$s USD</string>
+    <string name="ollama_history_show_details">Показать сохранённые наблюдения</string>
+    <string name="ollama_history_hide_details">Скрыть сохранённые наблюдения</string>
+    <string name="ollama_history_position">Наблюдение %1$d из %2$d · сначала последнее сохранённое</string>
+    <string name="ollama_history_observed_at">Время наблюдения: %1$s</string>
+    <string name="ollama_history_older">Ранее сохранённое наблюдение</string>
+    <string name="ollama_history_newer">Позже сохранённое наблюдение</string>
     <string name="ollama_remove_scope">С устройства будут удалены сохранённый ключ API и локальная запись аккаунта. Ключ не будет отозван, а аккаунт Ollama Cloud не будет удалён.</string>
     <string name="ollama_remove_failed">Не удалось завершить удаление аккаунта. Повторите попытку.</string>
 </resources>

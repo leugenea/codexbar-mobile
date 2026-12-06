@@ -490,6 +490,25 @@
     <string name="ollama_period_until">Period ends (exclusive)</string>
     <string name="ollama_purchased">Purchased credits</string>
     <string name="ollama_field">%1$s: %2$s</string>
+    <string name="ollama_history_title">Local quota history</string>
+    <string name="ollama_history_loading">Reading local history…</string>
+    <string name="ollama_history_empty">No saved observations yet. A successful manual refresh can add one.</string>
+    <string name="ollama_history_unavailable">Local quota history is unavailable.</string>
+    <string name="ollama_history_write_failed">The latest refresh could not save its observation to local history.</string>
+    <string name="ollama_history_observed_only">Saved observations only. Gaps do not mean zero.</string>
+    <string name="ollama_history_no_amounts">No reported amounts to plot. Open saved observations for reset or period details.</string>
+    <string name="ollama_history_session">Session quota remaining</string>
+    <string name="ollama_history_weekly">Weekly quota remaining</string>
+    <string name="ollama_history_monthly_balance">Included monthly balance</string>
+    <string name="ollama_history_monthly_allowance">Included monthly allowance</string>
+    <string name="ollama_history_purchased">Purchased credit balance</string>
+    <string name="ollama_history_usd_scale">Scale (bottom to top): %1$s to %2$s USD</string>
+    <string name="ollama_history_show_details">Show saved observations</string>
+    <string name="ollama_history_hide_details">Hide saved observations</string>
+    <string name="ollama_history_position">Observation %1$d of %2$d · last saved first</string>
+    <string name="ollama_history_observed_at">Observed at: %1$s</string>
+    <string name="ollama_history_older">Earlier saved observation</string>
+    <string name="ollama_history_newer">Later saved observation</string>
     <string name="ollama_remove_scope">This removes the saved API key and this local account entry from the device. It does not revoke the key or delete your Ollama Cloud account.</string>
     <string name="ollama_remove_failed">Could not finish removing this account. Try again.</string>
 </resources>

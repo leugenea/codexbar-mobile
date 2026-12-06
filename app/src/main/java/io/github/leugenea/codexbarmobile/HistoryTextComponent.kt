@@ -143,6 +143,6 @@ private fun HistoryFact(fact: HistoryTextFact) {
 }
 
 @Composable
-private fun HistoryHeading(resource: Int, tag: String) {
+internal fun HistoryHeading(resource: Int, tag: String) {
     Text(stringResource(resource), Modifier.testTag(tag).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
 }

@@ -424,6 +424,11 @@ internal class AccountRuntimeOwner(
     private fun canRefreshOllama(target: DashboardSelection, address: AccountStorage, snapshot: CatalogSnapshot) =
         target.isCurrent() && snapshot.selected == address.id && canReadOllama(address, snapshot)
 
+    /** A local read may outlive the displayed address, but its result cannot follow a switch or retirement. */
+    fun canDisplayOllamaHistory(target: DashboardSelection, address: AccountStorage, selectionEpoch: Any): Boolean =
+        catalog?.let { target.id == address.id && canRefreshOllama(target, address, it.snapshots.value) &&
+            it.selectionEpoch.value === selectionEpoch } == true
+
     private fun canReadOllama(address: AccountStorage, snapshot: CatalogSnapshot? = catalog?.snapshots?.value) =
         !closing && snapshot != null && snapshot.entries.any { it.storage == address } &&
             snapshot.physicalDeletions.none { it.entry == address.id }

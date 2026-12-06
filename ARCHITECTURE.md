@@ -301,9 +301,21 @@ the exact continuing account, not a selection lookup. `Ready` returns retained s
 in oldest-insertion-first order (including a valid empty result); `NotAddressable`
 rejects wrong or retiring addresses; `Unavailable` reports unconfirmed or inaccessible
 storage. Readback works with a fresh owner without activating the provider or restoring
-live Usage. Future consumers still own their own presentation authorization and must not
-substitute history for a current provider read. Charts, background writes and transfers
-are separate.
+live Usage. The Ollama dashboard binds its local read and graph state to the exact
+selected address, display lifetime and catalog selection epoch. It rereads after manual
+refresh completion; an unavailable history write does not hide usable live quota. A
+selection change or pending removal revokes the old history presentation even while a
+local read or chart projection is in flight.
+
+Session and weekly charts show remaining percentages; monthly included balance and
+allowance and purchased credit balance use separate USD scales. Reset and period facts
+are available with the saved observation, not inferred from chart bounds. Only adjacent,
+chronologically increasing samples of the same shape can connect. Missing amounts break
+lines; legacy and monthly included amounts also need the same known reset or period,
+respectively. Purchased credit does not inherit included quota's reset. The text view
+can browse every retained observation in reverse insertion order, including ones with
+only reset or period metadata. History is never shown as a current provider read.
+Background writes and transfers remain separate.
 
 ## History JSON export and import
 

@@ -32,7 +32,7 @@ internal object HistoryPlotCoordinates {
         return PlotPosition.Available(timeFraction(domain.time, at), y, detail)
     }
 
-    private fun timeFraction(domain: PlotTimeDomain, at: Instant): Double {
+    fun timeFraction(domain: PlotTimeDomain, at: Instant): Double {
         if (domain.extent == PlotTimeExtent.SINGLE_INSTANT) return 0.5
         if (at == domain.first) return 0.0
         if (at == domain.last) return 1.0
