@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796552667702,
+  "lastUpdate": 1796561037707,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4249,6 +4249,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin CCN > 10",
             "value": 8,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8aaaa21ea009d204b309280439767af24a7df73a",
+          "message": "Connect Ollama Cloud accounts and display quotas (#301)\n\n* Connect Ollama Cloud accounts and display quotas\n\n* Fence Ollama refresh admission against account selection",
+          "timestamp": "2026-12-06T15:43:28+03:00",
+          "tree_id": "54884456c70c57e6875450b117874def611a6406",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/8aaaa21ea009d204b309280439767af24a7df73a"
+        },
+        "date": 1796561037310,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 12.69541128409824,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 12,
             "unit": "functions"
           }
         ]
