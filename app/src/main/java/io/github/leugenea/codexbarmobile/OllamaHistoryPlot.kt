@@ -84,10 +84,12 @@ private fun plot(metric: OllamaMetric, observations: List<OllamaObservation>, ti
                 if (negative) (ratio + 1) / 2 else ratio, PlotRenderDetail.APPROXIMATE)
         }
     }
-    val edges = observations.zipWithNext(metric::connects).mapIndexed { index, connects ->
+    val edges = (0 until points.lastIndex).map { index ->
         val first = points[index]
         val last = points[index + 1]
-        if (connects && first != null && last != null) HistoryChartLine(first, last) else null
+        if (first != null && last != null && metric.connects(observations[index], observations[index + 1])) {
+            HistoryChartLine(first, last)
+        } else null
     }
     val isolated = points.filterIndexed { index, _ -> edges.getOrNull(index - 1) == null && edges.getOrNull(index) == null }
     return OllamaHistoryPlot(metric, time, extent, if (negative) extent.negate() else BigDecimal.ZERO,
