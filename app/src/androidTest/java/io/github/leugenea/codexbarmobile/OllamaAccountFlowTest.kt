@@ -6,13 +6,20 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.leugenea.codexbarmobile.account.*
+import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceClient
+import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
 import io.github.leugenea.codexbarmobile.ollama.OllamaConnectResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryStore
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
 import io.github.leugenea.codexbarmobile.ollama.OllamaKeySlot
+import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
 import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import io.github.leugenea.codexbarmobile.ollama.toOllamaKey
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -117,6 +124,8 @@ class OllamaAccountFlowTest {
             val first = currentOllama()
             assertNoCodexAuthority(first)
             assertEncrypted(first, FIRST)
+            assertTrue(history(first.storage).isEmpty()) // Add verified, but never samples.
+            assertFalse(historyDirectory(first.storage).exists())
             assertEquals(5, requests.size)
 
             openAccounts(compose)
@@ -140,12 +149,15 @@ class OllamaAccountFlowTest {
             pick(first)
             compose.onNodeWithText("Remaining: 62.5%").assertExists()
             assertEquals(6, requests.size) // Selecting an Ollama account doesn't enqueue a read.
+            assertTrue(history(first.storage).isEmpty())
+            assertTrue(history(second.storage).isEmpty())
             assertEncrypted(second, SECOND)
         }
 
         val first = currentOllama()
         val second = fixture.catalog.snapshot().entries.single { it.type == AccountType.OLLAMA_CLOUD && it != first }
         reopen()
+        val codexBeforeRefresh = fixture.bytes(fixture.a)
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitTag("ollama-usage")
             assertEquals(first.storage.id, fixture.catalog.snapshot().selected)
@@ -154,6 +166,7 @@ class OllamaAccountFlowTest {
             reply = Reply(429)
             click("ollama-refresh")
             status(R.string.ollama_rate_limited)
+            assertTrue(history(first.storage).isEmpty())
             reply = Reply(200, MONTHLY)
             click("ollama-refresh")
             compose.waitUntil(8_000) { compose.onAllNodesWithText("Included monthly quota").fetchSemanticsNodes().size == 1 }
@@ -161,6 +174,13 @@ class OllamaAccountFlowTest {
             click("ollama-refresh")
             status(R.string.ollama_saved_unauthorized)
             assertEquals(listOf(1, 1, 1), requests.takeLast(3))
+            assertTrue(history(first.storage).single().balance is OllamaBalance.Monthly)
+            assertTrue(history(second.storage).isEmpty())
+            assertEquals(OllamaHistoryRead.NotAddressable, fixture.receipt("reject a Codex address") {
+                fixture.owner.readOllamaHistory(fixture.a.storage)
+            })
+            assertFalse(File(historyDirectory(first.storage), "history.db").readBytes().toString(Charsets.ISO_8859_1).contains(FIRST))
+            assertEquals(codexBeforeRefresh, fixture.bytes(fixture.a))
             assertEquals(first.storage.id, fixture.catalog.snapshot().selected)
             assertEncrypted(first, FIRST)
             compose.onNodeWithTag("ollama-refresh").assertIsNotEnabled()
@@ -208,14 +228,23 @@ class OllamaAccountFlowTest {
         assertEquals(OllamaConnectResult.Added, fixture.receipt("retry confirms the same stored slot") { owner.confirmOllamaAddition(address) })
         assertEquals(1, requests.size)
         assertEncrypted(currentOllama(), FIRST)
+        manualRefresh()
+        assertEquals(1, history(address).size)
 
         assertEquals(OllamaConnectResult.Added, fixture.receipt("add a surviving peer") {
             owner.connectOllama("Synthetic second", key(SECOND))
         })
         val peer = currentOllama()
+        manualRefresh()
+        assertEquals(1, history(peer.storage).size)
         val abandoned = requireNotNull(fixture.catalog.reserveAddition(requireNotNull(AccountDisplayName.from("Synthetic orphan")), AccountType.OLLAMA_CLOUD))
         assertTrue(slot(abandoned).write(key(FIRST)))
-        assertNotNull(fixture.catalog.beginHistoryFreeDeletion(address))
+        val obstruction = File(historyDirectory(address), "unexpected-child")
+        assertTrue(obstruction.mkdir())
+        assertFalse(fixture.receipt("history cleanup fails without settling the durable receipt") { owner.removeHistoryFree(address) })
+        assertNotNull(fixture.catalog.snapshot().physicalDeletions.singleOrNull { it.entry == address.id })
+        assertFalse(aliasExists(address))
+        assertTrue(obstruction.delete())
         reopen(install = false)
         assertTrue(fixture.receipt("cold recovery and explicit retry drain the exact reservations") { fixture.owner.recoverAddition() })
         assertNull(fixture.catalog.snapshot().candidate)
@@ -226,7 +255,11 @@ class OllamaAccountFlowTest {
         assertRemoved(address)
         assertSame(oldRoot, fixture.owner.dashboard().value)
         assertEncrypted(peer, SECOND)
-        assertEquals(listOf(1, 2), requests.toList())
+        assertEquals(1, history(peer.storage).size)
+        assertEquals(OllamaHistoryRead.NotAddressable, fixture.receipt("removed address has no local readback") {
+            fixture.owner.readOllamaHistory(address)
+        })
+        assertEquals(listOf(1, 1, 2, 2), requests.toList())
     }
 
     @Test fun staleSelectionAndLostKeyCannotSendAReadOrChangeThePeer() {
@@ -301,7 +334,9 @@ class OllamaAccountFlowTest {
             owner.refreshOllama(current)
             assertEquals(listOf(1, 2, 2), requests.toList())
             assertNotEquals(before[second.storage.id], owner.ollamaUsage.value[second.storage.id])
-            assertTrue(owner.ollamaUsage.value[second.storage.id] is OllamaUsage.Read)
+            assertEquals(OllamaHistoryWrite.STORED, (owner.ollamaUsage.value[second.storage.id] as OllamaUsage.Read).historyWrite)
+            assertFalse(historyDirectory(first.storage).exists())
+            assertTrue((owner.readOllamaHistory(second.storage) as OllamaHistoryRead.Ready).observations.single().balance is OllamaBalance.Monthly)
         }
     }
 
@@ -325,6 +360,93 @@ class OllamaAccountFlowTest {
         assertTrue(fixture.catalog.snapshot().entries.isEmpty())
         assertNull(fixture.catalog.snapshot().candidate)
         assertFalse(File(fixture.directory, "ollama-credentials").exists())
+    }
+
+    @Test fun heldRefreshCannotRecreateRemovedHistoryOrSampleItsSameNameSuccessor() {
+        fixture.prepare(entries = 1)
+        val held = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val holdNext = AtomicBoolean(false)
+        fixture.ollamaRead = { token ->
+            val result = client.await(token)
+            if (holdNext.compareAndSet(true, false)) withContext(NonCancellable) {
+                held.complete(Unit)
+                release.await()
+            }
+            result
+        }
+        val owner = fixture.start()
+        try {
+            fixture.receipt("settle only the exact admitted Ollama lifetime") {
+                assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+                val address = currentOllama().storage
+                val target = requireNotNull(owner.dashboard().value)
+                owner.refreshOllama(target)
+                assertTrue(owner.readOllamaHistory(address) is OllamaHistoryRead.Ready)
+                assertTrue(historyDirectory(address).isDirectory)
+                assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic peer", key(SECOND)))
+                val peer = currentOllama().storage
+                assertTrue(owner.select(address.id))
+                holdNext.set(true)
+                coroutineScope {
+                    val refresh = async { owner.refreshOllama(requireNotNull(owner.dashboard().value)) }
+                    try {
+                        held.await()
+                        assertSame(OllamaUsage.Refreshing, owner.ollamaUsage.value[address.id])
+                        assertTrue(owner.removeHistoryFree(address))
+                        assertRemoved(address)
+                        assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+                        val successor = currentOllama().storage
+                        assertNotEquals(address, successor)
+                        release.complete(Unit)
+                        refresh.join()
+                        assertRemoved(address)
+                        assertFalse(historyDirectory(successor).exists())
+                        assertFalse(historyDirectory(peer).exists())
+                        assertNull(owner.ollamaUsage.value[address.id])
+                        assertEquals(OllamaHistoryRead.NotAddressable, owner.readOllamaHistory(address))
+                    } finally { release.complete(Unit) }
+                }
+            }
+        } finally { release.complete(Unit) }
+        assertEquals(listOf(1, 1, 2, 1, 1), requests.toList())
+    }
+
+    @Test fun unavailableHistoryDoesNotReplaceUsableLiveBalanceAndCanRecoverOnNextRefresh() {
+        fixture.prepare(entries = 0)
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        fixture.receipt("disk failure is distinct from key or provider failure") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+            val address = currentOllama().storage
+            val directory = historyDirectory(address)
+            directory.writeText("unexpected synthetic path")
+            val target = requireNotNull(owner.dashboard().value)
+            owner.refreshOllama(target)
+            val live = owner.ollamaUsage.value[address.id] as OllamaUsage.Read
+            assertTrue(live.result is OllamaBalanceResult.Available)
+            assertEquals(OllamaHistoryWrite.UNAVAILABLE, live.historyWrite)
+            assertEquals(OllamaHistoryRead.Unavailable, owner.readOllamaHistory(address))
+            assertTrue(directory.delete())
+            owner.refreshOllama(target)
+            val recorded = owner.ollamaUsage.value[address.id] as OllamaUsage.Read
+            assertEquals(OllamaHistoryWrite.STORED, recorded.historyWrite)
+        }
+        reopen(install = false)
+        assertTrue(history(currentOllama().storage).single().balance is OllamaBalance.Legacy)
+        assertEquals(listOf(1, 1, 1), requests.toList()) // Local readback performs no provider read.
+    }
+
+    private fun manualRefresh() = fixture.receipt("selected manual refresh") {
+        fixture.owner.refreshOllama(requireNotNull(fixture.owner.dashboard().value))
+    }
+
+    private fun historyDirectory(address: AccountStorage) = OllamaHistoryStore.directory(fixture.directory, address)
+
+    private fun history(address: AccountStorage): List<OllamaObservation> {
+        val result = fixture.receipt("read exact local Ollama history") { fixture.owner.readOllamaHistory(address) }
+        assertTrue("Expected available local history, got $result", result is OllamaHistoryRead.Ready)
+        return (result as OllamaHistoryRead.Ready).observations
     }
 
     private fun reopen(install: Boolean = true) {
@@ -351,6 +473,7 @@ class OllamaAccountFlowTest {
     private fun assertRemoved(address: AccountStorage) {
         assertFalse(aliasExists(address))
         assertFalse(slot(address).directory.exists())
+        assertFalse(historyDirectory(address).exists())
         assertNull(fixture.catalog.entry(address.id))
     }
 

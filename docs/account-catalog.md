@@ -25,7 +25,7 @@ are migrated. New internal storage references use independently generated slot I
 sibling `usage-history-<entry ID>` directories with the same existing stores/formats;
 allocating a reference does not authenticate or activate another runtime.
 
-An `OLLAMA_CLOUD` address has no history partition, Codex runtime or worker authority.
+An `OLLAMA_CLOUD` address has no Codex history partition, Codex runtime or worker authority.
 **Add account → Ollama Cloud** verifies the masked API key with a single bounded GET
 at `https://ollama.com/api/balance`. Only usable quota data permits reservation and
 secret persistence. The key is encrypted with a separate Android Keystore alias and
@@ -33,16 +33,22 @@ slot-bound authenticated format under `noBackupFilesDir/ollama-credentials`; Cod
 formats are unchanged. Admission and selection publish together after durability is
 confirmed. If that confirmation is uncertain, an explicit retry checks the same
 admission without another provider request. Cold orphan recovery erases only the
-credential slot still named by the abandoned reservation. Removal settles the existing
-typed journal only after the addressed key and ciphertext are gone; an interrupted
+artifacts named by the abandoned reservation. Removal settles the existing typed journal
+only after the addressed key, ciphertext and quota history are gone; an interrupted
 removal can be retried from that account's settings.
 
 Usage displays the returned legacy session/weekly quota or monthly balance, allowance
 and period, with purchased credits separate. Unavailable data is not treated as zero.
-Results are kept only in the current process. Selecting or reopening the entry does
-not fetch data: only verification on Add and an explicit Usage **Refresh** read the
-provider. A saved key rejected with HTTP 401 keeps its entry and selection; recovery
-is local removal and re-add, not editing or automatic retries.
+The live Usage result is kept only in the current process. Selecting or reopening the
+entry does not fetch data: only verification on Add and an explicit Usage **Refresh**
+read the provider. A saved key rejected with HTTP 401 keeps its entry and selection;
+recovery is local removal and re-add, not editing or automatic retries.
+
+Only successful manual refreshes append [local Ollama history](../ARCHITECTURE.md#ollama-cloud-quota-history).
+Verification, errors, passive selection and restoration never sample. An admitted
+refresh stays with its original account across dashboard switches. A durable physical
+cleanup receipt denies new reads and appends even before erasure completes. An uncertain
+catalog replacement does not authorize Ollama history access.
 
 The user key is the exact validated `(local name, account type)` pair. Existing alias
 validation, whitespace handling and Unicode limits remain unchanged. A conflicting key
