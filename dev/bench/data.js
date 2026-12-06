@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796583299278,
+  "lastUpdate": 1796583302813,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -8661,6 +8661,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/11876d9fc701652fc2c7d6be1eb1955fd01b4171"
         },
         "date": 1796578253956,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "97f12692e06bff713387b6c23fe09e531ee1a763",
+          "message": "Show local Ollama Cloud quota history and graphs (#304)\n\n* Show local Ollama Cloud quota history and graphs\n\n* Skip missing observations before connecting chart points",
+          "timestamp": "2026-12-06T21:54:34+03:00",
+          "tree_id": "e43b722a55fc21dd8921c6a4cc41a90248f28c94",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/97f12692e06bff713387b6c23fe09e531ee1a763"
+        },
+        "date": 1796583302410,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
