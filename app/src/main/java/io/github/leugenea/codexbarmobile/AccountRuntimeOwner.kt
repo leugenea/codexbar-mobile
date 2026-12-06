@@ -17,6 +17,9 @@ import io.github.leugenea.codexbarmobile.history.*
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceClient
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
 import io.github.leugenea.codexbarmobile.ollama.OllamaConnectResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryStore
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
 import io.github.leugenea.codexbarmobile.ollama.OllamaKeySlot
 import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import io.github.leugenea.codexbarmobile.transport.TransportClock
@@ -72,6 +75,7 @@ internal class AccountRuntimeOwner(
             clock,
         )::await
     }
+    private val ollamaHistory = OllamaHistoryStore(root)
     private val ollamaStates = MutableStateFlow<Map<UUID, OllamaUsage>>(emptyMap())
     val ollamaUsage = ollamaStates.asStateFlow()
     private val ollamaReads = mutableMapOf<UUID, Job>() // process mutation lane
@@ -403,7 +407,14 @@ internal class AccountRuntimeOwner(
         }
         try {
             val result = request.await()
-            if (canReadOllama(address)) ollamaStates.value += id to OllamaUsage.Read(result)
+            if (canReadOllama(address)) {
+                // Once enqueued, this manual read belongs to its original account even if hidden.
+                // Cleanup, settlement and the local write all share this lane without suspension.
+                val history = if (result !is OllamaBalanceResult.Available) null
+                    else if (!metadata.permitsOllamaHistory(address)) OllamaHistoryWrite.UNAVAILABLE
+                    else ollamaHistory.append(address, clock.now().wall, result.balance)
+                ollamaStates.value += id to OllamaUsage.Read(result, history)
+            }
         } finally {
             ollamaReads.remove(id)
             if (ollamaStates.value[id] == OllamaUsage.Refreshing) ollamaStates.value -= id
@@ -417,11 +428,21 @@ internal class AccountRuntimeOwner(
         !closing && snapshot != null && snapshot.entries.any { it.storage == address } &&
             snapshot.physicalDeletions.none { it.entry == address.id }
 
+    /** Addressed, bounded local readback; never touches credentials, selection, or the provider. */
+    suspend fun readOllamaHistory(address: AccountStorage): OllamaHistoryRead = withContext(mutations) {
+        val metadata = catalog ?: return@withContext OllamaHistoryRead.Unavailable
+        when {
+            address.type != AccountType.OLLAMA_CLOUD || !canReadOllama(address) -> OllamaHistoryRead.NotAddressable
+            !metadata.permitsOllamaHistory(address) -> OllamaHistoryRead.Unavailable
+            else -> ollamaHistory.read(address, clock.now().wall)
+        }
+    }
+
     /** Addressed management grants no Codex capabilities. */
     fun historyFreeSettings(id: UUID): AccountStorage? =
         confirmedEntry(id)?.storage?.takeIf { !closing && it.type == AccountType.OLLAMA_CLOUD }
 
-    /** Remove credentials only after a durable, exact typed receipt. Failed removals can be retried. */
+    /** Remove key and history only after a durable, exact typed receipt. Failed removals can be retried. */
     suspend fun removeHistoryFree(address: AccountStorage): Boolean = scope.async(mutations) {
         val metadata = catalog?.takeUnless { closing } ?: return@async false
         val settlement = historyFreeRemovals[address] ?: run {

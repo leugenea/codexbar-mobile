@@ -13,5 +13,6 @@ internal sealed interface OllamaConnectResult {
 internal sealed interface OllamaUsage {
     data object Refreshing : OllamaUsage
     data object StorageFailure : OllamaUsage
-    data class Read(val result: OllamaBalanceResult) : OllamaUsage
+    // Null means no write was attempted (verification or unsuccessful refresh).
+    data class Read(val result: OllamaBalanceResult, val historyWrite: OllamaHistoryWrite? = null) : OllamaUsage
 }

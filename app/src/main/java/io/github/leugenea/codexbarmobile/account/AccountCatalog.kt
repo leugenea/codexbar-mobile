@@ -183,6 +183,12 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         return reserveDeletion(id, disposition, AccountType.CODEX)
     }
 
+    /** No new Ollama history access from an uncertain catalog replacement. */
+    @Synchronized fun permitsOllamaHistory(address: AccountStorage): Boolean =
+        (uncertainty == Uncertainty.NONE || uncertainty == Uncertainty.OPTIONAL_METADATA) &&
+            address.type == AccountType.OLLAMA_CLOUD && entry(address.id)?.storage == address &&
+            state.physicalDeletions.none { it.entry == address.id }
+
     @Synchronized fun beginHistoryFreeDeletion(address: AccountStorage): CatalogDeletion? {
         if (address.type != AccountType.OLLAMA_CLOUD) return null
         confirmCommit()

@@ -272,6 +272,39 @@ process-kill/relaunch are separate evidence boundaries, not established by parse
 tests. A10 live refresh/rotation/logout still needs an exact-candidate owner check;
 A8 sign-in alone does not close parent #4.
 
+## Ollama Cloud quota history
+
+A successful manual refresh writes one sample on the process owner's existing mutation
+lane after rechecking the captured catalog address and removal fence. A same-address
+balance may settle after deselection; a stale selection cannot enqueue a new request,
+and a deleted address cannot write into a peer or a re-added account. The same typed
+cleanup receipt covers the protected key, ciphertext and local history directory. A
+failed barrier remains pending; local history is not accessible while removal is pending.
+Live balance remains usable if optional history storage fails; the owner reports that
+write as unavailable rather than replacing it with a key or provider error.
+
+`noBackupFilesDir/ollama-history-<entry ID>/history.db` is a separate, versioned SQLite
+store bound to both the immutable entry ID and credential slot. It contains only the
+local UTC observation instant and parsed legacy or monthly values. Exact decimal and
+provider timestamp values are stored as text, with SQL null for missing facts. Purchased
+credits are independent of included quota. No raw response, key, label or Codex data is
+stored here. No Codex database, schema, partition or store format changes.
+
+Each account keeps at most 2,048 samples and 8 MiB of SQLite artifacts, with page headroom
+for the rollback journal. The 30-day cutoff uses local UTC at append or read; a sample
+exactly at the cutoff is retained. A forward clock change can expire samples earlier;
+count and disk limits still apply if time moves backward. Count eviction is by insertion
+order, not by reset, provider period or local clock ordering. No scheduled cleanup runs.
+
+`AccountRuntimeOwner.readOllamaHistory(AccountStorage)` is a bounded, local-only read of
+the exact continuing account, not a selection lookup. `Ready` returns retained samples
+in oldest-insertion-first order (including a valid empty result); `NotAddressable`
+rejects wrong or retiring addresses; `Unavailable` reports unconfirmed or inaccessible
+storage. Readback works with a fresh owner without activating the provider or restoring
+live Usage. Future consumers still own their own presentation authorization and must not
+substitute history for a current provider read. Charts, background writes and transfers
+are separate.
+
 ## History JSON export and import
 
 Account settings groups **Export history** and **Import history** under **Local usage history**,

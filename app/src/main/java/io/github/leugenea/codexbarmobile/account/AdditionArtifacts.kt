@@ -4,6 +4,7 @@ import android.content.Context
 import io.github.leugenea.codexbarmobile.credentials.AndroidCredentialCipher
 import io.github.leugenea.codexbarmobile.credentials.KeystoreCredentialStore
 import io.github.leugenea.codexbarmobile.credentials.syncDirectory
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryStore
 import io.github.leugenea.codexbarmobile.ollama.OllamaKeySlot
 import java.io.File
 import java.nio.file.Files
@@ -33,8 +34,13 @@ internal class AdditionArtifacts(private val context: Context, private val root:
             else AndroidCredentialCipher(KeystoreCredentialStore.alias(context, address.credentialSlot)).deleteKey()
         }
         val credential = runCatching { removeDirectory(slot(address)) }
-        val history = address.type != AccountType.CODEX || runCatching { removeDirectory(address.historyDirectory(root)) }.isSuccess
-        return key.isSuccess && credential.isSuccess && history
+        val history = runCatching {
+            removeDirectory(when (address.type) {
+                AccountType.CODEX -> address.historyDirectory(root)
+                AccountType.OLLAMA_CLOUD -> OllamaHistoryStore.directory(root, address)
+            })
+        }
+        return key.isSuccess && credential.isSuccess && history.isSuccess
     }
 
     private fun removeDirectory(directory: File) {
