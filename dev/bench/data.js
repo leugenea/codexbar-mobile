@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796508762245,
+  "lastUpdate": 1796552663967,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4215,6 +4215,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin CCN > 10",
             "value": 7,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "0422dda8b5152a5293a43d204acabb24edbf8fad",
+          "message": "Isolate history-free Ollama accounts from Codex (#295)\n\n* Isolate history-free Ollama accounts from Codex\n\n* Fix dashboard code generation and test nullability\n\n* Fence dashboard refresh and retain account removal settlement",
+          "timestamp": "2026-12-06T13:23:58+03:00",
+          "tree_id": "d6d72241209ce3588d15deefeb72027c504d0da6",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/0422dda8b5152a5293a43d204acabb24edbf8fad"
+        },
+        "date": 1796552663476,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 8.927422274798342,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 8,
             "unit": "functions"
           }
         ]
