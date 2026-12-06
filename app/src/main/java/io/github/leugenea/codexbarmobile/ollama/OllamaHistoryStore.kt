@@ -124,7 +124,7 @@ internal class OllamaHistoryStore(
     private fun SQLiteDatabase.pruneAge(now: Instant) {
         val boundary = now.minus(Duration.ofDays(limits.retentionDays))
         execSQL("DELETE FROM observations WHERE observed_seconds < ? OR (observed_seconds = ? AND observed_nanos < ?)",
-            arrayOf(boundary.epochSecond, boundary.epochSecond, boundary.nano))
+            arrayOf<Any>(boundary.epochSecond, boundary.epochSecond, boundary.nano))
     }
 
     private fun SQLiteDatabase.pragma(expression: String): String = rawQuery("PRAGMA $expression", null).use {
