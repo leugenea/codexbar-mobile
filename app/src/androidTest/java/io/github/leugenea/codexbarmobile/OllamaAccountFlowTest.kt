@@ -12,7 +12,11 @@ import io.github.leugenea.codexbarmobile.ollama.OllamaKeySlot
 import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import io.github.leugenea.codexbarmobile.ollama.toOllamaKey
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Protocol
@@ -246,6 +250,58 @@ class OllamaAccountFlowTest {
             assertEquals(listOf(first, peer), fixture.catalog.snapshot().entries)
             assertEncrypted(peer, SECOND)
             assertEquals(listOf(1, 2), requests.toList())
+        }
+    }
+
+    @Test fun durableSelectionDuringKeyReadRejectsStaleRefreshBeforeDashboardCatchesUp() {
+        fixture.prepare(entries = 0)
+        val selectionSync = fixture.gate()
+        val keyRead = fixture.gate()
+        val holdSelection = AtomicBoolean(false)
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") }, beforeDirectorySync = {
+            if (holdSelection.compareAndSet(true, false)) selectionSync.pause("successor directory sync")
+        })
+        fixture.ollamaRead = client::await
+        fixture.ollamaKeyRead = { slot -> requireNotNull(slot.read()).also { keyRead.pause("protected key read") } }
+        val owner = fixture.start()
+        fixture.receipt("durable selection overtakes the held key read") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+            val first = currentOllama()
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic second", key(SECOND)))
+            val second = currentOllama()
+            assertTrue(owner.select(first.storage.id))
+            val dashboard = owner.dashboard()
+            val predecessor = requireNotNull(dashboard.value)
+            assertEquals(first.storage.id, predecessor.id)
+            val before = owner.ollamaUsage.value
+            reply = Reply(200, MONTHLY)
+            holdSelection.set(true)
+            coroutineScope {
+                try {
+                    val select = async { owner.select(second.storage.id) }
+                    // Enter the off-lane commit before the key read blocks the mutation lane.
+                    withContext(Dispatchers.IO) { selectionSync.await("successor sync entered") }
+                    val stale = async { owner.refreshOllama(predecessor) }
+                    withContext(Dispatchers.IO) { keyRead.await("predecessor key read entered") }
+                    selectionSync.release()
+                    fixture.catalog.snapshots.first { it.selected == second.storage.id }
+                    assertSame(predecessor, dashboard.value)
+                    keyRead.release()
+                    stale.await()
+                    assertTrue(select.await())
+                } finally {
+                    selectionSync.release()
+                    keyRead.release()
+                }
+            }
+            assertEquals(listOf(1, 2), requests.toList())
+            assertEquals(before, owner.ollamaUsage.value)
+            val current = requireNotNull(dashboard.value)
+            assertEquals(second.storage.id, current.id)
+            owner.refreshOllama(current)
+            assertEquals(listOf(1, 2, 2), requests.toList())
+            assertNotEquals(before[second.storage.id], owner.ollamaUsage.value[second.storage.id])
+            assertTrue(owner.ollamaUsage.value[second.storage.id] is OllamaUsage.Read)
         }
     }
 

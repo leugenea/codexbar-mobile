@@ -17,6 +17,7 @@ import io.github.leugenea.codexbarmobile.history.*
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceClient
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
 import io.github.leugenea.codexbarmobile.ollama.OllamaConnectResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaKeySlot
 import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import io.github.leugenea.codexbarmobile.transport.TransportClock
 import kotlinx.coroutines.*
@@ -45,6 +46,7 @@ internal class AccountRuntimeOwner(
     // A hosted regression can hold the off-lane caller after durable publication, outside the catalog lock.
     private val afterSelectionCommit: suspend (UUID) -> Unit = {},
     ollamaRead: (suspend (SensitiveValue) -> OllamaBalanceResult)? = null,
+    private val ollamaKeyRead: (OllamaKeySlot) -> SensitiveValue? = OllamaKeySlot::read,
 ) {
     // Retain only application-scoped context. Native fixtures supply a storage-isolating
     // ContextWrapper here, so preserve Context rather than casting it to Application.
@@ -380,19 +382,27 @@ internal class AccountRuntimeOwner(
 
     suspend fun refreshOllama(target: DashboardSelection) = scope.async(mutations) {
         val id = target.id ?: return@async
-        val address = historyFreeSettings(id)?.takeIf { target.isCurrent() &&
-            catalog?.snapshots?.value?.selected == id && canReadOllama(it) } ?: return@async
+        val metadata = catalog ?: return@async
+        val address = historyFreeSettings(id)?.takeIf { canRefreshOllama(target, it, metadata.snapshots.value) }
+            ?: return@async
         if (id in ollamaReads || (ollamaStates.value[id] as? OllamaUsage.Read)?.result == OllamaBalanceResult.Unauthorized)
             return@async
-        val key = artifacts.ollamaSlot(address).read()
-        if (key == null) {
-            ollamaStates.value += id to OllamaUsage.StorageFailure
-            return@async
+        val key = ollamaKeyRead(artifacts.ollamaSlot(address))
+        // Catalog commits (including off-lane select) use this monitor. Keep the final
+        // check and enqueue ordered with them, but never hold it while awaiting the response.
+        val request = synchronized(metadata) {
+            if (!canRefreshOllama(target, address, metadata.snapshots.value)) return@async
+            if (key == null) {
+                ollamaStates.value += id to OllamaUsage.StorageFailure
+                return@async
+            }
+            ollamaReads[id] = coroutineContext.job
+            ollamaStates.value += id to OllamaUsage.Refreshing
+            // The balance client enqueues before its first suspension.
+            async(start = CoroutineStart.UNDISPATCHED) { ollamaBalance(key) }
         }
-        ollamaReads[id] = coroutineContext.job
-        ollamaStates.value += id to OllamaUsage.Refreshing
         try {
-            val result = ollamaBalance(key)
+            val result = request.await()
             if (canReadOllama(address)) ollamaStates.value += id to OllamaUsage.Read(result)
         } finally {
             ollamaReads.remove(id)
@@ -400,11 +410,12 @@ internal class AccountRuntimeOwner(
         }
     }.await()
 
-    private fun canReadOllama(address: AccountStorage): Boolean {
-        val snapshot = catalog?.snapshots?.value ?: return false
-        return !closing && snapshot.entries.any { it.storage == address } &&
+    private fun canRefreshOllama(target: DashboardSelection, address: AccountStorage, snapshot: CatalogSnapshot) =
+        target.isCurrent() && snapshot.selected == address.id && canReadOllama(address, snapshot)
+
+    private fun canReadOllama(address: AccountStorage, snapshot: CatalogSnapshot? = catalog?.snapshots?.value) =
+        !closing && snapshot != null && snapshot.entries.any { it.storage == address } &&
             snapshot.physicalDeletions.none { it.entry == address.id }
-    }
 
     /** Addressed management grants no Codex capabilities. */
     fun historyFreeSettings(id: UUID): AccountStorage? =
