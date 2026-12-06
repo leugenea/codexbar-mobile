@@ -274,8 +274,10 @@ A8 sign-in alone does not close parent #4.
 
 ## Ollama Cloud quota history
 
-A successful manual refresh writes one sample on the process owner's existing mutation
-lane after rechecking the captured catalog address and removal fence. A same-address
+A successful manual or [periodic Ollama refresh](docs/background-refresh.md#ollama-cloud-issue-298)
+writes one sample on the process owner's existing mutation lane after rechecking the
+captured catalog address and removal fence. Overlapping reads share one flight and
+append. A same-address
 balance may settle after deselection; a stale selection cannot enqueue a new request,
 and a deleted address cannot write into a peer or a re-added account. The same typed
 cleanup receipt covers the protected key, ciphertext and local history directory. A

@@ -27,7 +27,7 @@ internal class CatalogFile(private val directory: File, private val beforeRename
         require(CRC32().apply { update(payload) }.value == checksum)
         return DataInputStream(ByteArrayInputStream(payload)).use { input ->
             val version = input.readInt()
-            require(version in listOf(V6_MAGIC, V5_MAGIC, V4_MAGIC, V3_MAGIC, V2_MAGIC, LEGACY_MAGIC))
+            require(version in listOf(V7_MAGIC, V6_MAGIC, V5_MAGIC, V4_MAGIC, V3_MAGIC, V2_MAGIC, LEGACY_MAGIC))
             val slot = input.uuid()
             val selected = if (input.readBoolean()) input.uuid() else null
             val count = input.readInt().also { require(it >= 0) }
@@ -52,12 +52,18 @@ internal class CatalogFile(private val directory: File, private val beforeRename
         val typed = state.entries.any { it.type != AccountType.CODEX } ||
             state.deletions.any { it.type != AccountType.CODEX } ||
             (state.candidate?.type ?: AccountType.CODEX) != AccountType.CODEX
+        val ollamaLifecycle = state.entries.any { it.ollamaBackgroundPaused } ||
+            state.deletions.any { it.type == AccountType.OLLAMA_CLOUD && it.cancelPartition != null }
         val payload = ByteArrayOutputStream()
         DataOutputStream(payload).use { output ->
-            output.writeInt(if (typed) V6_MAGIC else V5_MAGIC); output.uuid(state.legacySlot)
+            output.writeInt(if (ollamaLifecycle) V7_MAGIC else if (typed) V6_MAGIC else V5_MAGIC)
+            output.uuid(state.legacySlot)
             output.writeBoolean(state.selected != null); state.selected?.let { output.uuid(it) }
             output.writeInt(state.entries.size)
-            state.entries.forEach { output.entry(it) }
+            state.entries.forEach {
+                output.entry(it)
+                if (ollamaLifecycle && it.type == AccountType.OLLAMA_CLOUD) output.writeBoolean(it.ollamaBackgroundPaused)
+            }
             output.writeBoolean(state.rename != null)
             state.rename?.let { output.uuid(it.entry); output.name(it.name) }
             output.writeInt(state.deletions.size)
@@ -116,11 +122,16 @@ internal class CatalogFile(private val directory: File, private val beforeRename
                 (receipt.type == AccountType.CODEX || receipt.disposition == CleanupDisposition.REMOVE)
         })
         val settled = state.deletions.filter { it.cancelPartition != null }
-        require(settled.all { it.entry != null && it.type == AccountType.CODEX })
+        require(settled.all { it.entry != null })
         require(settled.none { receipt -> state.entries.any { it.storage.id == receipt.entry && it.type != receipt.type } })
-        val cancellations = settled.mapNotNull { it.cancelPartition }.toSet()
-        require(cancellations.size == settled.size)
+        val codex = settled.filter { it.type == AccountType.CODEX }
+        val cancellations = codex.mapNotNull { it.cancelPartition }.toSet()
+        require(cancellations.size == codex.size)
         require(state.entries.none { it.partition?.let(cancellations::contains) == true })
+        val ollama = settled.filter { it.type == AccountType.OLLAMA_CLOUD }
+        require(ollama.map { it.entry }.distinct().size == ollama.size)
+        require(ollama.all { it.disposition == CleanupDisposition.REMOVE && it.cancelPartition?.value == it.entry &&
+            state.entries.none { entry -> entry.storage.id == it.entry } && state.candidate?.id != it.entry })
     }
 
     private fun validateEntry(entry: CatalogEntry, slot: UUID) {
@@ -128,6 +139,7 @@ internal class CatalogFile(private val directory: File, private val beforeRename
         if (entry.type != AccountType.CODEX) {
             require(!entry.storage.legacy && entry.storage.credentialSlot != slot && entry.partition == null && entry.name != null)
         }
+        require(!entry.ollamaBackgroundPaused || entry.type == AccountType.OLLAMA_CLOUD)
         require(entry.nameAvailable || entry.name == null)
         require(entry.name == null || AccountDisplayName.from(entry.name)?.text == entry.name)
     }
@@ -155,7 +167,9 @@ internal class CatalogFile(private val directory: File, private val beforeRename
             val disposition = if (version >= V3_MAGIC)
                 CleanupDisposition.valueOf(readUTF()) else CleanupDisposition.REMOVE
             val cancellation = if (version >= V5_MAGIC && readBoolean()) HistoryPartition(uuid()) else null
-            CatalogDeletion(entry, operation, disposition, cancellation, addressType(version))
+            val type = addressType(version)
+            require(version >= V7_MAGIC || type == AccountType.CODEX || cancellation == null)
+            CatalogDeletion(entry, operation, disposition, cancellation, type)
         }
     }
 
@@ -165,12 +179,13 @@ internal class CatalogFile(private val directory: File, private val beforeRename
         val legacy = readBoolean()
         val partition = if (readBoolean()) HistoryPartition(uuid()) else null
         val type = AccountType.valueOf(readUTF())
-        require(version == V6_MAGIC || type == AccountType.CODEX)
-        return CatalogEntry(AccountStorage(id, slot, legacy, type), partition, name(), readBoolean())
+        require(version >= V6_MAGIC || type == AccountType.CODEX)
+        return CatalogEntry(AccountStorage(id, slot, legacy, type), partition, name(), readBoolean(),
+            version >= V7_MAGIC && type == AccountType.OLLAMA_CLOUD && readBoolean())
     }
 
     private fun DataInputStream.addressType(version: Int) =
-        if (version == V6_MAGIC) AccountType.valueOf(readUTF()) else AccountType.CODEX
+        if (version >= V6_MAGIC) AccountType.valueOf(readUTF()) else AccountType.CODEX
     private fun DataOutputStream.entry(entry: CatalogEntry) {
         uuid(entry.storage.id); uuid(entry.storage.credentialSlot); writeBoolean(entry.storage.legacy)
         writeBoolean(entry.partition != null); entry.partition?.let { uuid(it.value) }
@@ -188,6 +203,7 @@ internal class CatalogFile(private val directory: File, private val beforeRename
         private const val V4_MAGIC = 0x41433400
         private const val V5_MAGIC = 0x41433500
         private const val V6_MAGIC = 0x41433600
+        private const val V7_MAGIC = 0x41433700
         private const val MIN_V5_RECEIPT_BYTES = 1 + 16 + 2 + 6 + 1 // flags, operation, UTF length + REMOVE/RETAIN
     }
 }

@@ -25,7 +25,8 @@ are migrated. New internal storage references use independently generated slot I
 sibling `usage-history-<entry ID>` directories with the same existing stores/formats;
 allocating a reference does not authenticate or activate another runtime.
 
-An `OLLAMA_CLOUD` address has no Codex history partition, Codex runtime or worker authority.
+An `OLLAMA_CLOUD` address has no Codex history partition, runtime or worker authority.
+Its immutable entry ID names one protected key lifetime for its own periodic worker.
 **Add account → Ollama Cloud** verifies the masked API key with a single bounded GET
 at `https://ollama.com/api/balance`. Only usable quota data permits reservation and
 secret persistence. The key is encrypted with a separate Android Keystore alias and
@@ -40,11 +41,12 @@ removal can be retried from that account's settings.
 Usage displays the returned legacy session/weekly quota or monthly balance, allowance
 and period, with purchased credits separate. Unavailable data is not treated as zero.
 The live Usage result is kept only in the current process. Selecting or reopening the
-entry does not fetch data: only verification on Add and an explicit Usage **Refresh**
-read the provider. A saved key rejected with HTTP 401 keeps its entry and selection;
-recovery is local removal and re-add, not editing or automatic retries.
+entry does not itself fetch data. Verification on Add, explicit Usage **Refresh** and
+[eligible exact periodic work](background-refresh.md#ollama-cloud-issue-298) can read
+that key. A saved key rejected with HTTP 401 keeps its entry and selection but is paused
+for background work; recovery is local removal and re-add, not editing or automatic retries.
 
-Only successful manual refreshes append [local Ollama history](../ARCHITECTURE.md#ollama-cloud-quota-history).
+Successful manual and background refreshes append [local Ollama history](../ARCHITECTURE.md#ollama-cloud-quota-history).
 Verification, errors, passive selection and restoration never sample. An admitted
 refresh stays with its original account across dashboard switches. A durable physical
 cleanup receipt denies new reads and appends even before erasure completes. An uncertain
@@ -99,9 +101,11 @@ Deletion writes an entry-and-operation-tagged physical cleanup receipt before er
 Independent terminal cleanups may overlap while their protected I/O is suspended, so the
 same journal retains one physical cleanup receipt per entry. Each deletion ticket captures
 its own receipt; each controller waiter captures that ticket and its jobs before suspending.
-Completion never looks up whichever operation is current afterward. The reader accepts v1–v6.
+Completion never looks up whichever operation is current afterward. The reader accepts v1–v7.
 Codex-only state still writes the unchanged v5 format. V6 records the type of the
-candidate and each receipt as well as each entry; older readers cannot read v6.
+candidate and each receipt as well as each entry. V7 adds the Ollama background pause
+flag and permits a typed Ollama cancellation-only receipt to carry its retired entry
+UUID in the existing lifetime field. Older readers cannot read the added formats.
 Unknown types and mixed records without their required types fail closed.
 V1 and v2 receipts decode as `REMOVE`,
 preserving their original semantics and operation UUID rather than guessing from the current
