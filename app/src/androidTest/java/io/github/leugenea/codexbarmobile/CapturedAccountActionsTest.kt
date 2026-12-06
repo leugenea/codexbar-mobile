@@ -285,7 +285,7 @@ class CapturedAccountActionsTest {
             assertTrue(fixture.catalog.snapshot().entries.isEmpty())
             compose.onNodeWithTag("account-unavailable").assertExists()
             openAccounts(compose)
-            compose.onNodeWithText("No saved Codex accounts").assertIsDisplayed()
+            compose.onNodeWithText("No saved accounts").assertIsDisplayed()
             compose.onNodeWithTag("remove-account").assertDoesNotExist()
             compose.onNodeWithTag("connect").assertDoesNotExist()
             fixture.assertRemoved(fixture.a); fixture.assertRemoved(fixture.b)

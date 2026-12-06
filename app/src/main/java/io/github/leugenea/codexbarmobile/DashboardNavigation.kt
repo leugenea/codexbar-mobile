@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import io.github.leugenea.codexbarmobile.account.AccountType
 import io.github.leugenea.codexbarmobile.account.CatalogSnapshot
 import io.github.leugenea.codexbarmobile.auth.AuthState
 import io.github.leugenea.codexbarmobile.history.*
@@ -51,7 +52,8 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
     var showAdd by remember { mutableStateOf(add.observing) }
     var selecting by remember { mutableStateOf(false) }
     val accountScroll = remember { LazyListState() }
-    val route = allowedDashboardRoute(selectedRoute, BuildConfig.DEBUG)
+    val showDiagnostics = BuildConfig.DEBUG && selection.controller != null
+    val route = allowedDashboardRoute(selectedRoute, showDiagnostics)
     val drawer = remember { DrawerState(DrawerValue.Closed) }
     val scope = rememberCoroutineScope()
     val snackbars = remember { SnackbarHostState() }
@@ -61,12 +63,17 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
         selectedRoute = if (route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) DashboardRoute.ACCOUNTS else DashboardRoute.DASHBOARD
         requestedSettings = null
     }
-    LaunchedEffect(add.added) { if (add.added) showAdd = false }
+    LaunchedEffect(add.added) {
+        if (add.added) {
+            showAdd = false
+            if (add.ollama) selectedRoute = DashboardRoute.DASHBOARD
+        }
+    }
     BackHandler(drawer.isOpen || route != DashboardRoute.DASHBOARD) {
         if (drawer.isOpen) scope.launch { drawer.close() } else back()
     }
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
-        DetailDrawer(route, accountsRoute) {
+        DetailDrawer(route, accountsRoute, showDiagnostics) {
             requestedSettings = null; selectedRoute = it
             scope.launch { drawer.close() }
         }
@@ -125,6 +132,17 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     }
                 }
             }
+            if (controller == null && owner != null && route == DashboardRoute.DASHBOARD) key(selection) {
+                val entry = catalog?.entries?.firstOrNull { it.storage.id == selection.id && it.type == AccountType.OLLAMA_CLOUD }
+                val usage by owner.ollamaUsage.collectAsState()
+                DetailPage(route, header) {
+                    if (entry == null) AccountSettingsLink({ selectedRoute = accountsRoute }, accounts = true)
+                    else OllamaUsageScreen(entry, usage[entry.storage.id],
+                        catalog?.physicalDeletions?.any { it.entry == entry.storage.id } == true) {
+                        scope.launch { owner.refreshOllama(selection) }
+                    }
+                }
+            }
             if (route == DashboardRoute.ACCOUNTS && owner != null) {
                 AccountsScreen(catalog, add.busy, accountScroll, { id ->
                     requestedSettings = id
@@ -134,6 +152,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
             }
             if (route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) key(owner, requestedSettings) {
                 val id = requestedSettings
+                val settingsOperations = rememberCoroutineScope()
                 var target by remember { mutableStateOf<AccountSettingsHandle?>(null) }
                 var resolving by remember { mutableStateOf(true) }
                 LaunchedEffect(id) {
@@ -143,7 +162,9 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                 val bound = target
                 val entry = catalog?.entries?.firstOrNull { it.storage.id == id }
                 DetailPage(route, header) {
-                    if (resolving && entry != null) {
+                    if (entry?.type == AccountType.OLLAMA_CLOUD) {
+                        OllamaAccountSettings(entry, owner, settingsOperations, back)
+                    } else if (resolving && entry != null) {
                         Text(stringResource(R.string.account_settings_resolving), Modifier.testTag("account-settings-resolving"))
                     } else if (bound == null || entry == null || !bound.isCurrent()) {
                         Text(stringResource(R.string.account_unavailable), Modifier.testTag("account-unavailable"))
@@ -164,12 +185,12 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
 }
 
 @Composable
-private fun DetailDrawer(route: DashboardRoute, accountsRoute: DashboardRoute, select: (DashboardRoute) -> Unit) {
+private fun DetailDrawer(route: DashboardRoute, accountsRoute: DashboardRoute, diagnostics: Boolean, select: (DashboardRoute) -> Unit) {
     ModalDrawerSheet(Modifier.testTag("details-drawer")) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Spacer(Modifier.height(24.dp))
             listOf(DashboardRoute.LOCAL_HISTORY_DETAILS, DashboardRoute.CONNECTION_DETAILS)
-                .filter { allowedDashboardRoute(it, BuildConfig.DEBUG) == it }.forEach { destination ->
+                .filter { allowedDashboardRoute(it, diagnostics) == it }.forEach { destination ->
                 NavigationDrawerItem(label = { Text(stringResource(destination.title)) }, selected = route == destination,
                     onClick = { select(destination) },
                     modifier = Modifier.padding(horizontal = 12.dp).heightIn(min = 48.dp).testTag("drawer-${destination.name}"))

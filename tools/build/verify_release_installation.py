@@ -124,10 +124,10 @@ def observe_ui(run, reports, clock, wait):
 
     def dashboard(tree):
         return (ui_action(tree, 'Close navigation menu') is None and enabled(tree, 'Open details menu')
-                and enabled(tree, 'Accounts') and not text(tree, 'No saved Codex accounts'))
+                and enabled(tree, 'Accounts') and not text(tree, 'No saved accounts'))
 
     def empty_accounts(tree):
-        return (text(tree, 'No saved Codex accounts') and enabled(tree, 'Add account')
+        return (text(tree, 'No saved accounts') and enabled(tree, 'Add account')
                 and ui_action(tree, 'Account settings') is None)
 
     tree = snapshot('release-dashboard', dashboard)

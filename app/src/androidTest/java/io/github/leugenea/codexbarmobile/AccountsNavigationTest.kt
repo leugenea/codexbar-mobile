@@ -138,7 +138,7 @@ class AccountsNavigationTest {
             removeAddressed(legacy)
             fixture.await("last removal publishes empty selection") { fixture.owner.dashboard().value?.id == null }
             openAccounts(compose)
-            compose.onNodeWithText("No saved Codex accounts").assertIsDisplayed()
+            compose.onNodeWithText("No saved accounts").assertIsDisplayed()
             assertEquals(2L, fixture.aTransport.gets.get())
             assertPair(fixture.bTransport, 1L)
         }
@@ -243,7 +243,7 @@ class AccountsNavigationTest {
             compose.onNodeWithTag("drawer-LOCAL_HISTORY_DETAILS").assertIsDisplayed()
             compose.onNodeWithTag("drawer-CONNECTION_DETAILS").assertIsDisplayed()
             compose.onNodeWithTag("drawer-ACCOUNTS").assertTextEquals("Accounts").performClick()
-            compose.onNodeWithText("No saved Codex accounts").assertIsDisplayed()
+            compose.onNodeWithText("No saved accounts").assertIsDisplayed()
             compose.onNodeWithTag("connect").assertDoesNotExist()
             assertPlatformScreenshot(compose, "accounts-empty", "route-title")
             compose.onNodeWithTag("accounts-add").assertTextEquals("Add account").assertIsEnabled().performClick()

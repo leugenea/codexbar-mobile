@@ -2,7 +2,7 @@
 
 ## Implemented application
 
-The [local Codex account catalog](docs/account-catalog.md) preserves installed storage
+The [local account catalog](docs/account-catalog.md) preserves installed storage
 and enforces uniqueness of the validated `(local name, account type)` pair. The process
 holder retains one runtime per entry in use. The Usage dashboard displays one durably
 selected entry; Accounts opens settings by entry ID without selecting it, and periodic

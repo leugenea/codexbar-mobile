@@ -4,16 +4,35 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentDataType
+import androidx.compose.ui.autofill.FillableData
+import androidx.compose.ui.autofill.createFromText
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDataType
+import androidx.compose.ui.semantics.fillableData
+import androidx.compose.ui.semantics.inputText
+import androidx.compose.ui.semantics.isSensitiveData
+import androidx.compose.ui.semantics.onFillData
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.leugenea.codexbarmobile.account.AccountDisplayName
 import io.github.leugenea.codexbarmobile.account.AccountType
+import io.github.leugenea.codexbarmobile.account.AccountStorage
+import io.github.leugenea.codexbarmobile.credentials.SensitiveValue
+import io.github.leugenea.codexbarmobile.ollama.OLLAMA_KEY_LIMIT
+import io.github.leugenea.codexbarmobile.ollama.OllamaConnectResult
+import io.github.leugenea.codexbarmobile.ollama.isOllamaKey
+import io.github.leugenea.codexbarmobile.ollama.toOllamaKey
 import io.github.leugenea.codexbarmobile.auth.AuthState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -30,6 +49,10 @@ internal class AddAccountPresentation : ViewModel() {
         private set
     var added by mutableStateOf(false)
         private set
+    var ollama by mutableStateOf(false)
+        private set
+    var pendingOllama by mutableStateOf<AccountStorage?>(null)
+        private set
     private var submission: Job? = null
     val observing get() = submission?.isActive == true
     fun isActive(candidate: CodexAddition) = handle === candidate && observing
@@ -38,10 +61,43 @@ internal class AddAccountPresentation : ViewModel() {
         if (busy) return
         failure = null
         added = false
+        pendingOllama = owner.pendingOllamaAddition()
+        type(pendingOllama != null)
         owner.additionAwaitingDurability()?.let { candidate -> track { candidate } }
     }
 
+    fun type(useOllama: Boolean) {
+        if (busy) return
+        ollama = useOllama
+        failure = null
+    }
+
     fun begin(owner: AccountRuntimeOwner, name: String) = track { owner.beginAddition(name, AccountType.CODEX) }
+
+    fun beginOllama(owner: AccountRuntimeOwner, name: String, key: SensitiveValue) = trackOllama { owner.connectOllama(name, key) }
+
+    fun confirmOllama(owner: AccountRuntimeOwner, address: AccountStorage) {
+        if (pendingOllama == address) trackOllama { owner.confirmOllamaAddition(address) }
+    }
+
+    private fun trackOllama(connect: suspend () -> OllamaConnectResult) {
+        if (busy) return
+        failure = null
+        busy = true
+        submission = viewModelScope.launch {
+            try {
+                val outcome = connect()
+                pendingOllama = (outcome as? OllamaConnectResult.Pending)?.address
+                when (outcome) {
+                    OllamaConnectResult.Added -> added = true
+                    OllamaConnectResult.NameConflict -> failure = R.string.ollama_name_conflict
+                    OllamaConnectResult.StorageFailure -> failure = R.string.ollama_add_storage_failed
+                    is OllamaConnectResult.VerificationFailed -> failure = ollamaFailure(outcome.result, saved = false)
+                    is OllamaConnectResult.Pending -> Unit
+                }
+            } finally { busy = false }
+        }
+    }
 
     private fun track(acquire: suspend () -> CodexAddition?) {
         if (busy) return
@@ -87,11 +143,14 @@ internal class AddAccountPresentation : ViewModel() {
 internal fun AddAccountDialog(presentation: AddAccountPresentation, owner: AccountRuntimeOwner,
     openBrowser: (CodexAddition, AuthState.AwaitingUser) -> Unit, close: () -> Unit) {
     var draft by remember { mutableStateOf("") }
+    var keyDraft by remember { mutableStateOf("") }
+    val ollama = presentation.ollama
+    val pendingOllama = presentation.pendingOllama
     val keyboard = LocalSoftwareKeyboardController.current
     val handle = presentation.handle
     val auth = handle?.auth?.collectAsState()?.value
-    val durabilityPending = handle?.durabilityPending?.collectAsState()?.value == true
-    val dismiss = { presentation.cancel(); close() }
+    val durabilityPending = handle?.durabilityPending?.collectAsState()?.value == true || pendingOllama != null
+    val dismiss = { keyDraft = ""; presentation.cancel(); close() }
     AlertDialog(onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.account_add), Modifier.testTag("add-account-dialog")) },
         text = {
@@ -107,11 +166,31 @@ internal fun AddAccountDialog(presentation: AddAccountPresentation, owner: Accou
                     durabilityPending -> Text(stringResource(R.string.account_add_pending), color = MaterialTheme.colorScheme.error)
                     presentation.busy -> Text(stringResource(R.string.account_add_busy))
                     else -> {
-                        Text(stringResource(R.string.account_add_prompt))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = !ollama, onClick = { keyDraft = ""; presentation.type(false) },
+                                label = { Text(stringResource(R.string.account_type_codex)) },
+                                modifier = Modifier.weight(1f).testTag("add-type-codex"))
+                            FilterChip(selected = ollama, onClick = { presentation.type(true) },
+                                label = { Text(stringResource(R.string.account_type_ollama)) },
+                                modifier = Modifier.weight(1f).testTag("add-type-ollama"))
+                        }
+                        Text(stringResource(if (ollama) R.string.ollama_add_prompt else R.string.account_add_prompt))
                         OutlinedTextField(value = draft, onValueChange = { draft = AccountDisplayName.draft(it) },
                             label = { Text(stringResource(R.string.account_name_label)) },
                             supportingText = { Text(stringResource(R.string.account_add_name_limit)) },
                             singleLine = true, modifier = Modifier.fillMaxWidth().testTag("add-account-name"))
+                        if (ollama) OutlinedTextField(value = keyDraft, onValueChange = { keyDraft = it.take(OLLAMA_KEY_LIMIT + 1) },
+                            label = { Text(stringResource(R.string.ollama_key_label)) }, singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                            modifier = Modifier.fillMaxWidth().testTag("ollama-key").semantics {
+                                // The password mask alone does not redact Compose's raw input or Autofill value.
+                                inputText = AnnotatedString("")
+                                contentDataType = ContentDataType.None
+                                FillableData.createFromText("")?.let { fillableData = it }
+                                onFillData { false }
+                                isSensitiveData = true
+                            })
                         presentation.failure?.let { Text(stringResource(it), Modifier.testTag("add-account-error"), color = MaterialTheme.colorScheme.error) }
                     }
                 }
@@ -125,9 +204,18 @@ internal fun AddAccountDialog(presentation: AddAccountPresentation, owner: Accou
                     modifier = Modifier.testTag("add-account-retry")) {
                     Text(stringResource(R.string.account_add_retry))
                 }
-                !presentation.busy -> TextButton(onClick = { keyboard?.hide(); presentation.begin(owner, draft) },
-                    enabled = AccountDisplayName.from(draft) != null, modifier = Modifier.testTag("add-account-submit")) {
-                    Text(stringResource(R.string.account_add_continue))
+                pendingOllama != null && !presentation.busy -> TextButton(onClick = { presentation.confirmOllama(owner, pendingOllama) },
+                    modifier = Modifier.testTag("add-account-retry")) { Text(stringResource(R.string.account_add_retry)) }
+                !presentation.busy -> TextButton(onClick = {
+                    keyboard?.hide()
+                    if (ollama) {
+                        val key = keyDraft.toOllamaKey()
+                        keyDraft = ""
+                        if (key != null) presentation.beginOllama(owner, draft, key)
+                    } else presentation.begin(owner, draft)
+                }, enabled = AccountDisplayName.from(draft) != null && (!ollama || keyDraft.isOllamaKey()),
+                    modifier = Modifier.testTag("add-account-submit")) {
+                    Text(stringResource(if (ollama) R.string.ollama_connect else R.string.account_add_continue))
                 }
             }
         }, dismissButton = {
