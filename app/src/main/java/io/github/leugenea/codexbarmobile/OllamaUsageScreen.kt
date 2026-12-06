@@ -17,6 +17,7 @@ import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.Instant
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -50,11 +51,10 @@ internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retirin
 }
 
 @Composable
-private fun OllamaBalanceContent(balance: OllamaBalance) {
+internal fun OllamaBalanceContent(balance: OllamaBalance) {
     val time = phoneTimeConfiguration()
     val unknown = stringResource(R.string.ollama_value_unavailable)
-    fun number(value: BigDecimal): String = if (value.scale() !in -18..18) value.toString() else
-        NumberFormat.getNumberInstance(time.locale).apply { maximumFractionDigits = value.scale().coerceAtLeast(0) }.format(value)
+    fun number(value: BigDecimal) = ollamaNumber(value, time.locale)
     fun timestamp(value: Instant?) = TimePresentation.timestamp(value, time.zone, time.locale) ?: unknown
     val usd = stringResource(R.string.ollama_currency)
     fun amount(value: BigDecimal?) = if (value == null) unknown else "${number(value)} $usd"
@@ -79,6 +79,9 @@ private fun OllamaBalanceContent(balance: OllamaBalance) {
         OllamaField(R.string.ollama_balance, amount(balance.purchasedBalanceUsd))
     }
 }
+
+internal fun ollamaNumber(value: BigDecimal, locale: Locale): String = if (value.scale() !in -18..18) value.toString() else
+    NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = value.scale().coerceAtLeast(0) }.format(value)
 
 @Composable
 private fun OllamaQuotaCard(title: Int, fields: @Composable ColumnScope.() -> Unit) {

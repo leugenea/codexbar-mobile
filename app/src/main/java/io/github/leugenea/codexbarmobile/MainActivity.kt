@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
                     contentColor = MaterialTheme.colorScheme.onBackground) {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                        ConnectionScreen(root, management, catalog, add, historyUiObserver, exporter, importer,
+                        ConnectionScreen(root, management, catalog, epoch, add, historyUiObserver, exporter, importer,
                             { controller, displayed -> openVerificationBrowser(controller, displayed) },
                             { candidate, awaiting -> openAdditionBrowser(add, candidate, awaiting) })
                     }

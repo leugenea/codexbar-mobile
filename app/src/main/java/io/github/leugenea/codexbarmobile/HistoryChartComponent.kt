@@ -83,18 +83,19 @@ private fun HistoryGeometryNotes(series: HistoryPlotSeries, tag: String) {
 }
 
 @Composable
-internal fun HistoryAxisTimes(first: Instant, last: Instant, zone: ZoneId, locale: Locale, tag: String, showPrefixes: Boolean = true) {
+internal fun HistoryAxisTimes(first: Instant, last: Instant, zone: ZoneId, locale: Locale, tag: String,
+    showPrefixes: Boolean = true, truncateToHour: Boolean = true) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Absolute.SpaceBetween) {
-        HistoryAxisTime(first, R.string.history_chart_time_first, zone, locale, "$tag-first", Modifier.weight(1f), TextAlign.Left, showPrefixes)
+        HistoryAxisTime(first, R.string.history_chart_time_first, zone, locale, "$tag-first", Modifier.weight(1f), TextAlign.Left, showPrefixes, truncateToHour)
         Spacer(Modifier.width(12.dp))
-        HistoryAxisTime(last, R.string.history_chart_time_last, zone, locale, "$tag-last", Modifier.weight(1f), TextAlign.Right, showPrefixes)
+        HistoryAxisTime(last, R.string.history_chart_time_last, zone, locale, "$tag-last", Modifier.weight(1f), TextAlign.Right, showPrefixes, truncateToHour)
     }
 }
 
 @Composable
 private fun HistoryAxisTime(at: Instant, resource: Int, zone: ZoneId, locale: Locale,
-    tag: String, modifier: Modifier, align: TextAlign, showPrefix: Boolean) {
-    val label = chartTimeLabel(at, zone, locale)
+    tag: String, modifier: Modifier, align: TextAlign, showPrefix: Boolean, truncateToHour: Boolean) {
+    val label = chartTimeLabel(at, zone, locale, truncateToHour)
     val description = stringResource(resource, label)
     // One Text node owns the endpoint; its description replaces the bare timestamp announcement.
     val axisModifier = if (showPrefix) modifier else modifier.semantics { contentDescription = description }
@@ -114,10 +115,15 @@ internal fun chartTimeLabel(at: Instant, zone: ZoneId, locale: Locale, truncateT
 
 @Composable
 internal fun HistoryPercentPlot(drawing: HistoryChartDrawing, tag: String, modifier: Modifier = Modifier) {
+    HistoryMeasuredPlot(drawing, tag, listOf(100, 50, 0).map { stringResource(R.string.history_chart_percent, it) }, modifier)
+}
+
+@Composable
+internal fun HistoryMeasuredPlot(drawing: HistoryChartDrawing, tag: String, axisLabels: List<String>, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.height(176.dp).padding(vertical = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            listOf(100, 50, 0).forEach { value -> Text(stringResource(R.string.history_chart_percent, value)) }
+        if (axisLabels.isNotEmpty()) Column(Modifier.height(176.dp).padding(vertical = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            axisLabels.forEach { value -> Text(value) }
         }
         Canvas(Modifier.weight(1f).height(176.dp).testTag("$tag-canvas").semantics { hideFromAccessibility() }) {
             drawChart(drawing, colors.primary, colors.onSurfaceVariant, colors.outlineVariant)

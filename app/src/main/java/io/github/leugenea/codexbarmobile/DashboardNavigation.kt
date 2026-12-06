@@ -44,7 +44,7 @@ internal fun allowedDashboardRoute(requested: DashboardRoute, diagnosticsEnabled
 
 /** Routes and drafts are transient. Only an in-flight Add reopens its exact handle after recreation. */
 @Composable
-internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRuntimeOwner?, catalog: CatalogSnapshot?,
+internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRuntimeOwner?, catalog: CatalogSnapshot?, selectionEpoch: Any,
     add: AddAccountPresentation, observer: HistoryUiObserver?, exporter: HistoryExporter, importer: HistoryImporter,
     openBrowser: (ConnectionController, ConnectionState) -> Unit, openAddBrowser: (CodexAddition, AuthState.AwaitingUser) -> Unit) {
     var selectedRoute by remember { mutableStateOf(if (add.observing) DashboardRoute.ACCOUNTS else DashboardRoute.DASHBOARD) }
@@ -137,9 +137,15 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                 val usage by owner.ollamaUsage.collectAsState()
                 DetailPage(route, header) {
                     if (entry == null) AccountSettingsLink({ selectedRoute = accountsRoute }, accounts = true)
-                    else OllamaUsageScreen(entry, usage[entry.storage.id],
-                        catalog?.physicalDeletions?.any { it.entry == entry.storage.id } == true) {
-                        scope.launch { owner.refreshOllama(selection) }
+                    else key(entry.storage) {
+                        val state = usage[entry.storage.id]
+                        val retiring = catalog?.physicalDeletions?.any { it.entry == entry.storage.id } == true
+                        OllamaUsageScreen(entry, state, retiring) {
+                            scope.launch { owner.refreshOllama(selection) }
+                        }
+                        if (!retiring && catalog?.selected == selection.id && owner.canDisplayOllamaHistory(selection, entry.storage, selectionEpoch)) {
+                            key(selectionEpoch) { OllamaLocalHistory(owner, selection, entry.storage, selectionEpoch, state) }
+                        }
                     }
                 }
             }
