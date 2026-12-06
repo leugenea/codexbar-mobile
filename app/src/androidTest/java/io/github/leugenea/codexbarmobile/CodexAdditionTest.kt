@@ -81,7 +81,8 @@ class CodexAdditionTest {
         f.transport.usageAdmission = { atRequest.complete(f.disk()) }
         val publication = async(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
             val first = requireNotNull(f.owner.dashboard().first { it?.id != null })
-            Triple(first.id, f.ready(first.controller).generation, f.disk())
+            val controller = requireNotNull(first.controller) { "First Codex publication must bind its controller" }
+            Triple(first.id, f.ready(controller).generation, f.disk())
         }
         try {
             val entry = accepted(requireNotNull(f.begin("Synthetic dormant dashboard")))
@@ -293,7 +294,7 @@ class CodexAdditionTest {
         assertNull(disk.candidate)
         val entry = disk.entries.single { it.storage.id == id }
         assertSame(f.runtime(id), projection.controller)
-        assertSame(f.writes[entry.storage.credentialSlot], f.ready(projection.controller).generation)
+        assertSame(f.writes[entry.storage.credentialSlot], f.ready(requireNotNull(projection.controller)).generation)
         assertEquals(1, f.constructed[entry.storage.credentialSlot])
         return entry
     }

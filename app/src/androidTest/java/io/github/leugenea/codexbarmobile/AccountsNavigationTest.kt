@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.view.KeyEvent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -54,6 +55,43 @@ class AccountsNavigationTest {
     @After fun cleanup() {
         MainActivity.browserLauncher = oldBrowser
         try { fixture.cleanup() } finally { device.restore() }
+    }
+
+    @Test fun capturedDashboardRefreshDoesNotReadOrEnrollAfterSelectingAnotherAccount() {
+        fixture.prepare()
+        launch().use {
+            val a = fixture.runtime(fixture.a)
+            val b = fixture.runtime(fixture.b)
+            fixture.phase(a, ConnectionPhase.RESTORED)
+            val oldRefresh = dashboardRefreshAction()
+            assertNoReads()
+            assertTrue(enrollments.isEmpty())
+
+            click("account-picker"); click(pick(fixture.b)); awaitSelected(fixture.b)
+            val targetB = BackgroundRefreshTarget(requireNotNull(fixture.b.partition))
+            assertPair(fixture.bTransport, 1L)
+            assertEquals(listOf(targetB), enrollments.toList())
+
+            compose.runOnIdle { oldRefresh() }
+            fixture.settle(a); fixture.settle(b)
+            assertTrue(fixture.aTransport.counts().isEmpty())
+            assertPair(fixture.bTransport, 1L)
+            assertEquals(listOf(targetB), enrollments.toList())
+
+            val currentRefresh = dashboardRefreshAction()
+            fixture.aTransport.advance(1000)
+            compose.runOnIdle { assertTrue(currentRefresh()) }
+            fixture.phase(b, ConnectionPhase.OBSERVED)
+            assertTrue(fixture.aTransport.counts().isEmpty())
+            assertPair(fixture.bTransport, 2L)
+            assertEquals(listOf(targetB, targetB), enrollments.toList())
+        }
+    }
+
+    private fun dashboardRefreshAction(): () -> Boolean {
+        assertDashboardRefreshAction(compose, enabled = true)
+        return compose.onNodeWithTag("dashboard-refresh").fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].single().action
     }
 
     @Test fun restoredLegacyAccountContinuesThroughAddSwitchRenameAndLocalRemoval() {
@@ -113,7 +151,7 @@ class AccountsNavigationTest {
         val protectedFile = KeystoreCredentialStore.file(fixture.context, slot)
         val ciphertext = protectedFile.readBytes()
         val former = fixture.start()
-        val controller = requireNotNull(former.dashboard().value).controller
+        val controller = requireNotNull(former.dashboard().value?.controller)
         fixture.phase(controller, ConnectionPhase.RESTORED)
         fixture.a = requireNotNull(fixture.catalog.legacyEntry())
         assertEquals(partition, fixture.a.partition)
@@ -716,7 +754,9 @@ class AccountsNavigationTest {
         fixture.enrollment = { target, enabled -> if (enabled) enrollments += target }
         fixture.start()
         fixture.installActivity()
-        return ActivityScenario.launch(MainActivity::class.java).also { awaitConnectionScreen(compose, fixture.owner.dashboard().value!!.controller) }
+        return ActivityScenario.launch(MainActivity::class.java).also {
+            awaitConnectionScreen(compose, requireNotNull(fixture.owner.dashboard().value?.controller))
+        }
     }
 
     private fun awaitSelected(entry: CatalogEntry) {

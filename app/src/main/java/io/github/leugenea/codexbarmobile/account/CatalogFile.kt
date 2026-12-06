@@ -27,15 +27,19 @@ internal class CatalogFile(private val directory: File, private val beforeRename
         require(CRC32().apply { update(payload) }.value == checksum)
         return DataInputStream(ByteArrayInputStream(payload)).use { input ->
             val version = input.readInt()
-            require(version in listOf(MAGIC, V4_MAGIC, V3_MAGIC, V2_MAGIC, LEGACY_MAGIC))
+            require(version in listOf(V6_MAGIC, V5_MAGIC, V4_MAGIC, V3_MAGIC, V2_MAGIC, LEGACY_MAGIC))
             val slot = input.uuid()
             val selected = if (input.readBoolean()) input.uuid() else null
             val count = input.readInt().also { require(it >= 0) }
             val entries = mutableListOf<CatalogEntry>()
-            repeat(count) { entries += input.entry() }
+            repeat(count) { entries += input.entry(version) }
             val rename = if (input.readBoolean()) CatalogRename(input.uuid(), input.name()) else null
             val deletions = input.deletions(version, entries)
-            val candidate = if ((version == MAGIC || version == V4_MAGIC) && input.readBoolean()) AccountStorage(input.uuid(), input.uuid()) else null
+            val candidate = if (version >= V4_MAGIC && input.readBoolean()) {
+                val id = input.uuid()
+                val candidateSlot = input.uuid()
+                AccountStorage(id, candidateSlot, type = input.addressType(version))
+            } else null
             require(input.read() == -1)
             CatalogSnapshot(slot, entries, selected, rename, deletions, candidate).also(::validate)
         }
@@ -45,9 +49,12 @@ internal class CatalogFile(private val directory: File, private val beforeRename
         validate(state)
         check(directory.isDirectory || directory.mkdirs())
         require(directory.canonicalFile == directory.absoluteFile)
+        val typed = state.entries.any { it.type != AccountType.CODEX } ||
+            state.deletions.any { it.type != AccountType.CODEX } ||
+            (state.candidate?.type ?: AccountType.CODEX) != AccountType.CODEX
         val payload = ByteArrayOutputStream()
         DataOutputStream(payload).use { output ->
-            output.writeInt(MAGIC); output.uuid(state.legacySlot)
+            output.writeInt(if (typed) V6_MAGIC else V5_MAGIC); output.uuid(state.legacySlot)
             output.writeBoolean(state.selected != null); state.selected?.let { output.uuid(it) }
             output.writeInt(state.entries.size)
             state.entries.forEach { output.entry(it) }
@@ -60,9 +67,13 @@ internal class CatalogFile(private val directory: File, private val beforeRename
                 output.writeUTF(receipt.disposition.name)
                 output.writeBoolean(receipt.cancelPartition != null)
                 receipt.cancelPartition?.let { output.uuid(it.value) }
+                if (typed) output.writeUTF(receipt.type.name)
             }
             output.writeBoolean(state.candidate != null)
-            state.candidate?.let { output.uuid(it.id); output.uuid(it.credentialSlot) }
+            state.candidate?.let {
+                output.uuid(it.id); output.uuid(it.credentialSlot)
+                if (typed) output.writeUTF(it.type.name)
+            }
         }
         val bytes = payload.toByteArray()
         val temporary = File.createTempFile("catalog-", ".tmp", directory)
@@ -99,9 +110,14 @@ internal class CatalogFile(private val directory: File, private val beforeRename
         val physical = state.physicalDeletions
         require(physical.map { it.entry }.distinct().size == physical.size)
         require(state.deletions.map { it.operation }.distinct().size == state.deletions.size)
-        require(physical.all { it.entry == null || state.entries.any { entry -> entry.storage.id == it.entry } })
+        require(physical.all { receipt ->
+            if (receipt.entry == null) receipt.type == AccountType.CODEX
+            else state.entries.any { it.storage.id == receipt.entry && it.type == receipt.type } &&
+                (receipt.type == AccountType.CODEX || receipt.disposition == CleanupDisposition.REMOVE)
+        })
         val settled = state.deletions.filter { it.cancelPartition != null }
-        require(settled.all { it.entry != null })
+        require(settled.all { it.entry != null && it.type == AccountType.CODEX })
+        require(settled.none { receipt -> state.entries.any { it.storage.id == receipt.entry && it.type != receipt.type } })
         val cancellations = settled.mapNotNull { it.cancelPartition }.toSet()
         require(cancellations.size == settled.size)
         require(state.entries.none { it.partition?.let(cancellations::contains) == true })
@@ -109,12 +125,16 @@ internal class CatalogFile(private val directory: File, private val beforeRename
 
     private fun validateEntry(entry: CatalogEntry, slot: UUID) {
         require(!entry.storage.legacy || entry.storage.credentialSlot == slot)
+        if (entry.type != AccountType.CODEX) {
+            require(!entry.storage.legacy && entry.storage.credentialSlot != slot && entry.partition == null && entry.name != null)
+        }
         require(entry.nameAvailable || entry.name == null)
         require(entry.name == null || AccountDisplayName.from(entry.name)?.text == entry.name)
     }
 
     private fun validateRename(rename: CatalogRename, entries: List<CatalogEntry>) {
         val entry = entries.single { it.storage.id == rename.entry }
+        require(entry.type == AccountType.CODEX)
         require(rename.name == null || AccountDisplayName.from(rename.name)?.text == rename.name)
         require(rename.name == null || entries.none {
             it.storage.id != rename.entry && it.type == entry.type && it.name == rename.name
@@ -128,23 +148,29 @@ internal class CatalogFile(private val directory: File, private val beforeRename
         }
         val count = readInt()
         // A settled receipt can outlive its entry; bound allocation by the remaining payload.
-        require(count in 0..(if (version == MAGIC) available() / MIN_V5_RECEIPT_BYTES else entries.size + 1))
+        require(count in 0..(if (version >= V5_MAGIC) available() / MIN_V5_RECEIPT_BYTES else entries.size + 1))
         return List(count) {
             val entry = if (readBoolean()) uuid() else null
             val operation = uuid()
-            val disposition = if (version == MAGIC || version == V4_MAGIC || version == V3_MAGIC)
+            val disposition = if (version >= V3_MAGIC)
                 CleanupDisposition.valueOf(readUTF()) else CleanupDisposition.REMOVE
-            val cancellation = if (version == MAGIC && readBoolean()) HistoryPartition(uuid()) else null
-            CatalogDeletion(entry, operation, disposition, cancellation)
+            val cancellation = if (version >= V5_MAGIC && readBoolean()) HistoryPartition(uuid()) else null
+            CatalogDeletion(entry, operation, disposition, cancellation, addressType(version))
         }
     }
 
-    private fun DataInputStream.entry(): CatalogEntry {
-        val storage = AccountStorage(uuid(), uuid(), readBoolean())
+    private fun DataInputStream.entry(version: Int): CatalogEntry {
+        val id = uuid()
+        val slot = uuid()
+        val legacy = readBoolean()
         val partition = if (readBoolean()) HistoryPartition(uuid()) else null
-        require(readUTF() == AccountType.CODEX.name)
-        return CatalogEntry(storage, partition, name(), readBoolean())
+        val type = AccountType.valueOf(readUTF())
+        require(version == V6_MAGIC || type == AccountType.CODEX)
+        return CatalogEntry(AccountStorage(id, slot, legacy, type), partition, name(), readBoolean())
     }
+
+    private fun DataInputStream.addressType(version: Int) =
+        if (version == V6_MAGIC) AccountType.valueOf(readUTF()) else AccountType.CODEX
     private fun DataOutputStream.entry(entry: CatalogEntry) {
         uuid(entry.storage.id); uuid(entry.storage.credentialSlot); writeBoolean(entry.storage.legacy)
         writeBoolean(entry.partition != null); entry.partition?.let { uuid(it.value) }
@@ -160,7 +186,8 @@ internal class CatalogFile(private val directory: File, private val beforeRename
         private const val V2_MAGIC = 0x41433200
         private const val V3_MAGIC = 0x41433300
         private const val V4_MAGIC = 0x41433400
-        private const val MAGIC = 0x41433500
+        private const val V5_MAGIC = 0x41433500
+        private const val V6_MAGIC = 0x41433600
         private const val MIN_V5_RECEIPT_BYTES = 1 + 16 + 2 + 6 + 1 // flags, operation, UTF length + REMOVE/RETAIN
     }
 }

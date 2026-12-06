@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var dashboard: kotlinx.coroutines.flow.StateFlow<DashboardSelection?>
     private val pickerOwner = HistoryPickerOwner()
     private lateinit var transfers: HistoryTransfers
-    internal val connection: ConnectionController get() = requireNotNull(dashboard.value).controller
+    internal val connection: ConnectionController get() = requireNotNull(dashboard.value?.controller)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

@@ -281,6 +281,11 @@ internal class ConnectionController(
 
     fun readUsage(refreshSession: Boolean = false) = command { requestUsage(refreshSession) }
 
+    /** A dashboard gesture is valid only on its captured root, before read or enrollment. */
+    internal fun readUsage(current: () -> Boolean) = command {
+        if (current()) requestUsage(false)
+    }
+
     private fun requestUsage(refreshSession: Boolean, selection: Boolean = false, enroll: Boolean = true) {
         if (cleanupPending() || session.snapshot() !is SessionResult.Ready) return
         if (enroll) generation?.let(::enrollBackground)

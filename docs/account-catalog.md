@@ -15,15 +15,22 @@ metadata, atomically replaced and directory-synced before publication. It is a s
 of `credentials` and `usage-history`, never an extra artifact inside the strict history
 directory. Interrupted temporary catalog files are not committed state.
 
-Each entry has an immutable random internal ID, account type (`CODEX`), explicit
-credential-slot reference, history-directory reference and the continuing history
-partition when available. These are distinct from the identity-compared runtime
+Each entry has an immutable random internal ID, account type, and explicit
+credential-slot reference. Codex entries also have a history-directory reference and
+the continuing history partition when available. These are distinct from the identity-compared runtime
 credential/history generations. The legacy entry retains `credentials/<slot>/value.bin`,
 the exact Android Keystore alias and authenticated credential header/AAD, and the
 existing `usage-history` directory. Neither protected bytes nor the history/name formats
 are migrated. New internal storage references use independently generated slot IDs and
 sibling `usage-history-<entry ID>` directories with the same existing stores/formats;
 allocating a reference does not authenticate or activate another runtime.
+
+The internal `OLLAMA_CLOUD` address can be exercised only by synthetic fixtures in
+this slice. It has no history partition, Codex runtime or worker authority, and
+allocating its slot reference creates no protected storage. A reserved candidate is
+not a saved account; admission and selection are published together after the
+catalog durability barrier. A captured typed address can remove only that entry
+through the existing journal. No provider secret or user-facing flow is added.
 
 The user key is the exact validated `(local name, account type)` pair. Existing alias
 validation, whitespace handling and Unicode limits remain unchanged. A conflicting key
@@ -74,8 +81,11 @@ Deletion writes an entry-and-operation-tagged physical cleanup receipt before er
 Independent terminal cleanups may overlap while their protected I/O is suspended, so the
 same journal retains one physical cleanup receipt per entry. Each deletion ticket captures
 its own receipt; each controller waiter captures that ticket and its jobs before suspending.
-Completion never looks up whichever operation is current afterward. Catalog v5 reads v1–v4
-and writes only v5; older readers cannot read v5. V1 and v2 receipts decode as `REMOVE`,
+Completion never looks up whichever operation is current afterward. The reader accepts v1–v6.
+Codex-only state still writes the unchanged v5 format. V6 records the type of the
+candidate and each receipt as well as each entry; older readers cannot read v6.
+Unknown types and mixed records without their required types fail closed.
+V1 and v2 receipts decode as `REMOVE`,
 preserving their original semantics and operation UUID rather than guessing from the current
 phase or selection. A v1 receipt targets only the legacy association (or the pre-adoption
 empty legacy slot). V3 and v4 preserve the captured `RETAIN`/`REMOVE` disposition, and v4

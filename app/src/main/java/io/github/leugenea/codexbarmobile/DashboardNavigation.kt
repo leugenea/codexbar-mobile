@@ -87,9 +87,9 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     }
                 }
             }
-            key(selection) {
+            val controller = selection.controller
+            if (controller != null) key(selection) {
                 // The selected account's state and history must not carry a predecessor frame.
-                val controller = selection.controller
                 val state = controller.state.collectAsState().value
                 val source = collectedHistory(controller, observer)
                 val authority = selection.historyContext()
@@ -107,7 +107,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     }
                 } else if (route != DashboardRoute.ACCOUNTS && route != DashboardRoute.ACCOUNT_SETTINGS) {
                     val openAccounts = { selectedRoute = accountsRoute }
-                    DashboardRefresh(route == DashboardRoute.DASHBOARD, state, { controller.readUsage() }) {
+                    DashboardRefresh(route == DashboardRoute.DASHBOARD, state, { controller.readUsage(selection::isCurrent) }) {
                         DetailPage(route, header) {
                             when (route) {
                                 DashboardRoute.DASHBOARD -> DashboardScreen(state, openAccounts, owner != null, source, current, authority, observer, selection)
