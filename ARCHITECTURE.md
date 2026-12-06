@@ -512,8 +512,10 @@ The [local catalog](docs/account-catalog.md) and existing `AccountRuntimeOwner` 
 entry-owned stacks. MainActivity collects a fresh identity-bearing selected projection.
 Periodic workers address the same retained runtimes independently of that projection.
 Internal selection commits before display/network authority and immediately requests
-quotas, including dormant entries; actual removal selects the first remaining catalog
-entry and requests quotas without creating a first enrollment. Reauthorization instead
+quotas for the exact Codex target, even if dormant. Actual removal selects the first
+remaining catalog entry and requests quotas only for a Codex target, without creating
+a first enrollment. A history-free address has no Codex controller, history or worker
+authority and is not exposed by the UI. Reauthorization instead
 retains that saved entry and current selection, with no usable credential or old
 history-partition authority.
 The existing captured cleanup receipt now persists this retain/remove disposition in v3;

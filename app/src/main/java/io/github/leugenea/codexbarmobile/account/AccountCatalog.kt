@@ -7,16 +7,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Local addressing only; neither a provider identity nor a runtime capability. */
-internal data class AccountStorage(val id: UUID, val credentialSlot: UUID, val legacy: Boolean = false) {
-    fun historyDirectory(root: File) = File(root.canonicalFile, if (legacy) "usage-history" else "usage-history-$id")
+internal data class AccountStorage(val id: UUID, val credentialSlot: UUID, val legacy: Boolean = false,
+    val type: AccountType = AccountType.CODEX) {
+    fun historyDirectory(root: File): File {
+        check(type == AccountType.CODEX)
+        return File(root.canonicalFile, if (legacy) "usage-history" else "usage-history-$id")
+    }
     companion object {
-        fun fresh() = AccountStorage(UUID.randomUUID(), UUID.randomUUID())
+        fun fresh(type: AccountType = AccountType.CODEX) = AccountStorage(UUID.randomUUID(), UUID.randomUUID(), type = type)
     }
 }
 
-internal enum class AccountType { CODEX }
+internal enum class AccountType { CODEX, OLLAMA_CLOUD }
 internal data class CatalogEntry(val storage: AccountStorage, val partition: HistoryPartition?,
-    val name: String?, val nameAvailable: Boolean, val type: AccountType = AccountType.CODEX) {
+    val name: String?, val nameAvailable: Boolean) {
+    val type get() = storage.type
     override fun toString() = "CatalogEntry(redacted)"
 }
 internal data class CatalogRename(val entry: UUID, val name: String?) {
@@ -25,7 +30,7 @@ internal data class CatalogRename(val entry: UUID, val name: String?) {
 internal enum class CleanupDisposition { REMOVE, RETAIN }
 internal data class CatalogDeletion(val entry: UUID?, val operation: UUID,
     val disposition: CleanupDisposition = CleanupDisposition.REMOVE,
-    val cancelPartition: HistoryPartition? = null)
+    val cancelPartition: HistoryPartition? = null, val type: AccountType = AccountType.CODEX)
 internal data class CatalogSnapshot(val legacySlot: UUID, val entries: List<CatalogEntry> = emptyList(),
     val selected: UUID? = null, val rename: CatalogRename? = null, val deletions: List<CatalogDeletion> = emptyList(),
     val candidate: AccountStorage? = null) {
@@ -36,7 +41,7 @@ internal data class CatalogSnapshot(val legacySlot: UUID, val entries: List<Cata
 /** One process-owner storage lane. A rename intent reserves both keys until sidecar settlement. */
 internal class AccountCatalog private constructor(private val file: CatalogFile, initial: CatalogSnapshot) {
     private var state = initial
-    private enum class Uncertainty { NONE, REQUIRED_IDENTITY, OPTIONAL_METADATA, ADDITION }
+    private enum class Uncertainty { NONE, REQUIRED_IDENTITY, OPTIONAL_METADATA, PEER_SAFE }
     private var uncertainty = Uncertainty.NONE
     private val published = MutableStateFlow(initial)
     val snapshots: StateFlow<CatalogSnapshot> = published
@@ -49,10 +54,10 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     }
     @Synchronized fun snapshot() = state.copy(entries = state.entries.toList())
 
-    /** An uncertain Add can neither change a confirmed peer binding nor prove a target absent. */
+    /** An uncertain peer-safe operation cannot change a confirmed Codex binding or prove a target absent. */
     @Synchronized fun backgroundSnapshot(partition: HistoryPartition): CatalogSnapshot? = when (uncertainty) {
         Uncertainty.REQUIRED_IDENTITY -> null
-        Uncertainty.ADDITION -> state.takeIf { it.entries.any { entry -> entry.partition == partition } }
+        Uncertainty.PEER_SAFE -> state.takeIf { it.entries.any { entry -> entry.partition == partition } }
         else -> state
     }
 
@@ -61,7 +66,7 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     }
 
     @Synchronized fun adopt(partition: HistoryPartition?, name: AccountNameRead): CatalogEntry {
-        confirmedAdditionPeer(legacyEntry(), partition)?.let { return it }
+        confirmedUnchangedPeer(legacyEntry(), partition)?.let { return it }
         confirmIdentity()
         check(state.physicalDeletions.none { it.entry == legacyEntry()?.storage?.id })
         val previous = legacyEntry()
@@ -96,9 +101,9 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     /** Reserve the exact address before creating any history or credential material. */
     @Synchronized fun reserveAddition(name: AccountDisplayName, type: AccountType): AccountStorage? {
         confirmCommit()
-        val address = AccountStorage.fresh()
+        val address = AccountStorage.fresh(type)
         if (state.candidate != null || conflicts(address.id, type, name.text)) return null
-        commit(state.copy(candidate = address), Uncertainty.ADDITION)
+        commit(state.copy(candidate = address), Uncertainty.PEER_SAFE)
         return address
     }
 
@@ -106,9 +111,9 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     @Synchronized fun admitAddition(entry: CatalogEntry): Boolean {
         confirmCommit()
         if (state.candidate != entry.storage || conflicts(entry.storage.id, entry.type, entry.name)) return false
-        check(entry.partition != null && entry.name != null && entry.nameAvailable)
+        check((entry.partition != null) == (entry.type == AccountType.CODEX) && entry.name != null && entry.nameAvailable)
         commit(state.copy(entries = state.entries + entry, selected = entry.storage.id, candidate = null),
-            Uncertainty.ADDITION, readback = true)
+            Uncertainty.PEER_SAFE, readback = true)
         return true
     }
 
@@ -121,12 +126,13 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     @Synchronized fun discardAddition(address: AccountStorage): Boolean {
         confirmCommit()
         if (state.candidate != address) return false
-        commit(state.copy(candidate = null), Uncertainty.ADDITION)
+        commit(state.copy(candidate = null), Uncertainty.PEER_SAFE)
         return true
     }
 
     /** Internal storage enrollment only; does not construct or activate another account runtime. */
     @Synchronized fun insert(entry: CatalogEntry): Boolean {
+        check(entry.type == AccountType.CODEX)
         confirmCommit()
         val reserved = state.candidate
         if (reserved?.id == entry.storage.id || reserved?.credentialSlot == entry.storage.credentialSlot) return false
@@ -142,10 +148,10 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     @Synchronized fun entry(id: UUID) = state.entries.singleOrNull { it.storage.id == id }
 
     @Synchronized fun reconcile(id: UUID, partition: HistoryPartition?, name: AccountNameRead): CatalogEntry {
-        confirmedAdditionPeer(entry(id), partition)?.let { return it }
+        confirmedUnchangedPeer(entry(id), partition)?.let { return it }
         confirmIdentity()
         check(state.physicalDeletions.none { it.entry == id })
-        return reconcile(requireNotNull(entry(id)), partition, name)
+        return reconcile(requireNotNull(entry(id)).also { check(it.type == AccountType.CODEX) }, partition, name)
     }
 
     @Synchronized fun legacyEntry() = state.entries.singleOrNull { it.storage.legacy }
@@ -154,6 +160,7 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         confirmCommit()
         if (state.physicalDeletions.any { it.entry == id }) return false
         val entry = state.entries.singleOrNull { it.storage.id == id } ?: return false
+        if (entry.type != AccountType.CODEX) return false
         if (state.rename != null || conflicts(id, entry.type, name?.text)) return false
         commit(state.copy(rename = CatalogRename(id, name?.text)))
         return true
@@ -172,10 +179,21 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     @Synchronized fun beginDeletion(id: UUID? = legacyEntry()?.storage?.id,
         disposition: CleanupDisposition = CleanupDisposition.REMOVE): CatalogDeletion {
         confirmCommit()
-        require(id == null || entry(id) != null)
+        require(id == null || entry(id)?.type == AccountType.CODEX)
+        return reserveDeletion(id, disposition, AccountType.CODEX)
+    }
+
+    @Synchronized fun beginHistoryFreeDeletion(address: AccountStorage): CatalogDeletion? {
+        if (address.type != AccountType.OLLAMA_CLOUD) return null
+        confirmCommit()
+        if (entry(address.id)?.storage != address) return null
+        return reserveDeletion(address.id, CleanupDisposition.REMOVE, address.type)
+    }
+
+    private fun reserveDeletion(id: UUID?, disposition: CleanupDisposition, type: AccountType): CatalogDeletion {
         state.physicalDeletions.singleOrNull { it.entry == id }?.let { return it }
-        val receipt = CatalogDeletion(id, UUID.randomUUID(), disposition)
-        commit(state.copy(deletions = state.deletions + receipt))
+        val receipt = CatalogDeletion(id, UUID.randomUUID(), disposition, type = type)
+        commit(state.copy(deletions = state.deletions + receipt), uncertaintyFor(type))
         return receipt
     }
 
@@ -198,7 +216,7 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
                 attempted = pending
                 if (pending) pendingPartition = uniqueDeletionPartition(receipt)
                 val complete = completeDeletion(receipt, retainCancellation)
-                // commit re-reads an uncertain replacement before returning failure.
+                // Required-identity failures can already have re-read the installed replacement.
                 applied = pending && receipt !in state.deletions
                 complete
             }
@@ -235,7 +253,8 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
             commit(state.copy(entries = entries,
                 selected = selected,
                 rename = state.rename.takeUnless { it?.entry == id },
-                deletions = state.deletions - receipt + listOfNotNull(cancellation)), readback = cancellation != null)
+                deletions = state.deletions - receipt + listOfNotNull(cancellation)),
+                uncertaintyFor(receipt.type), readback = cancellation != null)
             true
         }
     } catch (_: Exception) { false }
@@ -263,8 +282,8 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     /** Exact local address only. An idempotent explicit selection still confirms durability. */
     @Synchronized fun select(id: UUID): Boolean {
         confirmCommit()
-        if (entry(id) == null) return false
-        if (state.selected != id) commit(state.copy(selected = id))
+        val entry = entry(id) ?: return false
+        if (state.selected != id) commit(state.copy(selected = id), uncertaintyFor(entry.type))
         return true
     }
 
@@ -275,6 +294,9 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         val owner = state.entries.single { it.storage.id == pending.entry }
         return pending.entry != id && owner.type == type && pending.name == name
     }
+
+    private fun uncertaintyFor(type: AccountType) =
+        if (type == AccountType.CODEX) Uncertainty.REQUIRED_IDENTITY else Uncertainty.PEER_SAFE
 
     private fun commit(next: CatalogSnapshot, onFailure: Uncertainty = Uncertainty.REQUIRED_IDENTITY,
         readback: Boolean = false) {
@@ -297,9 +319,9 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         }
     }
 
-    /** Add cannot change a saved peer binding. Keep it, without publishing any new metadata. */
-    private fun confirmedAdditionPeer(peer: CatalogEntry?, observed: HistoryPartition?): CatalogEntry? {
-        if (uncertainty != Uncertainty.ADDITION || peer?.partition == null) return null
+    /** Add and history-free operations cannot change a saved Codex binding. */
+    private fun confirmedUnchangedPeer(peer: CatalogEntry?, observed: HistoryPartition?): CatalogEntry? {
+        if (uncertainty != Uncertainty.PEER_SAFE || peer?.partition == null) return null
         if (observed != null && observed != peer.partition) return null
         return peer.takeUnless { state.physicalDeletions.any { deletion -> deletion.entry == it.storage.id } }
     }

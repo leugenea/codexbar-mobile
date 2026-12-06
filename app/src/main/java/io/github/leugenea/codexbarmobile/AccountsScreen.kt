@@ -18,18 +18,20 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import io.github.leugenea.codexbarmobile.account.CatalogEntry
 import io.github.leugenea.codexbarmobile.account.CatalogSnapshot
+import io.github.leugenea.codexbarmobile.account.AccountType
 import java.util.UUID
 
 @Composable
 internal fun AccountsScreen(catalog: CatalogSnapshot?, busy: Boolean, scroll: LazyListState, onOpen: (UUID) -> Unit, add: () -> Unit,
     header: @Composable () -> Unit) {
+    val entries = catalog?.entries.orEmpty().filter { it.type == AccountType.CODEX }
     Column(Modifier.fillMaxSize().padding(16.dp).testTag("accounts-screen"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         header()
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("accounts-list"), state = scroll) {
             when {
                 catalog == null -> item { Text(stringResource(R.string.accounts_unavailable), Modifier.padding(vertical = 12.dp)) }
-                catalog.entries.isEmpty() -> item { Text(stringResource(R.string.accounts_empty), Modifier.padding(vertical = 12.dp)) }
-                else -> items(catalog.entries, key = { it.storage.id }) { entry ->
+                entries.isEmpty() -> item { Text(stringResource(R.string.accounts_empty), Modifier.padding(vertical = 12.dp)) }
+                else -> items(entries, key = { it.storage.id }) { entry ->
                     val id = entry.storage.id
                     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("account-row-$id")
                         .clickable(role = Role.Button, onClick = { onOpen(id) }).padding(horizontal = 12.dp, vertical = 12.dp),
@@ -53,7 +55,7 @@ internal fun AccountsScreen(catalog: CatalogSnapshot?, busy: Boolean, scroll: La
 @Composable
 internal fun AccountDropdown(catalog: CatalogSnapshot?, selectedId: UUID?, busy: Boolean, select: (UUID) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    val entries = catalog?.entries.orEmpty()
+    val entries = catalog?.entries.orEmpty().filter { it.type == AccountType.CODEX }
     val current = entries.firstOrNull { it.storage.id == selectedId }
     val description = if (current == null) stringResource(R.string.account_picker)
         else stringResource(R.string.account_picker_current, accountLabel(current))

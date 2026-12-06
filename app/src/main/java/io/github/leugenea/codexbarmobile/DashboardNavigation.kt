@@ -89,7 +89,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
             }
             key(selection) {
                 // The selected account's state and history must not carry a predecessor frame.
-                val controller = selection.controller
+                val controller = selection.controller ?: return@key
                 val state = controller.state.collectAsState().value
                 val source = collectedHistory(controller, observer)
                 val authority = selection.historyContext()

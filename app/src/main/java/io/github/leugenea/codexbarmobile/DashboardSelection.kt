@@ -3,10 +3,10 @@ package io.github.leugenea.codexbarmobile
 import java.util.UUID
 
 /** One root display lifetime, not an entry/session/storage generation. Never saved or reused. */
-internal class DashboardSelection(val id: UUID?, val controller: ConnectionController,
+internal class DashboardSelection(val id: UUID?, val controller: ConnectionController?,
     private val current: () -> DashboardSelection?) {
     fun isCurrent() = current() === this
-    fun historyContext() = if (isCurrent()) controller.currentHistoryDisplayContext() else null
+    fun historyContext() = if (isCurrent()) controller?.currentHistoryDisplayContext() else null
 }
 
 /** The captured registration releases only itself, including after a newer START. */

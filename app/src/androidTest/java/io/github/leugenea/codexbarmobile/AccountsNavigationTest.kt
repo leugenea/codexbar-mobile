@@ -113,7 +113,7 @@ class AccountsNavigationTest {
         val protectedFile = KeystoreCredentialStore.file(fixture.context, slot)
         val ciphertext = protectedFile.readBytes()
         val former = fixture.start()
-        val controller = requireNotNull(former.dashboard().value).controller
+        val controller = requireNotNull(former.dashboard().value?.controller)
         fixture.phase(controller, ConnectionPhase.RESTORED)
         fixture.a = requireNotNull(fixture.catalog.legacyEntry())
         assertEquals(partition, fixture.a.partition)
@@ -716,7 +716,9 @@ class AccountsNavigationTest {
         fixture.enrollment = { target, enabled -> if (enabled) enrollments += target }
         fixture.start()
         fixture.installActivity()
-        return ActivityScenario.launch(MainActivity::class.java).also { awaitConnectionScreen(compose, fixture.owner.dashboard().value!!.controller) }
+        return ActivityScenario.launch(MainActivity::class.java).also {
+            awaitConnectionScreen(compose, requireNotNull(fixture.owner.dashboard().value?.controller))
+        }
     }
 
     private fun awaitSelected(entry: CatalogEntry) {

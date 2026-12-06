@@ -68,16 +68,17 @@ internal class AccountRuntimeOwner(
 
     /** Returns no handle for an invalid/conflicting name or an occupied/fenced Add slot. */
     suspend fun beginAddition(input: String, type: AccountType): CodexAddition? {
+        if (type != AccountType.CODEX) return null
         val name = AccountDisplayName.from(input) ?: return null
         // The process owns the transaction even when the caller detaches after submitting it.
-        return scope.async(mutations) { reserveAddition(name, type) }.await()
+        return scope.async(mutations) { reserveCodexAddition(name) }.await()
     }
 
-    private suspend fun reserveAddition(name: AccountDisplayName, type: AccountType): CodexAddition? = recovery.withLock {
+    private suspend fun reserveCodexAddition(name: AccountDisplayName): CodexAddition? = recovery.withLock {
         val metadata = catalog ?: return@withLock null
         if (closing || addition != null || !removeOrphan(metadata)) return@withLock null
         if (closing) return@withLock null
-        val address = try { metadata.reserveAddition(name, type) } catch (_: Exception) {
+        val address = try { metadata.reserveAddition(name, AccountType.CODEX) } catch (_: Exception) {
             removeOrphan(metadata)
             null
         } ?: return@withLock null
@@ -90,16 +91,16 @@ internal class AccountRuntimeOwner(
         }
         val pending = PendingAddition(address, controller, handle)
         addition = pending
-        pending.job = scope.launch(mutations, start = CoroutineStart.UNDISPATCHED) { runAddition(metadata, pending, name, type) }
+        pending.job = scope.launch(mutations, start = CoroutineStart.UNDISPATCHED) { runAddition(metadata, pending, name) }
         handle
     }
 
-    private suspend fun runAddition(metadata: AccountCatalog, pending: PendingAddition, name: AccountDisplayName, type: AccountType) {
+    private suspend fun runAddition(metadata: AccountCatalog, pending: PendingAddition, name: AccountDisplayName) {
         val outcome = try {
             when (val prepared = pending.controller.prepareAddition(name, pending.handle::report)) {
                 is PreparedAddition.Ready -> {
                     withContext(Dispatchers.IO) { artifacts.sync(pending.address) }
-                    admitAddition(metadata, pending, prepared, name, type)
+                    admitAddition(metadata, pending, prepared, name)
                 }
                 PreparedAddition.AuthFailure -> Rejected.AUTH
                 PreparedAddition.StorageFailure -> Rejected.STORAGE
@@ -117,8 +118,8 @@ internal class AccountRuntimeOwner(
     }
 
     private fun admitAddition(metadata: AccountCatalog, pending: PendingAddition, prepared: PreparedAddition.Ready,
-        name: AccountDisplayName, type: AccountType): Rejected? {
-        val entry = CatalogEntry(pending.address, prepared.partition, name.text, true, type)
+        name: AccountDisplayName): Rejected? {
+        val entry = CatalogEntry(pending.address, prepared.partition, name.text, true)
         pending.commit = AdditionCommit(entry, prepared)
         pending.handle.report(AuthState.Idle)
         val admitted = try { metadata.admitAddition(entry) } catch (_: Exception) {
@@ -202,7 +203,7 @@ internal class AccountRuntimeOwner(
             val address = metadata.confirmAddition().candidate
             if (address == null) true
             else if (expected != null && address != expected) false
-            else if (!withContext(Dispatchers.IO) { artifacts.remove(address) }) false
+            else if (address.type == AccountType.CODEX && !withContext(Dispatchers.IO) { artifacts.remove(address) }) false
             else metadata.discardAddition(address)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -276,13 +277,13 @@ internal class AccountRuntimeOwner(
         if (!try { committed.await() } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { false }) return@async false
         val activation = display(catalog?.snapshots?.value)
-        selected.value?.takeIf { it.id == id }?.let { (activation ?: activate(it)).join() }
+        selected.value?.takeIf { it.id == id }?.let { (activation ?: activate(it))?.join() }
         true
     }.await()
 
     /** Addressed management does not select, acquire foreground interest or request the provider. */
     suspend fun settings(id: UUID): AccountSettingsHandle? {
-        val entry = confirmedEntry(id) ?: return null
+        val entry = confirmedEntry(id)?.takeIf { it.type == AccountType.CODEX } ?: return null
         // A peer catalog operation can confirm this Add before the owner adopts it.
         // Wait for that exact handle; opening settings must not retry or activate it.
         val pending = addition?.takeIf { it.address == entry.storage }?.handle
@@ -294,6 +295,19 @@ internal class AccountRuntimeOwner(
             AccountSettingsHandle(id, controller, current)
         }
     }
+
+    /** Metadata-only management. Capturing an address never grants Codex capabilities. */
+    fun historyFreeSettings(id: UUID): AccountStorage? =
+        confirmedEntry(id)?.storage?.takeIf { !closing && it.type == AccountType.OLLAMA_CLOUD }
+
+    /** There are no provider artifacts to delete in this slice. Settle only this exact receipt. */
+    suspend fun removeHistoryFree(address: AccountStorage): Boolean = scope.async(mutations) {
+        val metadata = catalog?.takeUnless { closing } ?: return@async false
+        val receipt = try { metadata.beginHistoryFreeDeletion(address) } catch (_: Exception) { null }
+        val removed = receipt != null && metadata.deletionSettlement(receipt)()
+        if (selected.value != null) display(metadata.snapshots.value)?.join()
+        removed
+    }.await()
 
     private fun confirmedEntry(id: UUID) = catalog?.snapshots?.value?.let { snapshot ->
         snapshot.entries.singleOrNull { it.storage.id == id }
@@ -321,9 +335,15 @@ internal class AccountRuntimeOwner(
     @Synchronized private fun display(snapshot: CatalogSnapshot?): Job? {
         if (closing) return null
         val id = snapshot?.selected
-        val controller = displayController(snapshot) ?: return null
-        if (snapshot !== catalog?.snapshots?.value) return null
+        val entry = if (snapshot == null || id == null) null else snapshot.entries.single { it.storage.id == id }
         val previous = selected.value
+        val controller = when {
+            // Going from a history-free selection to no saved target does not bootstrap Codex.
+            entry == null -> if (previous != null && previous.controller == null) null else legacy()
+            entry.type != AccountType.CODEX -> null
+            else -> displayController(entry) ?: return null
+        }
+        if (snapshot !== catalog?.snapshots?.value) return null
         if (previous != null && previous.id == id && previous.controller === controller)
             return activateAddition(snapshot, previous)
         val next = DashboardSelection(id, controller, ::currentProjection)
@@ -342,19 +362,19 @@ internal class AccountRuntimeOwner(
         val pending = additionActivation ?: return null
         // Only a current projection consumes the one shot; unrelated metadata may replace a snapshot.
         additionActivation = null
-        if (next.controller !== pending.controller || !pending.matches(snapshot)) return null
+        val controller = next.controller ?: return null
+        if (controller !== pending.controller || !pending.matches(snapshot)) return null
         return scope.launch(mutations) {
-            next.controller.requestSelectedUsage(enroll = false) {
+            controller.requestSelectedUsage(enroll = false) {
                 next.isCurrent() && pending.matches(catalog?.snapshots?.value) &&
-                    (next.controller.session.snapshot() as? SessionResult.Ready)?.envelope?.generation === pending.generation
+                    (controller.session.snapshot() as? SessionResult.Ready)?.envelope?.generation === pending.generation
             }
         }
     }
 
-    private fun displayController(snapshot: CatalogSnapshot?): ConnectionController? {
-        val id = snapshot?.selected ?: return legacy()
+    private fun displayController(entry: CatalogEntry): ConnectionController? {
+        val id = entry.storage.id
         if (addition?.address?.id == id) return null
-        val entry = snapshot.entries.single { it.storage.id == id }
         return synchronized(this) {
             runtimes[id] ?: if (entry.storage.legacy) legacy() else runtime(id)
         }
@@ -366,16 +386,19 @@ internal class AccountRuntimeOwner(
             observers.forEach { old.usageForeground(it, false, retainStorage = true) }
             old.dashboardHidden()
         }
-        next.controller.dashboardDisplay(next::isCurrent)
+        next.controller?.dashboardDisplay(next::isCurrent)
         // Selection, Add and removal fallback own quota admission; moving an existing
         // STARTED lease only transfers observation, even when the catalog watcher wins.
-        if (changed) observers.forEach { next.controller.usageForeground(it, true, refreshOnGain = false) }
+        if (changed) next.controller?.let { controller ->
+            observers.forEach { controller.usageForeground(it, true, refreshOnGain = false) }
+        }
     }
 
     private fun currentProjection() = selected.value.takeUnless { closing }
 
-    private fun activate(target: DashboardSelection, enroll: Boolean = true): Job =
-        scope.launch(mutations) { target.controller.requestSelectedUsage(enroll, target::isCurrent) }
+    private fun activate(target: DashboardSelection, enroll: Boolean = true): Job? = target.controller?.let { controller ->
+        scope.launch(mutations) { controller.requestSelectedUsage(enroll, target::isCurrent) }
+    }
 
     /** Resolve from the catalog, never from display. Old WorkSpecs have only the partition UUID. */
     suspend fun refreshInBackground(target: BackgroundRefreshTarget, minimumSuccessAgeMillis: Long): BackgroundRefreshOutcome =
@@ -521,11 +544,12 @@ internal class AccountRuntimeOwner(
     @Synchronized fun runtime(id: UUID): ConnectionController? {
         check(!closing)
         if (addition?.address?.id == id) return null
-        val entry = catalog?.entry(id) ?: return null
+        val entry = catalog?.entry(id)?.takeIf { it.type == AccountType.CODEX } ?: return null
         return runtimes.getOrPut(id) { if (entry.storage.legacy) legacy() else create(entry.storage) }
     }
 
     @Synchronized private fun create(address: AccountStorage?, pendingAddition: Boolean = false): ConnectionController {
+        check(address == null || address.type == AccountType.CODEX)
         val metadata = catalog
         val knownSlot = address?.credentialSlot ?: metadata?.snapshot()?.legacySlot
         val slot = knownSlot ?: UUID.randomUUID()

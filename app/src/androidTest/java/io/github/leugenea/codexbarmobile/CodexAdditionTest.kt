@@ -293,7 +293,7 @@ class CodexAdditionTest {
         assertNull(disk.candidate)
         val entry = disk.entries.single { it.storage.id == id }
         assertSame(f.runtime(id), projection.controller)
-        assertSame(f.writes[entry.storage.credentialSlot], f.ready(projection.controller).generation)
+        assertSame(f.writes[entry.storage.credentialSlot], f.ready(requireNotNull(projection.controller)).generation)
         assertEquals(1, f.constructed[entry.storage.credentialSlot])
         return entry
     }
