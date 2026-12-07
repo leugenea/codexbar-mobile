@@ -82,8 +82,9 @@ internal class AccountRuntimeOwner(
     private val ollamaHistory = OllamaHistoryStore(root)
     private val ollamaStates = MutableStateFlow<Map<UUID, OllamaUsage>>(emptyMap())
     val ollamaUsage = ollamaStates.asStateFlow()
-    private val ollamaHistoryReplacement = MutableStateFlow<Pair<AccountStorage, Any>?>(null)
-    val lastOllamaHistoryReplacement = ollamaHistoryReplacement.asStateFlow()
+    // Keep each continuing address's token even when another account imports or emissions coalesce.
+    private val ollamaReplacementTokens = MutableStateFlow<Map<AccountStorage, Any>>(emptyMap())
+    val ollamaHistoryReplacements = ollamaReplacementTokens.asStateFlow()
     // Exact Ollama lifetimes, all on the process mutation lane.
     private val ollamaReads = mutableMapOf<AccountStorage, OllamaFlight>()
     private val ollamaRetryAfter = mutableMapOf<AccountStorage, Long>()
@@ -593,7 +594,7 @@ internal class AccountRuntimeOwner(
                 if (ollamaHistory.replace(address, observations, clock.now().wall) != OllamaHistoryWrite.STORED) {
                     return@synchronized HistoryImportOutcome.Unavailable(HistoryUnavailable.WRITE_FAILURE)
                 }
-                ollamaHistoryReplacement.value = address to Any()
+                ollamaReplacementTokens.value += address to Any()
                 HistoryImportOutcome.Imported
             }
         }
@@ -621,6 +622,7 @@ internal class AccountRuntimeOwner(
             historyFreeRemovals[address] = OllamaRemoval(metadata.deletionSettlement(receipt,
                 retainCancellation = cancelOllamaEnrollment != null) { recoverCancellations(metadata, onlyOllama = address.id) })
         }
+        ollamaReplacementTokens.value -= address
         ollamaReads[address]?.job?.cancel()
         ollamaStates.value -= address.id
         return finishHistoryFreeRemoval(metadata, address)
@@ -929,6 +931,7 @@ internal class AccountRuntimeOwner(
     suspend fun shutdown() {
         val pending = withContext(mutations) {
             closing = true
+            ollamaReplacementTokens.value = emptyMap()
             recovery.withLock { addition?.also { if (it.commit == null) it.job?.cancel() } }
         }
         pending?.job?.join()

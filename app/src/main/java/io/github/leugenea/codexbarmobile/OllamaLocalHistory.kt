@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun OllamaLocalHistory(owner: AccountRuntimeOwner, selection: DashboardSelection, address: AccountStorage,
     selectionEpoch: Any, usage: OllamaUsage?) {
-    val replacement = owner.lastOllamaHistoryReplacement.collectAsState().value?.takeIf { it.first == address }?.second
+    val replacement = owner.ollamaHistoryReplacements.collectAsState().value[address]
     var history by remember(owner, selection, address, selectionEpoch, replacement) { mutableStateOf<OllamaHistoryView?>(null) }
     LaunchedEffect(owner, selection, address, selectionEpoch, usage, replacement) {
         if (usage == OllamaUsage.Refreshing && history != null) return@LaunchedEffect

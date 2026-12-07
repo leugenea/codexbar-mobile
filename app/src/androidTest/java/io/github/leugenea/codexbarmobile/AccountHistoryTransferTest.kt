@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
 import android.content.IntentFilter
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
@@ -33,6 +34,7 @@ import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.io.File
 import java.math.BigDecimal
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -108,6 +110,71 @@ class AccountHistoryTransferTest {
         assertEquals(beforeRequests, fixture.aTransport.requests.get())
         assertEquals(beforeOllama, ollamaReads.get())
         assertEquals(beforeEnrollments, ollamaEnrollments.get())
+    }
+
+    @Test fun ollamaPeerImportAfterRecreationDoesNotReloadOrPruneSelectedHistory() {
+        val (selected, peer) = prepareOllamaTransfers()
+        fixture.select(selected)
+        val clock = fixture.aTransport
+        val now = clock.clock.now().wall
+        val cutoff = now.minus(Duration.ofDays(30))
+        val priorPeer = OllamaBalance.Monthly(null, BigDecimal("20.00"), null, null, null)
+        assertEquals(OllamaHistoryWrite.STORED, OllamaHistoryStore(fixture.directory).append(peer.storage, now, priorPeer))
+        launchOllamaActivity()
+
+        fun openPicker(entry: CatalogEntry): Int {
+            openAddressedSettings(compose, entry.storage.id)
+            val request = startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT)
+            scenario.recreate()
+            assertRestoredWithoutCustomNonConfig(setOf(request))
+            return request
+        }
+
+        fun confirm(request: Int, name: String, sample: OllamaObservation): String {
+            val text = OllamaHistoryDocument.encode(listOf(sample))
+            val file = File(fixture.directory, name).apply { writeText(text) }
+            deliver(request, file)
+            awaitConfirmation()
+            compose.onNodeWithTag("history-import-confirm").performClick()
+            awaitImportSlot()
+            return text
+        }
+
+        val aChart = "ollama-history-INCLUDED_BALANCE-title"
+        fun awaitSelectedChart(tag: String) = compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+        val first = openPicker(selected)
+        awaitSelectedChart("ollama-history-empty")
+        confirm(first, "selected-boundary.json", OllamaObservation(cutoff, ollamaBalance))
+        awaitSelectedChart(aChart) // A's own import must reload the already displayed dashboard.
+
+        val peerPicker = openPicker(peer)
+        awaitSelectedChart(aChart) // Recreated A has loaded that sample while still within retention.
+        assertEquals(selected.storage.id, fixture.catalog.snapshot().selected)
+        clock.advance(1) // Only a new read of A can now prune its boundary sample.
+        val peerBalance = OllamaBalance.Monthly(BigDecimal("93.75"), null, null, null, null)
+        val peerText = confirm(peerPicker, "peer-replacement.json", OllamaObservation(now, peerBalance))
+        assertEquals(peerText, ollamaJson(peer))
+        compose.onNodeWithTag(aChart).assertExists() // A must neither restart loading nor show an empty result.
+        val selectedDatabase = File(OllamaHistoryStore.directory(fixture.directory, selected.storage), "history.db")
+        SQLiteDatabase.openDatabase(selectedDatabase.path, null, SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS).use { db ->
+            db.rawQuery("SELECT observed_seconds, observed_nanos FROM observations", null).use {
+                assertTrue("Peer import must not prune A's now-expired observation", it.moveToFirst())
+                assertEquals(cutoff.epochSecond, it.getLong(0))
+                assertEquals(cutoff.nano, it.getInt(1))
+                assertFalse(it.moveToNext())
+            }
+        }
+
+        val weekly = OllamaBalance.Legacy(null, OllamaBalance.Window(BigDecimal("61.250"), now), null)
+        val selectedText = OllamaHistoryDocument.encode(listOf(OllamaObservation(now, weekly)))
+        assertEquals(HistoryImportOutcome.Imported, fixture.receipt("replace the still-displayed account again") {
+            fixture.owner.importOllamaHistory(selected.storage, selectedText) { true }
+        })
+        awaitSelectedChart("ollama-history-WEEKLY-title")
+        compose.onNodeWithTag(aChart).assertDoesNotExist()
+        assertEquals(selected.storage.id, fixture.catalog.snapshot().selected)
     }
 
     @Test fun ollamaPendingImportCannotTargetSameNamedSuccessorAfterRemovalAndRecreation() {
