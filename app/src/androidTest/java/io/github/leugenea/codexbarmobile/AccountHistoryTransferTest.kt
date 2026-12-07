@@ -456,7 +456,7 @@ class AccountHistoryTransferTest {
         val beforeB = fixture.bytes(fixture.b)
         compose.runOnIdle { confirm() }
         awaitImportSlot()
-        val picker = pending.picker
+        val picker = pending.picker as HistoryImportPicker.Codex
         // Also challenge the owner fence as if the original command had queued before the ABA.
         assertEquals(HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED),
             fixture.receipt("stale B ticket rejected on the owner lane") {
@@ -515,7 +515,7 @@ class AccountHistoryTransferTest {
         assertNull("Picker preparation released B's dormant storage port", originalB.historyCapability(sessionB.generation))
         deliver(request, file)
         awaitConfirmation()
-        val ticket = requireNotNull(transfers.confirmation.value).picker
+        val ticket = requireNotNull(transfers.confirmation.value).picker as HistoryImportPicker.Codex
         assertSame(originalB, ticket.access.controller)
         assertSame(sessionB.generation, ticket.target.generation)
         assertEquals(fixture.b.partition, ticket.target.partition)

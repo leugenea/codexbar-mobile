@@ -1,9 +1,12 @@
 package io.github.leugenea.codexbarmobile
 
+import io.github.leugenea.codexbarmobile.account.AccountCatalog
 import io.github.leugenea.codexbarmobile.account.AccountStorage
 import io.github.leugenea.codexbarmobile.credentials.SessionGeneration
+import io.github.leugenea.codexbarmobile.history.HistoryImport
 import io.github.leugenea.codexbarmobile.history.HistoryImportOutcome
 import io.github.leugenea.codexbarmobile.history.HistoryPartition
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryDocument
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -11,6 +14,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import java.time.Instant
 
 /** A lifetime ticket, not a retained foreground capability or permission to target a successor. */
 internal class HistoryImportTarget(val generation: SessionGeneration, val partition: HistoryPartition)
@@ -28,8 +32,22 @@ internal sealed interface HistoryTransferAccess {
     }
 }
 
-internal class HistoryImportPicker(val label: String?, val isCurrent: () -> Boolean,
-    val invalidations: Flow<*>, val maxBytes: Long, val apply: suspend (String) -> HistoryImportOutcome)
+internal sealed class HistoryImportPicker(val label: String?, val isCurrent: () -> Boolean,
+    val invalidations: Flow<*>, val maxBytes: Long) {
+    abstract suspend fun apply(text: String): HistoryImportOutcome
+
+    class Codex(val access: HistoryTransferAccess.Codex, val target: HistoryImportTarget,
+        label: String?, isCurrent: () -> Boolean) :
+        HistoryImportPicker(label, isCurrent, access.controller.accountRemovalPermissions, HistoryImport.MAX_INPUT_BYTES) {
+        override suspend fun apply(text: String) =
+            access.controller.importHistory(target, text, Instant.now(), access.local, isCurrent)
+    }
+
+    class Ollama(private val access: HistoryTransferAccess.Ollama, metadata: AccountCatalog, isCurrent: () -> Boolean) :
+        HistoryImportPicker(access.label, isCurrent, metadata.snapshots, OllamaHistoryDocument.MAX_INPUT_BYTES.toLong()) {
+        override suspend fun apply(text: String) = access.owner.importOllamaHistory(access.address, text, isCurrent)
+    }
+}
 internal class HistoryImportSelection(val picker: HistoryImportPicker, val text: String)
 internal class DetachedHistoryExport(val text: String, val label: String?, val fallbackLabel: Int,
     val isCurrent: () -> Boolean = { true })

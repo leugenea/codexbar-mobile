@@ -17,12 +17,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import io.github.leugenea.codexbarmobile.credentials.SessionGeneration
 import io.github.leugenea.codexbarmobile.history.*
-import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryDocument
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import java.time.Instant
 
 internal data class HistoryImporter(val busy: Boolean, val start: (HistoryTransferAccess) -> Unit)
 
@@ -64,18 +62,11 @@ internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: H
                     val controller = access.controller
                     val allowed: (SessionGeneration) -> Boolean = { valid() && it === access.generation }
                     val target = if (access.local) controller.localHistoryImportTarget(allowed) else controller.historyImportTarget(allowed)
-                    target?.takeIf { valid() }?.let {
-                        HistoryImportPicker(label, valid, controller.accountRemovalPermissions, HistoryImport.MAX_INPUT_BYTES) { text ->
-                            controller.importHistory(it, text, Instant.now(), access.local, valid)
-                        }
-                    }
+                    target?.takeIf { valid() }?.let { HistoryImportPicker.Codex(access, it, label, valid) }
                 }
                 is HistoryTransferAccess.Ollama -> {
                     val metadata = access.owner.catalogMetadata.value
-                    if (metadata == null || !valid()) null else
-                        HistoryImportPicker(access.label, valid, metadata.snapshots, OllamaHistoryDocument.MAX_INPUT_BYTES.toLong()) { text ->
-                            access.owner.importOllamaHistory(access.address, text, valid)
-                        }
+                    if (metadata == null || !valid()) null else HistoryImportPicker.Ollama(access, metadata, valid)
                 }
             }
         }, launch = { launcher.launch(arrayOf("application/json")) }, failure = {
