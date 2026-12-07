@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796583302813,
+  "lastUpdate": 1796627074795,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4351,6 +4351,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin CCN > 10",
             "value": 17,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "2dd8ec4ee567ab05d0bda654da40e95ab0ca0d6f",
+          "message": "Refresh Ollama Cloud quotas in the background (#305)\n\n* Refresh Ollama Cloud quotas in the background\n\n* Verify durable Ollama cancellation receipt before clearing it\n\n* Keep worker removal fallback dormant without foreground interest",
+          "timestamp": "2026-12-07T10:04:02+03:00",
+          "tree_id": "ec27846f51fcd243ffa20045d06c4cb11df4a1e3",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/2dd8ec4ee567ab05d0bda654da40e95ab0ca0d6f"
+        },
+        "date": 1796627073981,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 17.67893339257178,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 21,
             "unit": "functions"
           }
         ]
