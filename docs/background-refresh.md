@@ -77,6 +77,40 @@ foreground service, polling timer or exact refresh alarm alive to enforce punctu
   `Result.success()` is not an assertion that endpoints or history succeeded; issue
   194's independent endpoint outcomes and durable recording receipt remain authoritative.
 
+## Ollama Cloud (issue 298)
+
+- A confirmed Add submits unique KEEP work for that exact saved Ollama account. On
+  foreground registration, the owner also checks existing saved Ollama keys and enrolls
+  eligible accounts from older app versions without a provider request or selection change.
+  Passive selection/restoration never fetches. The same 15-minute interval, initial delay
+  and network/battery constraints apply; Codex enrollment is unchanged.
+- Ollama work has a separate name and worker class. Its only input is the canonical local
+  account UUID, which names one immutable key lifetime: a removed or re-added key never
+  reuses that ID. The worker resolves the confirmed typed account and reads only its
+  protected slot, even if a different dashboard is selected or no Activity is running.
+- Manual and worker requests share one in-flight GET and one addressed SQLite append.
+  Worker stop detaches only that waiter; a sole stopped flight is cancelled before a late
+  reply can sample, but stop cannot undo a write already admitted to SQLite. Neither a
+  selection change nor Activity STOP starts another GET. Worker completion follows the
+  actual append attempt; the scheduler result does not claim that recording succeeded.
+- A saved 401 pauses background GETs for the key lifetime. The existing catalog stores
+  that pause, so it survives a normal process restart after commit. If the pause write
+  fails, the current process fences that key and retries the metadata write on a later
+  opportunity, without another GET. A process lost before the pause is durable cannot
+  restore an unsaved decision. The entry and history remain; remove and re-add to recover.
+- An HTTP 429 with a valid Retry-After defers background admission for that key until
+  the existing monotonic boundary. That boundary is process-local and is not carried
+  into a new process or reboot. Absent or invalid hints and other transient failures
+  wait for the next eligible period, not an immediate retry. A manual Refresh keeps
+  its existing behavior, including not being delayed by a background rate-limit gate.
+- A worker can resume only its own typed physical removal receipt without reading the
+  provider. Once key, ciphertext and SQLite deletion are settled, catalog v7 preserves
+  the same typed retirement receipt until WorkManager acknowledges cancellation. The
+  process owner replays that acknowledgement after restart; peer jobs are not cancelled.
+- Hosted worker-builder fixtures exercise exact cold ingress, SQLite reread, provider
+  policy, cancellation and recovery with synthetic responses. They do not prove OS
+  dispatch timing or phone battery behavior; natural timing and battery are issue 300.
+
 ## Process loss, reboot and force-stop
 
 WorkManager persists ordinary work and uses Android JobScheduler on supported APIs.

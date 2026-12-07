@@ -78,14 +78,20 @@ internal object NativeConnection {
     @Synchronized private fun processOwner(context: Context): AccountRuntimeOwner {
         owner?.let { return it }
         rootFactory?.let { factory -> return factory(context).also { owner = it } }
-        val periodic = PeriodicUsageRefresh(androidx.work.WorkManager.getInstance(context.applicationContext))
+        val manager = androidx.work.WorkManager.getInstance(context.applicationContext)
+        val periodic = PeriodicUsageRefresh(manager)
+        val ollama = PeriodicOllamaRefresh(manager)
         return createOwner(context, productionTransport(context), SystemTransportClock, { delay(it) },
-            enrollment = periodic::enrollment, cancelEnrollment = periodic::cancel).also { owner = it }
+            enrollment = periodic::enrollment, cancelEnrollment = periodic::cancel,
+            enrollOllama = ollama::enroll, cancelOllamaEnrollment = ollama::cancel).also { owner = it }
     }
 
     internal suspend fun refreshInBackground(context: Context, target: BackgroundRefreshTarget,
         minimumSuccessAgeMillis: Long): BackgroundRefreshOutcome =
         processOwner(context.applicationContext).refreshInBackground(target, minimumSuccessAgeMillis)
+
+    internal suspend fun refreshOllamaInBackground(context: Context, lifetime: UUID) =
+        processOwner(context.applicationContext).refreshOllamaInBackground(lifetime)
 
     /** The isolated single-controller instrumentation fixtures retain their legacy UI seam. */
     internal fun managementOwner(context: Context): AccountRuntimeOwner? =
@@ -111,9 +117,11 @@ internal object NativeConnection {
     internal fun createOwner(context: Context, transport: AuthTransport, clock: TransportClock,
         pause: suspend (Long) -> Unit, enrollment: (BackgroundRefreshTarget, Boolean) -> Unit = { _, _ -> },
         openCatalog: () -> AccountCatalog = { catalog(context.applicationContext) },
-        cancelEnrollment: (suspend (BackgroundRefreshTarget) -> Unit)? = null): AccountRuntimeOwner =
+        cancelEnrollment: (suspend (BackgroundRefreshTarget) -> Unit)? = null,
+        enrollOllama: (suspend (UUID) -> Unit)? = null, cancelOllamaEnrollment: (suspend (UUID) -> Unit)? = null): AccountRuntimeOwner =
         AccountRuntimeOwner(context, null, transport, clock, pause, enrollment,
-            openCatalog = openCatalog, cancelEnrollment = cancelEnrollment)
+            openCatalog = openCatalog, cancelEnrollment = cancelEnrollment,
+            enrollOllama = enrollOllama, cancelOllamaEnrollment = cancelOllamaEnrollment)
 
     private fun productionTransport(context: Context): AuthTransport {
         val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0.1.0"

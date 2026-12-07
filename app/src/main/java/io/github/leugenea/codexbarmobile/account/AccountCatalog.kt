@@ -20,7 +20,7 @@ internal data class AccountStorage(val id: UUID, val credentialSlot: UUID, val l
 
 internal enum class AccountType { CODEX, OLLAMA_CLOUD }
 internal data class CatalogEntry(val storage: AccountStorage, val partition: HistoryPartition?,
-    val name: String?, val nameAvailable: Boolean) {
+    val name: String?, val nameAvailable: Boolean, val ollamaBackgroundPaused: Boolean = false) {
     val type get() = storage.type
     override fun toString() = "CatalogEntry(redacted)"
 }
@@ -189,6 +189,17 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
             address.type == AccountType.OLLAMA_CLOUD && entry(address.id)?.storage == address &&
             state.physicalDeletions.none { it.entry == address.id }
 
+    @Synchronized fun pauseOllamaBackground(address: AccountStorage) {
+        confirmCommit()
+        if (!permitsOllamaHistory(address)) return
+        val entry = requireNotNull(entry(address.id))
+        if (!entry.ollamaBackgroundPaused) {
+            commit(state.copy(entries = state.entries.map {
+                if (it == entry) it.copy(ollamaBackgroundPaused = true) else it
+            }), Uncertainty.PEER_SAFE, readback = true)
+        }
+    }
+
     @Synchronized fun beginHistoryFreeDeletion(address: AccountStorage): CatalogDeletion? {
         if (address.type != AccountType.OLLAMA_CLOUD) return null
         confirmCommit()
@@ -220,7 +231,7 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
             else {
                 val pending = receipt in state.deletions
                 attempted = pending
-                if (pending) pendingPartition = uniqueDeletionPartition(receipt)
+                if (pending) pendingPartition = deletionLifetime(receipt)
                 val complete = completeDeletion(receipt, retainCancellation)
                 // Required-identity failures can already have re-read the installed replacement.
                 applied = pending && receipt !in state.deletions
@@ -229,14 +240,18 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
             // Only this ticket consumed the exact binding; a failed sync keeps its intent.
             if (settled) pendingPartition?.also { partition ->
                 pendingPartition = null
-                if (state.entries.none { it.partition == partition }) onSettled(partition)
+                if (receipt.type == AccountType.OLLAMA_CLOUD || state.entries.none { it.partition == partition }) onSettled(partition)
             }
             settled
         }
     }
 
-    private fun uniqueDeletionPartition(receipt: CatalogDeletion): HistoryPartition? =
-        receipt.entry?.let(::entry)?.partition?.takeIf { partition -> state.entries.count { it.partition == partition } == 1 }
+    private fun deletionLifetime(receipt: CatalogDeletion): HistoryPartition? {
+        val entry = receipt.entry?.let(::entry) ?: return null
+        // The typed receipt reuses the UUID field. Ollama IDs and key slots are never rebound.
+        if (receipt.type == AccountType.OLLAMA_CLOUD) return HistoryPartition(entry.storage.id)
+        return entry.partition?.takeIf { partition -> state.entries.count { it.partition == partition } == 1 }
+    }
 
     private fun syncDeletion(): Boolean = try { file.sync(); true } catch (_: Exception) { false }
 
@@ -253,7 +268,7 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
             val selected = if (state.selected == id && receipt.disposition == CleanupDisposition.REMOVE)
                 entries.firstOrNull()?.storage?.id else state.selected
             // Publish the removed/unbound entry and the exact cancellation authority in one replacement.
-            val cancellation = if (retainCancellation) uniqueDeletionPartition(receipt)?.let {
+            val cancellation = if (retainCancellation) deletionLifetime(receipt)?.let {
                 receipt.copy(cancelPartition = it)
             } else null
             commit(state.copy(entries = entries,
