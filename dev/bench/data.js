@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796627074795,
+  "lastUpdate": 1796627078668,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -8729,6 +8729,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/97f12692e06bff713387b6c23fe09e531ee1a763"
         },
         "date": 1796583302410,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "2dd8ec4ee567ab05d0bda654da40e95ab0ca0d6f",
+          "message": "Refresh Ollama Cloud quotas in the background (#305)\n\n* Refresh Ollama Cloud quotas in the background\n\n* Verify durable Ollama cancellation receipt before clearing it\n\n* Keep worker removal fallback dormant without foreground interest",
+          "timestamp": "2026-12-07T10:04:02+03:00",
+          "tree_id": "ec27846f51fcd243ffa20045d06c4cb11df4a1e3",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/2dd8ec4ee567ab05d0bda654da40e95ab0ca0d6f"
+        },
+        "date": 1796627078165,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
