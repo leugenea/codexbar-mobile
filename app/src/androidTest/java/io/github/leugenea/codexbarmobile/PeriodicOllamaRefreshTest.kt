@@ -248,6 +248,47 @@ class PeriodicOllamaRefreshTest {
         assertEquals(listOf(FIRST, SECOND, FIRST), requests.toList())
     }
 
+    @Test fun warmStoppedDashboardPublishesWorkerRemovalFallbackWithoutReadingCodex() {
+        val codexTransport = NavigationTransport()
+        val codex = f.seedAddressed("Fallback", codexTransport)
+        val peer = seed("Synthetic peer", SECOND)
+        val first = seed("Synthetic selected", FIRST)
+        val roots = f.owner.dashboard()
+        val observer = f.observer()
+        val fallback = f.runtime(codex)
+        f.phase(fallback, ConnectionPhase.RESTORED)
+        assertEquals(first.id, roots.value?.id)
+        val work = active(first)
+        val peerWork = active(peer)
+
+        val history = OllamaHistoryStore.directory(f.directory, first)
+        val obstruction = File(history, "synthetic-obstruction")
+        assertTrue(obstruction.mkdirs())
+        assertFalse(f.receipt("hold the selected account's physical cleanup") { f.owner.removeHistoryFree(first) })
+        val pending = f.catalog.snapshot().physicalDeletions.single()
+        assertEquals(first.id, pending.entry)
+        assertEquals(AccountType.OLLAMA_CLOUD, pending.type)
+        assertEquals(first.id, roots.value?.id)
+        assertEquals(work.id, active(first).id)
+
+        f.stop(observer)
+        assertTrue(obstruction.delete())
+        run(first, work.id)
+        awaitCancelled(work.id)
+        f.await("warm watcher publishes the confirmed Codex fallback") { roots.value?.controller === fallback }
+        f.settle(fallback)
+        val state = fallback.state.value
+        assertEquals(ConnectionPhase.RESTORED, state.phase)
+        assertFalse("The watcher must not admit a peer refresh", state.refresh.refreshing)
+        assertEquals(codex.storage.id, f.catalog.snapshot().selected)
+        assertNull(f.catalog.entry(first.id))
+        assertFalse(history.exists())
+        assertNull(keySlot(first).read())
+        assertEquals(peerWork.id, active(peer).id)
+        assertEquals(0L, codexTransport.requests.get())
+        assertTrue(requests.isEmpty())
+    }
+
     @Test fun confirmedRemovalReplaysItsCancellationAfterOwnerLossWithoutNeedingTheWorker() {
         f.cancelOllamaEnrollment = { throw IOException("synthetic scheduler interruption") }
         reopen()

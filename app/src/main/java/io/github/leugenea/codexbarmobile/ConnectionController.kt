@@ -484,11 +484,12 @@ internal class ConnectionController(
         historyRecorder.foreground(usageRefresh.hasForegroundObservers, retainStorage = true)
     }
 
-    /** Selection is explicit activation, but still bound to its root after restoration suspends. */
-    internal suspend fun requestSelectedUsage(enroll: Boolean, current: () -> Boolean) = withContext(mutationDispatcher) {
-        if (mutableState.value.phase == ConnectionPhase.RESTORING) work?.join()
-        if (current()) requestUsage(false, selection = true, enroll = enroll)
-    }
+    /** Recheck dashboard authority after restoration; foreground-only fallback cannot bypass STOP when deferred. */
+    internal suspend fun requestSelectedUsage(enroll: Boolean, foregroundOnly: Boolean = false, current: () -> Boolean) =
+        withContext(mutationDispatcher) {
+            if (mutableState.value.phase == ConnectionPhase.RESTORING) work?.join()
+            if (current()) requestUsage(false, selection = !foregroundOnly, enroll = enroll)
+        }
 
     /** Observer identities keep one Activity from cancelling another visible Activity. */
     fun usageForeground(observer: Any, foreground: Boolean, retainStorage: Boolean = false,

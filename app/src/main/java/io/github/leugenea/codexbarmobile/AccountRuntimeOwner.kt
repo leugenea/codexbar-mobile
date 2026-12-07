@@ -658,7 +658,9 @@ internal class AccountRuntimeOwner(
     private fun activateAfterRemoval(snapshot: CatalogSnapshot?, next: DashboardSelection, previous: DashboardSelection?): Job? {
         // Capture actual-removal provenance before any asynchronous activation/restoration.
         val removed = previous?.id != null && snapshot?.entries?.none { it.storage.id == previous.id } == true
-        return if (removed && next.id != null) activate(next, enroll = false) else null
+        // A worker can settle an Ollama removal while the dashboard watcher is still installed after STOP.
+        return if (removed && next.id != null)
+            activate(next, enroll = false, foregroundOnly = previous?.controller == null) else null
     }
 
     private fun activateAddition(snapshot: CatalogSnapshot?, next: DashboardSelection): Job? {
@@ -699,9 +701,14 @@ internal class AccountRuntimeOwner(
 
     private fun currentProjection() = selected.value.takeUnless { closing }
 
-    private fun activate(target: DashboardSelection, enroll: Boolean = true): Job? = target.controller?.let { controller ->
-        scope.launch(mutations) { controller.requestSelectedUsage(enroll, target::isCurrent) }
-    }
+    private fun activate(target: DashboardSelection, enroll: Boolean = true, foregroundOnly: Boolean = false): Job? =
+        target.controller?.let { controller ->
+            scope.launch(mutations) {
+                controller.requestSelectedUsage(enroll, foregroundOnly) {
+                    target.isCurrent() && (!foregroundOnly || observers.isNotEmpty())
+                }
+            }
+        }
 
     /** Resolve from the catalog, never from display. Old WorkSpecs have only the partition UUID. */
     suspend fun refreshInBackground(target: BackgroundRefreshTarget, minimumSuccessAgeMillis: Long): BackgroundRefreshOutcome =
