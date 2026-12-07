@@ -26,7 +26,7 @@ internal sealed interface OllamaHistoryRead {
 /** Only the process owner opens this store, on its mutation lane after exact-address admission. */
 internal class OllamaHistoryStore(
     private val root: File,
-    private val limits: HistoryStorageLimits = HistoryStorageLimits(observations = 2_048, bytes = 8L * 1024 * 1024),
+    private val limits: HistoryStorageLimits = HistoryStorageLimits(observations = MAX_OBSERVATIONS, bytes = 8L * 1024 * 1024),
 ) {
     fun append(address: AccountStorage, observedAt: Instant, balance: OllamaBalance): OllamaHistoryWrite = try {
         val directory = directory(root, address)
@@ -41,6 +41,26 @@ internal class OllamaHistoryStore(
         })
         syncDirectory(directory)
         syncDirectory(root)
+        OllamaHistoryWrite.STORED
+    } catch (_: Exception) {
+        OllamaHistoryWrite.UNAVAILABLE
+    }
+
+    /** Replace in insertion order; a failed write cannot leave a partial replacement. */
+    fun replace(address: AccountStorage, observations: List<OllamaObservation>, now: Instant): OllamaHistoryWrite = try {
+        val cutoff = cutoff(now)
+        val retained = observations.filterNot { it.observedAt.isBefore(cutoff) }.takeLast(limits.observations)
+        val directory = directory(root, address)
+        if (!directory.isDirectory && !directory.mkdir()) throw IOException()
+        requireNotNull(access(address, create = true) { db ->
+            // Make a newly initialized directory durable before mutating its observations.
+            syncDirectory(directory)
+            syncDirectory(root)
+            db.transaction {
+                db.delete("observations", null, null)
+                retained.forEach { db.insertOrThrow("observations", null, it.balance.values(it.observedAt)) }
+            }
+        })
         OllamaHistoryWrite.STORED
     } catch (_: Exception) {
         OllamaHistoryWrite.UNAVAILABLE
@@ -121,8 +141,10 @@ internal class OllamaHistoryStore(
         version = 1
     }
 
+    private fun cutoff(now: Instant) = now.minus(Duration.ofDays(limits.retentionDays))
+
     private fun SQLiteDatabase.pruneAge(now: Instant) {
-        val boundary = now.minus(Duration.ofDays(limits.retentionDays))
+        val boundary = cutoff(now)
         execSQL("DELETE FROM observations WHERE observed_seconds < ? OR (observed_seconds = ? AND observed_nanos < ?)",
             arrayOf<Any>(boundary.epochSecond, boundary.epochSecond, boundary.nano))
     }
@@ -164,13 +186,8 @@ internal class OllamaHistoryStore(
         }
     }
 
-    // A canonical scientific exponent can overflow the decimal parser even when scale fits.
-    private fun BigDecimal.encodeDecimal(): String = "${unscaledValue()}:${scale()}"
-
     private fun Cursor.observation(): OllamaObservation {
-        fun decimal(index: Int) = getString(index)?.let { text ->
-            BigDecimal(text.substringBefore(':').toBigInteger(), text.substringAfter(':').toInt())
-        }
+        fun decimal(index: Int) = getString(index)?.let(::decodeDecimal)
         fun instant(index: Int) = getString(index)?.let(Instant::parse)
         fun window(percent: Int, reset: Int): OllamaBalance.Window? {
             val remaining = decimal(percent)
@@ -187,6 +204,7 @@ internal class OllamaHistoryStore(
     }
 
     companion object {
+        const val MAX_OBSERVATIONS = 2_048
         private const val DATABASE = "history.db"
         private const val APPLICATION_ID = 0x4F4C4C41
         private val ARTIFACTS = setOf(DATABASE, "$DATABASE-journal")
@@ -199,3 +217,8 @@ internal class OllamaHistoryStore(
         }
     }
 }
+
+// A decimal's scientific exponent can overflow even when its scale fits in an Int.
+internal fun BigDecimal.encodeDecimal(): String = "${unscaledValue()}:${scale()}"
+internal fun decodeDecimal(text: String): BigDecimal =
+    BigDecimal(text.substringBefore(':').toBigInteger(), text.substringAfter(':').toInt())

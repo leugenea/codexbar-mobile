@@ -16,6 +16,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import io.github.leugenea.codexbarmobile.credentials.SessionGeneration
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryDocument
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,7 +35,7 @@ internal fun historyExporter(transfers: HistoryTransfers, owner: HistoryPickerOw
     val busy by request.busy.collectAsState()
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         request.finish(owner, transfers.scope) { captured ->
-            if (uri != null) {
+            if (uri != null && captured.isCurrent()) {
                 val successful = writeHistoryDocument(context, uri, captured.text)
                 val label = captured.label ?: resources.getString(captured.fallbackLabel)
                 exportMessage(context, resources, label, successful)
@@ -42,15 +44,21 @@ internal fun historyExporter(transfers: HistoryTransfers, owner: HistoryPickerOw
     }
     return HistoryExporter(busy) start@{ access ->
         if (!access.isCurrent()) return@start
-        val controller = access.controller
-        val name = controller.accountName.value
-        val label = name?.name?.text
+        val name = (access as? HistoryTransferAccess.Codex)?.controller?.accountName?.value
+        val label = (access as? HistoryTransferAccess.Ollama)?.label ?: name?.name?.text
         val fallbackLabel = if (name?.storageFailed == true) R.string.account_name_unavailable else R.string.account_name_fallback
-        val generation = access.generation
+        val fileName = if (access is HistoryTransferAccess.Ollama) OllamaHistoryDocument.FILE_NAME else "codexbar-history-v1.json"
         request.start(owner, scope, prepare = {
-            prepareHistoryDocument(context, access) { access.isCurrent() && it === generation }
-                ?.let { DetachedHistoryExport(it, label, fallbackLabel) }
-        }, launch = { launcher.launch("codexbar-history-v1.json") }, failure = {
+            when (access) {
+                is HistoryTransferAccess.Codex -> prepareHistoryDocument(context, access) { access.isCurrent() && it === access.generation }
+                    ?.let { DetachedHistoryExport(it, label, fallbackLabel) }
+                is HistoryTransferAccess.Ollama -> {
+                    val ready = access.owner.readOllamaHistory(access.address) as? OllamaHistoryRead.Ready
+                    val text = ready?.let { withContext(Dispatchers.Default) { OllamaHistoryDocument.encode(it.observations) } }
+                    text?.takeIf { access.isCurrent() }?.let { DetachedHistoryExport(it, label, fallbackLabel, access.isCurrent) }
+                }
+            }
+        }, launch = { launcher.launch(fileName) }, failure = {
             exportMessage(context, resources, label ?: resources.getString(fallbackLabel), false)
         })
     }
@@ -62,7 +70,7 @@ internal fun HistoryExportAction(exporter: HistoryExporter, access: HistoryTrans
         modifier = Modifier.fillMaxWidth().testTag("history-export")) { Text(stringResource(R.string.history_export)) }
 }
 
-private suspend fun prepareHistoryDocument(context: Context, access: HistoryTransferAccess,
+private suspend fun prepareHistoryDocument(context: Context, access: HistoryTransferAccess.Codex,
     canPrepare: (SessionGeneration) -> Boolean): String? = withContext(Dispatchers.IO) {
     try {
         val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown"

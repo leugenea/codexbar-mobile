@@ -131,11 +131,12 @@ class HistoryImportLifecycleTest {
             pending.confirmation.value != null && !pending.importPicker.busy.value && !pending.importing.value
         }
         val selection = requireNotNull(pending.confirmation.value)
+        val picker = selection.picker as HistoryImportPicker.Codex
         val predecessor = fixture.owner.session.snapshot() as SessionResult.Ready
-        assertSame(predecessor.envelope.generation, selection.picker.target.generation)
+        assertSame(predecessor.envelope.generation, picker.target.generation)
         assertEquals(requireNotNull(fixture.owner.historyCapability(predecessor.envelope.generation)).partition,
-            selection.picker.target.partition)
-        assertTrue(selection.picker.isCurrent())
+            picker.target.partition)
+        assertTrue(picker.isCurrent())
         val confirm = compose.onNodeWithTag("history-import-confirm").assertIsDisplayed()
             .fetchSemanticsNode().config[DisplayedAccountAction]
         val dashboard = NativeConnection.dashboard(fixture.context)
@@ -148,7 +149,7 @@ class HistoryImportLifecycleTest {
         assertNotSame(predecessorPermission, fixture.owner.accountRemoval)
         assertTrue(fixture.owner.session.snapshot() is SessionResult.Failed)
         assertNull(fixture.owner.historyCapability(predecessor.envelope.generation))
-        assertFalse(selection.picker.isCurrent())
+        assertFalse(picker.isCurrent())
         await("logout invalidates the displayed predecessor confirmation") {
             pending.confirmation.value == null && !pending.importing.value && !pending.importPicker.busy.value
         }
@@ -162,8 +163,8 @@ class HistoryImportLifecycleTest {
         val ready = fixture.owner.session.snapshot() as SessionResult.Ready
         val successor = requireNotNull(fixture.owner.historyCapability(ready.envelope.generation))
         await("successor records ordinal one independently") { snapshot(successor).lastAdmitted == ObservationId(1) }
-        assertNotSame(selection.picker.target.generation, ready.envelope.generation)
-        assertNotEquals(selection.picker.target.partition, successor.partition)
+        assertNotSame(picker.target.generation, ready.envelope.generation)
+        assertNotEquals(picker.target.partition, successor.partition)
         val before = requireNotNull(successor.exportHistory("native", Instant.EPOCH))
         val requests = fixture.transport.requests.get()
         assertEquals("Only explicit successor sign-in admits its five requests", signedOutRequests + 5, requests)
@@ -174,7 +175,7 @@ class HistoryImportLifecycleTest {
         assertFalse(pending.importPicker.busy.value)
         // Even if a predecessor ticket arrives at the owner without the UI fence, its lifetime is gone.
         assertEquals(HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED), runBlocking {
-            withTimeout(5_000) { fixture.owner.importHistory(selection.picker.target, selection.text, Instant.now()) }
+            withTimeout(5_000) { fixture.owner.importHistory(picker.target, selection.text, Instant.now()) }
         })
         assertEquals("A predecessor file cannot replace successor history", before, successor.exportHistory("native", Instant.EPOCH))
         compose.onNodeWithTag("history-import").assertIsEnabled()

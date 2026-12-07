@@ -317,9 +317,19 @@ lines; legacy and monthly included amounts also need the same known reset or per
 respectively. Purchased credit does not inherit included quota's reset. The text view
 can browse every retained observation in reverse insertion order, including ones with
 only reset or period metadata. History is never shown as a current provider read.
-Background writes and transfers remain separate.
+Background writes and transfers both use the same local store; transfers never acquire
+provider or scheduling interest.
 
 ## History JSON export and import
+
+Ollama Cloud reuses these root SAF launchers, addressed settings actions and replacement
+confirmation with a distinct versioned document and smaller input/row bounds. Import
+validates outside the owner mutation lane, then checks the exact catalog address and
+selection epoch and replaces only that address's observations in one SQLite transaction.
+Removal and history appends serialize with the import on the existing lane. Success
+invalidates that address's dashboard history without changing its live quota projection.
+See [Ollama Cloud JSON v1](docs/history-export.md#ollama-cloud-json-v1). The Codex-specific
+continuation and credential-generation behavior below is unchanged.
 
 Account settings groups **Export history** and **Import history** under **Local usage history**,
 separate from sign-in credentials. The history detail route has no duplicate controls.

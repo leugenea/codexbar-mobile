@@ -36,7 +36,7 @@ object JsonBoundary {
 }
 
 /** Validate before the tree parser can discard duplicate keys or accept bare literals. */
-private class JsonSyntax(private val text: String, private val requireFiniteDouble: Boolean) {
+internal class JsonSyntax(private val text: String, private val requireFiniteDouble: Boolean) {
     private var position = 0
 
     fun validate() {

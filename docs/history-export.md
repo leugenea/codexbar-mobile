@@ -1,4 +1,9 @@
-# Local history export, JSON v1
+# Local history export and import
+
+The first part of this document describes **Codex JSON v1**. Ollama Cloud uses the
+same Account settings tools and a [separate JSON format](#ollama-cloud-json-v1).
+
+## Codex JSON v1
 
 Open the drawer → **Accounts** → tap the intended saved entry → **Local usage history** →
 **Export history**. The settings entry need not be the current Usage dashboard account. Android's
@@ -145,3 +150,53 @@ transaction cuts, admitted N+1, revocation and controller/request cancellation. 
 native case requires SAF entry/confirmation/result notification and real SQLite
 replacement/rollback. Authored tests and offline parser controls are not hosted
 runtime proof; compilation, JVM/native execution, lint and coverage remain CI gates.
+
+## Ollama Cloud JSON v1
+
+Open the drawer → **Accounts** → tap the intended saved Ollama Cloud entry →
+**Local usage history**. **Export history** suggests `ollama-cloud-history-v1.json`.
+It saves only the retained local observations of that entry, not its API key, name,
+identifiers, live quota state, raw Ollama responses, or any server-side history.
+The JSON still contains sensitive quota amounts and timestamps. Do not share it
+unless you intend to disclose those facts.
+
+**Import history** accepts an Ollama Cloud history file and requires **Replace history**
+confirmation. As with Codex, no merge is performed. Choose the destination before
+opening the file; the file does not identify its source account. Import does not change
+credentials, select another account, refresh quota or schedule work. A dashboard
+selection change invalidates a pending import. A removed entry cannot receive a late
+result, even if you add an account with the same name. An already prepared export
+keeps its original snapshot across navigation and Activity recreation, but a picker
+result arriving after the originating Ollama entry is retired does not write it.
+Pending state is not restored after process death.
+
+The JSON object has exactly `provider` (`"ollama-cloud"`), `formatVersion` (integer `1`),
+and `observations` (oldest insertion first, not timestamp order). Observations may share
+a timestamp or be out of wall-clock order. There is no exported SQLite row ID or Codex
+continuation. Every observation has `observedAt` (local UTC observation instant),
+`shape`, and `purchasedBalanceUsd` (independent of included quota). Its remaining fields
+are determined by `shape`:
+
+| `shape` | Required fields (nullable) |
+| --- | --- |
+| `legacy` | `sessionRemainingPercent`, `sessionResetsAt`, `weeklyRemainingPercent`, `weeklyResetsAt` |
+| `monthly` | `includedBalanceUsd`, `includedAllowanceUsd`, `periodFromInclusive`, `periodUntilExclusive` |
+
+Unknown values are explicit JSON `null`, never invented zeros. Each observation must
+have at least one known quota, reset, period or purchased-credit fact. Instants use
+canonical UTC `java.time.Instant` ISO-8601 strings with nanosecond precision. Amounts
+and percentages are exact `"unscaledInteger:scale"` strings, such as `"462500:4"`
+for 46.2500, with at most 128 coefficient digits and a signed 32-bit scale. Percentages
+are in [0, 100]; credits use USD. Numeric precision and null fields are not normalized
+on import. This format is independent of the private database and is not interchangeable
+with Codex v1. A version change requires its own compatible decoder path.
+
+The reader rejects malformed UTF-8/JSON, duplicate or unexpected fields, wrong provider,
+unsupported versions and invalid observations. Documents are limited to 2 MiB and
+2,048 observations. Validation finishes before any write. The original destination's
+store replaces its observations in one transaction, retaining the newest insertions
+within the existing count bound and dropping observations older than 30 days at
+import time. A valid empty file (or a file with only expired observations) replaces
+history with no observations. If SQLite cannot fit the replacement within the existing
+8 MiB disk budget, the transaction fails rather than committing a partial import.
+Subsequent successful reads record their samples in the normal way.

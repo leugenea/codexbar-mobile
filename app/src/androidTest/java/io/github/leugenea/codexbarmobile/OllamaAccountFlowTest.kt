@@ -193,7 +193,8 @@ class OllamaAccountFlowTest {
             compose.onNodeWithTag("ollama-refresh").assertIsNotEnabled()
 
             openAddressedSettings(compose, second.storage.id)
-            compose.onNodeWithTag("history-export").assertDoesNotExist()
+            compose.onNodeWithTag("history-export").assertIsEnabled()
+            compose.onNodeWithTag("history-import").assertIsEnabled()
             click("remove-account")
             click("remove-account-cancel")
             assertEncrypted(second, SECOND)
