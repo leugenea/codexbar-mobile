@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796638623730,
+  "lastUpdate": 1796638627774,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -8797,6 +8797,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/2dd8ec4ee567ab05d0bda654da40e95ab0ca0d6f"
         },
         "date": 1796627078165,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "eeebf832559fa70d047221ebaf3d8cb34b600371",
+          "message": "Export and import local Ollama Cloud quota history (#307)\n\n* Add local Ollama Cloud history export and import\n\n* Keep history import byte limits typed as Long\n\n* Preserve typed Codex history import picker identity\n\n* Keep Ollama history replacement invalidation account scoped",
+          "timestamp": "2026-12-07T13:16:33+03:00",
+          "tree_id": "5661c597e36e29eec8c5a6dfbd0d0d5b96e4ad6a",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/eeebf832559fa70d047221ebaf3d8cb34b600371"
+        },
+        "date": 1796638627111,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
