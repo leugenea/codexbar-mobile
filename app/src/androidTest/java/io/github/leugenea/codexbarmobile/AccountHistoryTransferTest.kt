@@ -13,15 +13,26 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.leugenea.codexbarmobile.account.AccountType
 import io.github.leugenea.codexbarmobile.account.CatalogEntry
 import io.github.leugenea.codexbarmobile.credentials.CredentialEnvelope
 import io.github.leugenea.codexbarmobile.history.*
+import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
+import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaConnectResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryDocument
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryStore
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
+import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
+import io.github.leugenea.codexbarmobile.ollama.toOllamaKey
 import io.github.leugenea.codexbarmobile.transport.ReadOperation
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.io.File
+import java.math.BigDecimal
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -41,6 +52,101 @@ class AccountHistoryTransferTest {
 
     @After fun cleanup() {
         try { if (::scenario.isInitialized) scenario.close() } finally { fixture.cleanup() }
+    }
+
+    @Test fun ollamaSafRoundTripReplacesOnlyAddressedHistoryWithoutChangingLiveQuotaOrRequestingIt() {
+        val (source, destination) = prepareOllamaTransfers()
+        fixture.select(source) // Settings writes to destination while source remains selected.
+        val now = fixture.aTransport.clock.now().wall
+        val store = OllamaHistoryStore(fixture.directory)
+        val legacy = OllamaBalance.Legacy(OllamaBalance.Window(BigDecimal("81.2500"), now), null, null)
+        val monthly = OllamaBalance.Monthly(null, BigDecimal("245.6500"), now, null, BigDecimal.ZERO)
+        assertEquals(OllamaHistoryWrite.STORED, store.append(source.storage, now, legacy))
+        assertEquals(OllamaHistoryWrite.STORED, store.append(source.storage, now.minusNanos(1), monthly))
+        assertEquals(OllamaHistoryWrite.STORED, store.append(destination.storage, now, monthly))
+        launchOllamaActivity()
+        val initialDestination = ollamaJson(destination)
+        val usage = fixture.owner.ollamaUsage.value
+        val beforeCodex = fixture.bytes(fixture.a)
+        val beforeRequests = fixture.aTransport.requests.get()
+        val beforeOllama = ollamaReads.get()
+        val beforeEnrollments = ollamaEnrollments.get()
+
+        openAddressedSettings(compose, source.storage.id)
+        val save = startPicker("history-export", Intent.ACTION_CREATE_DOCUMENT)
+        scenario.recreate()
+        assertRestoredWithoutCustomNonConfig(setOf(save))
+        val file = File(fixture.directory, "ollama-round-trip.json")
+        deliver(save, file)
+        compose.waitUntil(10_000) { !transfers.export.busy.value }
+        val exported = file.readText()
+        assertEquals(ollamaJson(source), exported)
+        listOf(source.name!!, source.storage.id.toString(), source.storage.credentialSlot.toString(), OLLAMA_KEY).forEach {
+            assertFalse("No identifier or credential in export", exported.contains(it))
+        }
+
+        openAddressedSettings(compose, destination.storage.id)
+        deliver(startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT), file)
+        awaitConfirmation()
+        assertEquals(initialDestination, ollamaJson(destination))
+        compose.onNodeWithTag("history-import-confirm").performClick()
+        awaitImportSlot()
+        assertEquals(exported, ollamaJson(destination))
+        assertEquals(exported, ollamaJson(source))
+        val codexFile = replacement().readText()
+        val rejected = listOf(codexFile to HistoryImportOutcome.Invalid, "{" to HistoryImportOutcome.Invalid,
+            exported.replace("\"formatVersion\":1", "\"formatVersion\":2") to HistoryImportOutcome.UnsupportedVersion)
+        for ((text, expected) in rejected) {
+            assertEquals(expected, fixture.receipt("reject file without modifying Ollama history") {
+                fixture.owner.importOllamaHistory(destination.storage, text) { true }
+            })
+            assertEquals(exported, ollamaJson(destination))
+        }
+        assertEquals(source.storage.id, fixture.catalog.snapshot().selected)
+        assertEquals(usage, fixture.owner.ollamaUsage.value)
+        assertEquals(beforeCodex, fixture.bytes(fixture.a))
+        assertEquals(beforeRequests, fixture.aTransport.requests.get())
+        assertEquals(beforeOllama, ollamaReads.get())
+        assertEquals(beforeEnrollments, ollamaEnrollments.get())
+    }
+
+    @Test fun ollamaPendingImportCannotTargetSameNamedSuccessorAfterRemovalAndRecreation() {
+        val (source, destination) = prepareOllamaTransfers()
+        fixture.select(source)
+        launchOllamaActivity()
+        val now = fixture.aTransport.clock.now().wall
+        val file = File(fixture.directory, "stale-ollama-import.json")
+        file.writeText(OllamaHistoryDocument.encode(listOf(OllamaObservation(now, ollamaBalance))))
+        openAddressedSettings(compose, destination.storage.id)
+        val pending = startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT)
+        scenario.recreate()
+        assertRestoredWithoutCustomNonConfig(setOf(pending))
+        assertTrue(fixture.receipt("remove the unselected original destination") { fixture.owner.removeHistoryFree(destination.storage) })
+        assertEquals(HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED), fixture.receipt("reject retired address") {
+            fixture.owner.importOllamaHistory(destination.storage, file.readText()) { true }
+        })
+        val successor = addOllama(requireNotNull(destination.name))
+        assertNotEquals(destination.storage, successor.storage)
+        assertTrue(transfers.importPicker.busy.value)
+        deliver(pending, file)
+        awaitImportSlot()
+        compose.onNodeWithTag("history-import-confirm").assertDoesNotExist()
+        assertEquals(OllamaHistoryDocument.encode(emptyList()), ollamaJson(successor))
+        assertFalse(OllamaHistoryStore.directory(fixture.directory, destination.storage).exists())
+
+        openAddressedSettings(compose, successor.storage.id)
+        val fresh = startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT)
+        scenario.recreate()
+        assertRestoredWithoutCustomNonConfig(setOf(fresh))
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("ollama-history-empty").fetchSemanticsNodes().isNotEmpty() }
+        deliver(fresh, file)
+        awaitConfirmation()
+        compose.onNodeWithTag("history-import-confirm").performClick()
+        awaitImportSlot()
+        assertEquals(file.readText(), ollamaJson(successor))
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag("ollama-history-INCLUDED_BALANCE-title").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test fun permanentlyFinishedActivityReleasesBothPickerSlotsForSameProcessRelaunch() {
@@ -472,6 +578,38 @@ class AccountHistoryTransferTest {
             override fun beforeCommit() { if (!beforeAdmission) pause() }
         } }
         return hold
+    }
+
+    private val ollamaReads = AtomicInteger()
+    private val ollamaEnrollments = AtomicInteger()
+    private val ollamaBalance = OllamaBalance.Monthly(BigDecimal("17.50"), null, null, null, null)
+
+    private fun prepareOllamaTransfers(): Pair<CatalogEntry, CatalogEntry> {
+        fixture.ollamaRead = { ollamaReads.incrementAndGet(); OllamaBalanceResult.Available(ollamaBalance) }
+        fixture.enrollOllama = { ollamaEnrollments.incrementAndGet() }
+        fixture.start()
+        return addOllama("Transfer source") to addOllama("Transfer destination")
+    }
+
+    private fun launchOllamaActivity() {
+        fixture.installActivity()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("ollama-usage").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun addOllama(name: String): CatalogEntry {
+        assertEquals(OllamaConnectResult.Added, fixture.receipt("add synthetic Ollama lifetime") {
+            fixture.owner.connectOllama(name, requireNotNull(OLLAMA_KEY.toOllamaKey()))
+        })
+        return fixture.catalog.snapshot().entries.single { it.type == AccountType.OLLAMA_CLOUD && it.name == name }
+    }
+
+    private fun ollamaJson(entry: CatalogEntry) = OllamaHistoryDocument.encode((fixture.receipt("read Ollama history") {
+        fixture.owner.readOllamaHistory(entry.storage)
+    } as OllamaHistoryRead.Ready).observations)
+
+    private companion object {
+        const val OLLAMA_KEY = "synthetic-history-transfer-key"
     }
 
     private fun launch(activate: Boolean = true) {

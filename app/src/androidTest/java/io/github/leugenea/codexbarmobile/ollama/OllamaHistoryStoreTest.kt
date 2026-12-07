@@ -113,6 +113,27 @@ class OllamaHistoryStoreTest {
         assertEquals(exact, (rows.last().balance as OllamaBalance.Monthly).includedBalanceUsd)
     }
 
+    @Test fun replacementAppliesRetentionAndFullTransactionPreservesPreviousRows() {
+        fixture.prepare(entries = 0)
+        val limits = HistoryStorageLimits(retentionDays = 1, observations = 3)
+        val store = OllamaHistoryStore(fixture.directory, limits)
+        assertEquals(OllamaHistoryWrite.STORED, store.append(address, origin, monthly))
+        val now = origin.plus(Duration.ofDays(1))
+        val ordered = listOf(origin.plusNanos(1), now, origin, now.minusNanos(1), origin.minusNanos(1))
+        assertEquals(OllamaHistoryWrite.STORED, store.replace(address, ordered.map { OllamaObservation(it, legacy) }, now))
+        val expected = listOf(now, origin, now.minusNanos(1))
+        assertEquals(expected, read(store, now).map { it.observedAt })
+        val tight = HistoryStorageLimits(observations = 512, bytes = 262_144)
+        val bounded = OllamaHistoryStore(fixture.directory, tight)
+        val exact = BigDecimal("1." + "2".repeat(120))
+        val large = OllamaBalance.Monthly(exact, exact, now, now, exact)
+        assertEquals(OllamaHistoryWrite.UNAVAILABLE,
+            bounded.replace(address, List(512) { OllamaObservation(now, large) }, now))
+        assertEquals(expected, read(OllamaHistoryStore(fixture.directory, tight), now).map { it.observedAt })
+        assertEquals(OllamaHistoryWrite.STORED, store.append(address, now, monthly))
+        assertEquals(expected.drop(1) + now, read(store, now).map { it.observedAt })
+    }
+
     private fun read(store: OllamaHistoryStore, at: Instant): List<OllamaObservation> {
         val result = store.read(address, at)
         assertTrue("Expected available local history, got $result", result is OllamaHistoryRead.Ready)

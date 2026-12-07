@@ -99,7 +99,8 @@ private fun OllamaField(label: Int, value: String) {
 }
 
 @Composable
-internal fun OllamaAccountSettings(entry: CatalogEntry, owner: AccountRuntimeOwner, operations: CoroutineScope, removed: () -> Unit) {
+internal fun OllamaAccountSettings(entry: CatalogEntry, owner: AccountRuntimeOwner, operations: CoroutineScope,
+    exporter: HistoryExporter, importer: HistoryImporter, historyAvailable: Boolean, removed: () -> Unit) {
     val address = entry.storage
     var confirming by remember(address) { mutableStateOf(false) }
     var busy by remember(address) { mutableStateOf(false) }
@@ -108,6 +109,8 @@ internal fun OllamaAccountSettings(entry: CatalogEntry, owner: AccountRuntimeOwn
     OutlinedButton(onClick = { confirming = true }, enabled = !busy, modifier = Modifier.testTag("remove-account")) {
         Text(stringResource(R.string.account_remove))
     }
+    val history = HistoryTransferAccess.Ollama(owner, address, entry.name)
+    if (!busy && historyAvailable && history.isCurrent()) AccountHistoryTools(exporter, importer, history, historyAvailable = true)
     if (failed) Text(stringResource(R.string.ollama_remove_failed), color = MaterialTheme.colorScheme.error,
         modifier = Modifier.testTag("ollama-remove-failed"))
     if (confirming) AccountRemovalDialog({ confirming = false }, R.string.ollama_remove_scope) {

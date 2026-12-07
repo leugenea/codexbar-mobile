@@ -19,7 +19,7 @@ internal fun Modifier.observeAccountAction(action: () -> Unit) = semantics { thi
 /** Account commands stay on the existing process owner; this route owns only presentation. */
 @Composable
 internal fun AccountSettingsScreen(state: ConnectionState, controller: ConnectionController, openBrowser: () -> Unit,
-    exporter: HistoryExporter, importer: HistoryImporter, access: HistoryTransferAccess, historyAvailable: Boolean) {
+    exporter: HistoryExporter, importer: HistoryImporter, access: HistoryTransferAccess.Codex, historyAvailable: Boolean) {
     val name by controller.accountName.collectAsState()
     Column(Modifier.fillMaxWidth().testTag("account-settings"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AccountNameHeader(name, controller::renameAccount)
@@ -27,12 +27,18 @@ internal fun AccountSettingsScreen(state: ConnectionState, controller: Connectio
         ConnectionStatusText(state, Modifier.testTag("account-settings-state"))
         AccountSignIn(state, controller, access.local, openBrowser)
         AccountRemovalAction(state.phase, controller)
-        Column(Modifier.fillMaxWidth().testTag("account-history-tools"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.account_history_tools), style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.testTag("account-history-tools-title").semantics { heading() })
-            HistoryExportAction(exporter, access)
-            HistoryImportAction(importer, access, historyAvailable)
-        }
+        AccountHistoryTools(exporter, importer, access, historyAvailable)
+    }
+}
+
+@Composable
+internal fun AccountHistoryTools(exporter: HistoryExporter, importer: HistoryImporter, access: HistoryTransferAccess,
+    historyAvailable: Boolean) {
+    Column(Modifier.fillMaxWidth().testTag("account-history-tools"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.account_history_tools), style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.testTag("account-history-tools-title").semantics { heading() })
+        HistoryExportAction(exporter, access)
+        HistoryImportAction(importer, access, historyAvailable)
     }
 }
 

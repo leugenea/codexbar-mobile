@@ -9,6 +9,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -31,8 +32,9 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun OllamaLocalHistory(owner: AccountRuntimeOwner, selection: DashboardSelection, address: AccountStorage,
     selectionEpoch: Any, usage: OllamaUsage?) {
-    var history by remember(owner, selection, address, selectionEpoch) { mutableStateOf<OllamaHistoryView?>(null) }
-    LaunchedEffect(owner, selection, address, selectionEpoch, usage) {
+    val replacement = owner.lastOllamaHistoryReplacement.collectAsState().value?.takeIf { it.first == address }?.second
+    var history by remember(owner, selection, address, selectionEpoch, replacement) { mutableStateOf<OllamaHistoryView?>(null) }
+    LaunchedEffect(owner, selection, address, selectionEpoch, usage, replacement) {
         if (usage == OllamaUsage.Refreshing && history != null) return@LaunchedEffect
         if (!owner.canDisplayOllamaHistory(selection, address, selectionEpoch)) return@LaunchedEffect
         val read = owner.readOllamaHistory(address)

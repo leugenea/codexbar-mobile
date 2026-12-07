@@ -17,6 +17,7 @@ import io.github.leugenea.codexbarmobile.history.*
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceClient
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
 import io.github.leugenea.codexbarmobile.ollama.OllamaConnectResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryDocument
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryStore
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
@@ -81,6 +82,8 @@ internal class AccountRuntimeOwner(
     private val ollamaHistory = OllamaHistoryStore(root)
     private val ollamaStates = MutableStateFlow<Map<UUID, OllamaUsage>>(emptyMap())
     val ollamaUsage = ollamaStates.asStateFlow()
+    private val ollamaHistoryReplacement = MutableStateFlow<Pair<AccountStorage, Any>?>(null)
+    val lastOllamaHistoryReplacement = ollamaHistoryReplacement.asStateFlow()
     // Exact Ollama lifetimes, all on the process mutation lane.
     private val ollamaReads = mutableMapOf<AccountStorage, OllamaFlight>()
     private val ollamaRetryAfter = mutableMapOf<AccountStorage, Long>()
@@ -560,6 +563,39 @@ internal class AccountRuntimeOwner(
             address.type != AccountType.OLLAMA_CLOUD || !canReadOllama(address) -> OllamaHistoryRead.NotAddressable
             !metadata.permitsOllamaHistory(address) -> OllamaHistoryRead.Unavailable
             else -> ollamaHistory.read(address, clock.now().wall)
+        }
+    }
+
+    fun canTransferOllamaHistory(address: AccountStorage): Boolean =
+        address.type == AccountType.OLLAMA_CLOUD && canReadOllama(address)
+
+    /** Validate the detached file before admission; only the captured lifetime can receive it. */
+    suspend fun importOllamaHistory(address: AccountStorage, text: String, canAdmit: () -> Boolean): HistoryImportOutcome {
+        val revoked = HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED)
+        if (!canAdmit() || !canTransferOllamaHistory(address)) return revoked
+        val observations = try {
+            withContext(Dispatchers.Default) { OllamaHistoryDocument.decode(text) }
+        } catch (_: UnsupportedHistoryVersion) {
+            return HistoryImportOutcome.UnsupportedVersion
+        } catch (_: HistoryImportTooLarge) {
+            return HistoryImportOutcome.TooLarge
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return HistoryImportOutcome.Invalid
+        }
+        return withContext(mutations) {
+            val metadata = catalog ?: return@withContext revoked
+            synchronized(metadata) {
+                if (!canAdmit() || !canTransferOllamaHistory(address) || !metadata.permitsOllamaHistory(address)) return@synchronized revoked
+                // No suspension between exact-address admission and settlement. Append and removal
+                // serialize on this same lane; no provider or scheduler work is acquired here.
+                if (ollamaHistory.replace(address, observations, clock.now().wall) != OllamaHistoryWrite.STORED) {
+                    return@synchronized HistoryImportOutcome.Unavailable(HistoryUnavailable.WRITE_FAILURE)
+                }
+                ollamaHistoryReplacement.value = address to Any()
+                HistoryImportOutcome.Imported
+            }
         }
     }
 

@@ -43,8 +43,9 @@ Android 12 or earlier), the app follows the device language, falling back to Eng
   requests its quotas. Reauthorization does not switch accounts. Local removal does not delete
   an OpenAI/ChatGPT account or cancel a subscription.
 - In the same settings, [export or replace that entry's local usage history](docs/history-export.md)
-  using Android's file picker. JSON v1 includes retained entries and continuation, not names,
-  account identifiers or credentials. Import replaces history after confirmation; it does not merge.
+  using Android's file picker. Codex and Ollama Cloud use separate JSON formats; neither
+  includes names, account identifiers or credentials. Import replaces history after confirmation;
+  it does not merge or read the provider.
 - Live Material 3 usage windows with precise provider percentages and fractional bars,
   five-hour/weekly duration labels (including weekly-only), independent permission/limit
   flags, missing/error/stale/exhausted states and accessible status announcements.

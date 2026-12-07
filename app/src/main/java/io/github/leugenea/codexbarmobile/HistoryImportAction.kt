@@ -17,10 +17,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import io.github.leugenea.codexbarmobile.credentials.SessionGeneration
 import io.github.leugenea.codexbarmobile.history.*
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryDocument
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import java.time.Instant
 
 internal data class HistoryImporter(val busy: Boolean, val start: (HistoryTransferAccess) -> Unit)
 
@@ -43,9 +45,8 @@ internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: H
     LaunchedEffect(epoch, displayed, validDisplayed) {
         val selection = displayed ?: return@LaunchedEffect
         val picker = selection.picker
-        // The dashboard/selection epoch can stay unchanged when the initiating controller retires.
-        // Observe its permission directly; state collected inside the settings screen cannot wake this effect.
-        picker.access.controller.accountRemovalPermissions.first { !picker.isCurrent() }
+        // The dashboard epoch can stay unchanged when a nonselected destination retires.
+        picker.invalidations.first { !picker.isCurrent() }
         transfers.confirmation.compareAndSet(selection, null)
     }
     if (displayed != null && validDisplayed) {
@@ -56,13 +57,27 @@ internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: H
     return HistoryImporter(busy || importing || confirmation != null) start@{ access ->
         val valid = { currentEpoch() === epoch && access.isCurrent() }
         if (!valid() || transfers.importing.value || transfers.confirmation.value != null) return@start
-        val controller = access.controller
-        val label = controller.accountName.value?.name?.text
-        val generation = access.generation
+        val label = (access as? HistoryTransferAccess.Codex)?.controller?.accountName?.value?.name?.text
         transfers.importPicker.start(owner, scope, prepare = {
-            val allowed: (SessionGeneration) -> Boolean = { valid() && it === generation }
-            val target = if (access.local) controller.localHistoryImportTarget(allowed) else controller.historyImportTarget(allowed)
-            target?.takeIf { valid() }?.let { HistoryImportPicker(access, it, label, valid) }
+            when (access) {
+                is HistoryTransferAccess.Codex -> {
+                    val controller = access.controller
+                    val allowed: (SessionGeneration) -> Boolean = { valid() && it === access.generation }
+                    val target = if (access.local) controller.localHistoryImportTarget(allowed) else controller.historyImportTarget(allowed)
+                    target?.takeIf { valid() }?.let {
+                        HistoryImportPicker(label, valid, controller.accountRemovalPermissions, HistoryImport.MAX_INPUT_BYTES) { text ->
+                            controller.importHistory(it, text, Instant.now(), access.local, valid)
+                        }
+                    }
+                }
+                is HistoryTransferAccess.Ollama -> {
+                    val metadata = access.owner.catalogMetadata.value
+                    if (metadata == null || !valid()) null else
+                        HistoryImportPicker(access.label, valid, metadata.snapshots, OllamaHistoryDocument.MAX_INPUT_BYTES) { text ->
+                            access.owner.importOllamaHistory(access.address, text, valid)
+                        }
+                }
+            }
         }, launch = { launcher.launch(arrayOf("application/json")) }, failure = {
             if (valid()) importMessage(context, resources, HistoryImportOutcome.Unavailable(HistoryUnavailable.PARTITION_REVOKED))
         })
@@ -72,7 +87,7 @@ internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: H
 private suspend fun readImportSelection(context: Context, resources: Resources, transfers: HistoryTransfers,
     picker: HistoryImportPicker, uri: Uri) {
     try {
-        val text = readHistoryDocument(context, uri)
+        val text = readHistoryDocument(context, uri, picker.maxBytes)
         if (picker.isCurrent()) transfers.confirmation.value = HistoryImportSelection(picker, text)
     } catch (_: HistoryImportTooLarge) {
         if (picker.isCurrent()) importMessage(context, resources, HistoryImportOutcome.TooLarge)
@@ -101,12 +116,12 @@ private fun HistoryImportConfirmation(label: String?, onDismiss: () -> Unit, onC
         } })
 }
 
-internal suspend fun readHistoryDocument(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
+internal suspend fun readHistoryDocument(context: Context, uri: Uri, maxBytes: Int = HistoryImport.MAX_INPUT_BYTES): String = withContext(Dispatchers.IO) {
     if (uri.scheme == "content") context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst() && !cursor.isNull(0) && cursor.getLong(0) > HistoryImport.MAX_INPUT_BYTES) throw HistoryImportTooLarge()
+        if (cursor.moveToFirst() && !cursor.isNull(0) && cursor.getLong(0) > maxBytes) throw HistoryImportTooLarge()
     }
     val stream = requireNotNull(context.contentResolver.openInputStream(uri))
-    stream.use(HistoryImport::read)
+    stream.use { HistoryImport.read(it, maxBytes) }
 }
 
 internal fun historyImportMessage(outcome: HistoryImportOutcome): Int = when (outcome) {

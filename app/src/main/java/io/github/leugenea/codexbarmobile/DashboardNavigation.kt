@@ -107,7 +107,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                 val current = HistoryPresentationRequest.Current(periods.fiveHour.window, periods.weekly.window)
                 ObserveHistoryRequest(controller, authority, routeRequest(route, current, navigation), source.request)
                 if (route == DashboardRoute.ACCOUNT_SETTINGS && owner == null) {
-                    val access = HistoryTransferAccess(controller, state, false, selection::isCurrent)
+                    val access = HistoryTransferAccess.Codex(controller, state, false, selection::isCurrent)
                     DetailPage(route, header) {
                         AccountSettingsScreen(state, controller, { openBrowser(controller, state) }, exporter, importer, access,
                             authority?.generation != null && source.partition != null)
@@ -169,7 +169,8 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                 val entry = catalog?.entries?.firstOrNull { it.storage.id == id }
                 DetailPage(route, header) {
                     if (entry?.type == AccountType.OLLAMA_CLOUD) {
-                        OllamaAccountSettings(entry, owner, settingsOperations, back)
+                        OllamaAccountSettings(entry, owner, settingsOperations, exporter, importer,
+                            catalog?.physicalDeletions?.none { it.entry == entry.storage.id } == true, back)
                     } else if (resolving && entry != null) {
                         Text(stringResource(R.string.account_settings_resolving), Modifier.testTag("account-settings-resolving"))
                     } else if (bound == null || entry == null || !bound.isCurrent()) {
@@ -177,7 +178,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     } else {
                         val controller = bound.controller
                         val state = controller.state.collectAsState().value
-                        val access = HistoryTransferAccess(controller, state, true, bound.isCurrent)
+                        val access = HistoryTransferAccess.Codex(controller, state, true, bound.isCurrent)
                         val historyReady = entry.partition != null && access.generation != null
                         Box(Modifier.testTag("settings-address-${bound.id}")) {
                             AccountSettingsScreen(state, controller, { openBrowser(controller, state) }, exporter, importer, access, historyReady)
