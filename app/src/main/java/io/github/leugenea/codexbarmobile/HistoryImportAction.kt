@@ -73,7 +73,7 @@ internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: H
                 is HistoryTransferAccess.Ollama -> {
                     val metadata = access.owner.catalogMetadata.value
                     if (metadata == null || !valid()) null else
-                        HistoryImportPicker(access.label, valid, metadata.snapshots, OllamaHistoryDocument.MAX_INPUT_BYTES) { text ->
+                        HistoryImportPicker(access.label, valid, metadata.snapshots, OllamaHistoryDocument.MAX_INPUT_BYTES.toLong()) { text ->
                             access.owner.importOllamaHistory(access.address, text, valid)
                         }
                 }
@@ -116,7 +116,7 @@ private fun HistoryImportConfirmation(label: String?, onDismiss: () -> Unit, onC
         } })
 }
 
-internal suspend fun readHistoryDocument(context: Context, uri: Uri, maxBytes: Int = HistoryImport.MAX_INPUT_BYTES): String = withContext(Dispatchers.IO) {
+internal suspend fun readHistoryDocument(context: Context, uri: Uri, maxBytes: Long = HistoryImport.MAX_INPUT_BYTES): String = withContext(Dispatchers.IO) {
     if (uri.scheme == "content") context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
         if (cursor.moveToFirst() && !cursor.isNull(0) && cursor.getLong(0) > maxBytes) throw HistoryImportTooLarge()
     }

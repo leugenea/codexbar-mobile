@@ -39,7 +39,7 @@ internal object HistoryImport {
     // Public JSON is larger than the binary database; bound even unknown-size providers.
     const val MAX_INPUT_BYTES = HistoryLimits.MAX_BYTES * 2
 
-    fun read(stream: InputStream, maxBytes: Int = MAX_INPUT_BYTES): String {
+    fun read(stream: InputStream, maxBytes: Long = MAX_INPUT_BYTES): String {
         val bytes = ByteArrayOutputStream()
         val buffer = ByteArray(8192)
         var size = stream.read(buffer)

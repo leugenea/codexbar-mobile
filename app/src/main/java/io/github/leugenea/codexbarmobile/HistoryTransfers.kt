@@ -29,7 +29,7 @@ internal sealed interface HistoryTransferAccess {
 }
 
 internal class HistoryImportPicker(val label: String?, val isCurrent: () -> Boolean,
-    val invalidations: Flow<*>, val maxBytes: Int, val apply: suspend (String) -> HistoryImportOutcome)
+    val invalidations: Flow<*>, val maxBytes: Long, val apply: suspend (String) -> HistoryImportOutcome)
 internal class HistoryImportSelection(val picker: HistoryImportPicker, val text: String)
 internal class DetachedHistoryExport(val text: String, val label: String?, val fallbackLabel: Int,
     val isCurrent: () -> Boolean = { true })
