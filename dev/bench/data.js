@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796725650204,
+  "lastUpdate": 1796741020779,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4487,6 +4487,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin CCN > 10",
             "value": 23,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "aafff635f70c4e3db0c42038f7eb58d8c49d2de1",
+          "message": "Share Codex and Ollama percentage quota cards (#312)\n\n* fix: share Codex and Ollama quota dashboard cards\n\n* test: import Ollama history result type\n\n* test: compare persisted Ollama observation contents\n\n* fix: retain saved Ollama usage with inconsistent reset\n\n* fix: prefer newer saved usage over an older reset window",
+          "timestamp": "2026-12-08T17:43:10+03:00",
+          "tree_id": "fd198898252433919c45c4d56056135a2adb25c4",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/aafff635f70c4e3db0c42038f7eb58d8c49d2de1"
+        },
+        "date": 1796741020129,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 20.485457467214538,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 24,
             "unit": "functions"
           }
         ]
