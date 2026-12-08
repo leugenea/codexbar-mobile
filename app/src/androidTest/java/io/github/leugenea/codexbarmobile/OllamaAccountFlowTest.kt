@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.leugenea.codexbarmobile.account.*
+import io.github.leugenea.codexbarmobile.history.HistoryImportOutcome
 import io.github.leugenea.codexbarmobile.history.PlotPosition
 import io.github.leugenea.codexbarmobile.history.PlotRenderDetail
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
