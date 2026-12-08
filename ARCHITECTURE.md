@@ -309,10 +309,14 @@ refresh completion; an unavailable history write does not hide usable live quota
 selection change or pending removal revokes the old history presentation even while a
 local read or chart projection is in flight.
 
-Session and weekly charts show remaining percentages; monthly included balance and
-allowance and purchased credit balance use separate USD scales. Reset and period facts
-are available with the saved observation, not inferred from chart bounds. Only adjacent,
-chronologically increasing samples of the same shape can connect. Missing amounts break
+Session and weekly charts show used percentages (100 minus reported remaining).
+The session chart shows one five-hour window ending at the latest usable reported
+session reset by observation time, with only matching observations inside those bounds.
+Without a usable reset, at most the latest measured unkeyed session point is shown.
+Weekly and USD charts keep the full stored-observation time range; monthly included
+balance and allowance and purchased credit balance use separate USD scales. Remaining
+percentages, reset and period facts are still available with the saved observation.
+Only adjacent, chronologically increasing samples of the same shape can connect. Missing amounts break
 lines; legacy and monthly included amounts also need the same known reset or period,
 respectively. Purchased credit does not inherit included quota's reset. The text view
 can browse every retained observation in reverse insertion order, including ones with

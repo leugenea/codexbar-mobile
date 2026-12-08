@@ -39,6 +39,8 @@ class RussianLocalizationTest {
         assertEquals("Usage", english.getString(R.string.dashboard_title))
         assertEquals("Usage", fallback.getString(R.string.dashboard_title))
         assertEquals("Использование", localized.getString(R.string.dashboard_title))
+        assertEquals("Использованная квота сеанса", localized.getString(R.string.ollama_history_session))
+        assertEquals("Использованная недельная квота", localized.getString(R.string.ollama_history_weekly))
         assertEquals("Codex (A+B / Test)", localized.getString(R.string.account_codex_label, "A+B / Test"))
         assertEquals("Расход выше расчётного ориентира на 12,4\u00a0п. п.",
             localized.getString(R.string.dashboard_over_pace, "12,4"))
