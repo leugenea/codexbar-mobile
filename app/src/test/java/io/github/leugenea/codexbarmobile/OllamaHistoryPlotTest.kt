@@ -84,22 +84,61 @@ class OllamaHistoryPlotTest {
         assertEquals(2, data.observations.size)
     }
 
-    @Test fun absentUsableResetShowsOnlyNewestMeasuredUnkeyedSessionPoint() {
+    @Test fun absentUsableResetShowsOnlyNewestMeasuredUnassignableSessionPoint() {
         val data = project(
             legacy(20, window("80", null)),
             legacy(40, window("75", null)),
-            legacy(60, window(null, null)),
             legacy(80, window("25", 79)),
+            legacy(90, window(null, null)),
             legacy(30, window("50", null)),
         )
         val chart = data.chart(OllamaMetric.SESSION)
-        assertEquals(t.plusSeconds(40), chart.time.first)
+        assertEquals(t.plusSeconds(80), chart.time.first)
         assertEquals(chart.time.first, chart.time.last)
         assertEquals(chart.drawing.observations, chart.drawing.isolated)
         assertEquals(0.5, chart.drawing.isolated.single().x, 0.0)
-        assertEquals(0.25, chart.drawing.isolated.single().y, 0.0)
+        assertEquals(0.75, chart.drawing.isolated.single().y, 0.0)
         assertTrue(chart.drawing.measured.isEmpty())
         assertEquals(5, data.observations.size)
+    }
+
+    @Test fun savedUsageChoosesByMeasurementTimeThenInsertionOrder() {
+        val assigned = legacy(10, window("40", 20))
+        val stale = legacy(30, window("25", 20))
+        val tied = legacy(10, window("25", 9))
+        val resetOnly = legacy(20, window(null, 20))
+        fun coldPlot(vararg rows: OllamaObservation) = requireNotNull(
+            savedOllamaQuotaPlot(OllamaMetric.SESSION, rows.toList(), preferLatestMeasurement = true))
+
+        val chart = coldPlot(stale, assigned)
+        assertEquals(stale.observedAt, chart.time.first)
+        assertEquals(chart.time.first, chart.time.last)
+        assertEquals(0.75, chart.drawing.isolated.single().y, 0.0)
+        assertTrue(chart.drawing.measured.isEmpty())
+        assertTrue(chart.drawing.nominal.isEmpty())
+        assertNull(chart.drawing.trend)
+        assertEquals(chart, coldPlot(assigned, stale))
+        val history = project(assigned, stale).chart(OllamaMetric.SESSION)
+        assertEquals(t.plusSeconds(20), history.time.last)
+        assertEquals(history, coldPlot(legacy(0, window("25", -1)), assigned))
+        assertEquals(history, coldPlot(tied, assigned))
+        assertEquals(tied.observedAt, coldPlot(assigned, tied).time.last)
+        assertEquals(tied.observedAt, coldPlot(assigned, tied, resetOnly).time.last)
+    }
+
+    @Test fun resetOnlyWindowKeepsUnassignablePointWithoutRevivingEarlierWindow() {
+        val earlierWindow = legacy(0, null, window("40", 100))
+        val unassignable = legacy(20, null, window("25", 19))
+        val resetOnly = legacy(30, null, window(null, 200))
+        val chart = requireNotNull(savedOllamaQuotaPlot(OllamaMetric.WEEKLY, listOf(earlierWindow, unassignable, resetOnly),
+            preferLatestMeasurement = true))
+        assertEquals(t.plusSeconds(20), chart.time.first)
+        assertEquals(chart.time.first, chart.time.last)
+        assertEquals(0.75, chart.drawing.isolated.single().y, 0.0)
+        assertTrue(chart.drawing.measured.isEmpty())
+        assertTrue(chart.drawing.nominal.isEmpty())
+        assertNull(chart.drawing.trend)
+        assertNull(savedOllamaQuotaPlot(OllamaMetric.WEEKLY, listOf(earlierWindow, resetOnly), preferLatestMeasurement = true))
     }
 
     @Test fun importedRemainingEndpointsAndUnknownsBecomeUsedGeometryWithoutChangingSavedFacts() {

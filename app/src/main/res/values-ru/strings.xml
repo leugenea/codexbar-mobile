@@ -501,6 +501,8 @@
     <string name="ollama_purchased">Купленные кредиты</string>
     <string name="ollama_field">%1$s: %2$s</string>
     <string name="ollama_history_title">Локальная история квот</string>
+    <string name="ollama_chart_measured_only">Измеренный расход квоты. Короткая черта обозначает отдельное наблюдение.</string>
+    <string name="ollama_chart_measured_with_reference">Короткая черта: измеренный расход квоты. Длинный пунктир: ориентир равномерного расхода, не прогноз.</string>
     <string name="ollama_history_loading">Чтение локальной истории…</string>
     <string name="ollama_history_empty">Сохранённых наблюдений пока нет. Они могут появиться после успешного обновления вручную.</string>
     <string name="ollama_history_unavailable">Локальная история квот недоступна.</string>

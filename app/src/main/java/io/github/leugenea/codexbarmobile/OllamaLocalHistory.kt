@@ -23,7 +23,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.leugenea.codexbarmobile.account.AccountStorage
-import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
 import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
 import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import kotlinx.coroutines.Dispatchers
@@ -45,9 +44,8 @@ internal fun rememberOllamaHistory(owner: AccountRuntimeOwner, selection: Dashbo
 }
 
 @Composable
-internal fun OllamaLocalHistory(history: OllamaHistoryView?, usage: OllamaUsage?, showSessionInLiveCard: Boolean) {
+internal fun OllamaLocalHistory(history: OllamaHistoryView?) {
     Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag("ollama-history"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        HistoryHeading(R.string.ollama_history_title, "ollama-history-title")
         when (val shown = history) {
             null -> Text(stringResource(R.string.ollama_history_loading), Modifier.testTag("ollama-history-loading"))
             OllamaHistoryView.Empty -> Text(stringResource(R.string.ollama_history_empty), Modifier.testTag("ollama-history-empty"))
@@ -56,11 +54,8 @@ internal fun OllamaLocalHistory(history: OllamaHistoryView?, usage: OllamaUsage?
                 Text(stringResource(R.string.ollama_history_observed_only))
                 OllamaHistoryDetails(shown.observations)
                 if (shown.charts.isEmpty()) Text(stringResource(R.string.ollama_history_no_amounts), Modifier.testTag("ollama-history-no-amounts"))
-                shown.charts.forEach { if (it.metric != OllamaMetric.SESSION || !showSessionInLiveCard) OllamaHistoryChart(it) }
+                shown.charts.forEach { OllamaHistoryChart(it) }
             }
-        }
-        if ((usage as? OllamaUsage.Read)?.historyWrite == OllamaHistoryWrite.UNAVAILABLE) {
-            Text(stringResource(R.string.ollama_history_write_failed), Modifier.testTag("ollama-history-write-failed"))
         }
     }
 }
@@ -114,6 +109,6 @@ private fun OllamaHistoryDetails(observations: List<OllamaObservation>) {
         val timestamp = TimePresentation.timestamp(observation.observedAt, time.zone, time.locale)
             ?: stringResource(R.string.ollama_value_unavailable)
         Text(stringResource(R.string.ollama_history_observed_at, timestamp))
-        OllamaBalanceContent(observation.balance)
+        OllamaSavedBalanceContent(observation.balance)
     }
 }

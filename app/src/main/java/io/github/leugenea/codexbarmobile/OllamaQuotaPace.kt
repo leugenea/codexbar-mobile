@@ -5,9 +5,16 @@ import io.github.leugenea.codexbarmobile.history.PlotTimeDomain
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
 import io.github.leugenea.codexbarmobile.transport.TransportTime
 import java.math.BigDecimal
+import java.math.MathContext
 import java.time.Instant
 
 internal data class OllamaQuotaPace(val time: PlotTimeDomain, val usedPercent: BigDecimal, val delta: BigDecimal)
+
+/** Use exact subtraction when bounded; never expand an unbounded-scale provider decimal. */
+internal fun ollamaUsedPercent(remaining: BigDecimal): BigDecimal = BigDecimal.valueOf(100).subtract(
+    if (remaining.signum() == 0) BigDecimal.ZERO else remaining,
+    if (EvenDistribution.fitsDecimalCapacity(remaining)) MathContext.UNLIMITED else MathContext.DECIMAL128,
+)
 
 internal fun ollamaQuotaWindow(metric: OllamaMetric, reset: Instant?): PlotTimeDomain? {
     // Ollama's legacy pricing FAQ explicitly specified five hours and seven days:
@@ -31,8 +38,7 @@ internal fun ollamaQuotaPace(metric: OllamaMetric, balance: OllamaBalance, obser
     if (observed.wall < time.first || now.wall >= time.last) return null
     val remaining = window.remainingPercent?.takeIf { it.isInPercentRange() && EvenDistribution.fitsDecimalCapacity(it) }
         ?: return null
-    // Normalize only the arithmetic operand for extreme-scale zero.
-    val used = BigDecimal.valueOf(100).subtract(if (remaining.signum() == 0) BigDecimal.ZERO else remaining)
+    val used = ollamaUsedPercent(remaining)
     val baseline = EvenDistribution.percentBetween(time.first, time.last, observed.wall)
     return OllamaQuotaPace(time, used, EvenDistribution.delta(used, baseline))
 }

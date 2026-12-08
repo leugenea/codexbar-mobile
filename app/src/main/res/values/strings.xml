@@ -496,6 +496,8 @@
     <string name="ollama_history_unavailable">Local quota history is unavailable.</string>
     <string name="ollama_history_write_failed">The latest refresh could not save its observation to local history.</string>
     <string name="ollama_history_observed_only">Saved observations only. Gaps do not mean zero.</string>
+    <string name="ollama_chart_measured_only">Measured quota usage. A short tick marks an isolated observation.</string>
+    <string name="ollama_chart_measured_with_reference">Short tick: measured quota usage. Long dashes: even-usage reference, not a forecast.</string>
     <string name="ollama_history_no_amounts">No saved amounts for these charts. Open saved observations for details.</string>
     <string name="ollama_history_session">Session quota used</string>
     <string name="ollama_history_weekly">Weekly quota used</string>

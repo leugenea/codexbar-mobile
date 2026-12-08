@@ -25,4 +25,11 @@ class DashboardUiPolicyTest {
         assertEquals("io.github.leugenea.codexbarmobile.dev", BuildConfig.APPLICATION_ID)
         for (route in DashboardRoute.entries) assertEquals(route, allowedDashboardRoute(route, BuildConfig.DEBUG))
     }
+
+    @Test fun authorizedOllamaHistoryEntryDoesNotEnableConnectionDiagnostics() {
+        assertEquals(DashboardRoute.LOCAL_HISTORY_DETAILS,
+            allowedDashboardRoute(DashboardRoute.LOCAL_HISTORY_DETAILS, diagnosticsEnabled = false, ollamaHistoryAvailable = true))
+        assertEquals(DashboardRoute.DASHBOARD,
+            allowedDashboardRoute(DashboardRoute.CONNECTION_DETAILS, diagnosticsEnabled = false, ollamaHistoryAvailable = true))
+    }
 }

@@ -2,7 +2,6 @@ package io.github.leugenea.codexbarmobile
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -16,17 +15,13 @@ import java.math.BigDecimal
 
 /** Same measured/reference geometry and paint; compact equivalent, no admission/detail dump. */
 @Composable
-internal fun CompactHistoryChart(series: HistoryPlotSeries, display: HistoryGraphSnapshot, time: PhoneTimeConfiguration) {
-    val tag = if (series.kind == io.github.leugenea.codexbarmobile.usage.WindowKind.FIVE_HOUR) "history-chart-five-hour" else "history-chart-weekly"
+internal fun CompactHistoryChart(series: HistoryPlotSeries, display: HistoryGraphSnapshot, time: PhoneTimeConfiguration, tag: String) {
     val drawing = remember(series) { historyChartDrawing(series) }
     val unavailableGeometry = remember(series) { series.samples.any { it.measured?.position is PlotPosition.Unavailable } }
     val underflow = remember(series) {
         series.samples.any { (it.measured?.position as? PlotPosition.Available)?.detail == PlotRenderDetail.NONZERO_UNDERFLOW }
     }
-    val legend = stringResource(R.string.history_chart_legend)
-    Column(Modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HistoryPercentPlot(drawing, tag, Modifier.testTag("$tag-plot").semantics { contentDescription = legend })
-        series.measuredDomain?.let { HistoryAxisTimes(it.time.first, it.time.last, time.zone, time.locale, tag, showPrefixes = false) }
+    CompactHistoryChart(drawing, series.measuredDomain?.time, time, tag, R.string.history_chart_legend) {
         if (display.problem != null) Text(stringResource(R.string.dashboard_history_warning), Modifier.testTag("$tag-warning"))
         if (unavailableGeometry) Text(stringResource(R.string.dashboard_geometry_warning))
         if (underflow) Text(stringResource(R.string.history_chart_underflow))
@@ -34,8 +29,19 @@ internal fun CompactHistoryChart(series: HistoryPlotSeries, display: HistoryGrap
 }
 
 @Composable
-internal fun CompactHistoryPace(comparison: UsedComparison?, time: PhoneTimeConfiguration, tag: String, modifier: Modifier = Modifier) {
-    val label = when (comparison) {
+internal fun CompactHistoryChart(drawing: HistoryChartDrawing, domain: PlotTimeDomain?, time: PhoneTimeConfiguration,
+    tag: String, legendResource: Int, truncateToHour: Boolean = true, notes: @Composable () -> Unit = {}) {
+    val legend = stringResource(legendResource)
+    Column(Modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        HistoryPercentPlot(drawing, tag, Modifier.testTag("$tag-plot").semantics { contentDescription = legend })
+        domain?.let { HistoryAxisTimes(it.first, it.last, time.zone, time.locale, tag, showPrefixes = false, truncateToHour = truncateToHour) }
+        notes()
+    }
+}
+
+@Composable
+internal fun compactHistoryPaceLabel(comparison: UsedComparison?, time: PhoneTimeConfiguration): String =
+    when (comparison) {
         null -> stringResource(R.string.history_baseline_unavailable)
         is UsedComparison.Available -> compactPaceLabel(comparison.deltaPercentagePoints, time)
         is UsedComparison.Unavailable -> {
@@ -47,22 +53,9 @@ internal fun CompactHistoryPace(comparison: UsedComparison?, time: PhoneTimeConf
                 stringResource(historyStateResource(reason)))
         }
     }
-    CompactPaceText(label, tag, modifier)
-}
 
 @Composable
-internal fun CompactHistoryPace(delta: BigDecimal, time: PhoneTimeConfiguration, tag: String, modifier: Modifier = Modifier) {
-    CompactPaceText(compactPaceLabel(delta, time), tag, modifier)
-}
-
-@Composable
-private fun CompactPaceText(label: String, tag: String, modifier: Modifier) {
-    Text(label, modifier.testTag("$tag-pace"), style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-private fun compactPaceLabel(delta: BigDecimal, time: PhoneTimeConfiguration): String {
+internal fun compactPaceLabel(delta: BigDecimal, time: PhoneTimeConfiguration): String {
     val pace = DashboardPresentation.pace(delta, time.locale)
     return stringResource(pace.resource, pace.amount.orEmpty())
 }

@@ -49,6 +49,7 @@ class OllamaQuotaPaceTest {
             observed, observed))
         assertNull(ollamaQuotaPace(OllamaMetric.PURCHASED, OllamaBalance.Legacy(elapsed, null, BigDecimal.ONE), observed, observed))
         assertEquals(BigDecimal("100"), pace(window("0E-2147483647", 9_000))?.usedPercent)
+        assertEquals(0, BigDecimal("100").compareTo(ollamaUsedPercent(BigDecimal("1E-2147483647"))))
     }
 
     @Test fun currentReferenceNeverConnectsDifferentResetOrMissingSamplesOrChangesLongHistory() {
@@ -66,17 +67,56 @@ class OllamaQuotaPaceTest {
         assertEquals(0.25, chart.drawing.observations.last().y, 0.0)
         val line = chart.drawing.nominal.single()
         assertEquals(listOf(0.0, 0.0, 1.0, 1.0), listOf(line.start.x, line.start.y, line.end.x, line.end.y))
+        assertEquals(historyTrend(chart.drawing.observations), chart.drawing.trend)
+        assertNotNull(chart.drawing.trend)
 
         val differentReset = currentOllamaPlot(metric, pace, latest, listOf(saved[1]))
         assertEquals(1, differentReset.drawing.observations.size)
         assertEquals(1, differentReset.drawing.isolated.size)
         assertTrue(differentReset.drawing.measured.isEmpty())
         assertEquals(line, differentReset.drawing.nominal.single())
+        assertNull(differentReset.drawing.trend)
 
         val history = projectOllamaHistory(OllamaHistoryRead.Ready(saved)) as OllamaHistoryView.Ready
         assertEquals(saved.first().observedAt, history.charts.single().time.first)
         assertEquals(latest.observedAt, history.charts.single().time.last)
         assertTrue(history.charts.single().drawing.nominal.isEmpty())
+        assertNull(history.charts.single().drawing.trend)
+
+        val savedWindow = requireNotNull(savedOllamaQuotaPlot(metric, saved))
+        assertEquals(pace.time, savedWindow.time)
+        assertEquals(chart.drawing.observations, savedWindow.drawing.observations)
+        assertTrue(savedWindow.drawing.nominal.isEmpty())
+        assertNull(savedWindow.drawing.trend)
+    }
+
+    @Test fun currentFitUsesOnlyEligibleTimesAndNeverBridgesMeasuredGaps() {
+        val metric = OllamaMetric.SESSION
+        fun point(at: Long, remaining: String?, reset: Long?) =
+            OllamaObservation(t.plusSeconds(at), OllamaBalance.Legacy(window(remaining, reset), null, null))
+        val current = point(0, "25", 9_000)
+        val pace = requireNotNull(ollamaQuotaPace(metric, current.balance, observed, observed))
+        val earlier = point(-4_500, "35", 9_000)
+        val unknown = point(-3_600, null, 9_000)
+        val invalid = listOf(point(-9_001, "0", 9_000), point(1, "100", 9_000), point(-600, "0", 8_000), point(-300, "10", null))
+        val chart = currentOllamaPlot(metric, pace, current, listOf(earlier, unknown) + invalid)
+        assertEquals(listOf(0.25, 0.5), chart.drawing.observations.map { it.x })
+        assertTrue(chart.drawing.measured.isEmpty())
+        assertEquals(chart.drawing.observations, chart.drawing.isolated)
+        val trend = requireNotNull(chart.drawing.trend)
+        assertEquals(0.55, trend.start.y, 1e-12)
+        assertEquals(0.95, trend.end.y, 1e-12)
+
+        val sameTime = currentOllamaPlot(metric, pace, current, listOf(point(0, "22", 9_000)))
+        assertEquals(2, sameTime.drawing.observations.size)
+        assertNull(sameTime.drawing.trend)
+
+        val unkeyed = requireNotNull(singleOllamaQuotaPlot(metric, point(0, "25", null)))
+        assertEquals(t, unkeyed.time.first)
+        assertEquals(t, unkeyed.time.last)
+        assertEquals(0.75, unkeyed.drawing.isolated.single().y, 0.0)
+        assertTrue(unkeyed.drawing.nominal.isEmpty())
+        assertNull(unkeyed.drawing.trend)
     }
 
     private fun pace(window: OllamaBalance.Window?, now: TransportTime = observed) =

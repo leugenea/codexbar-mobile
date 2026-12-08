@@ -53,25 +53,34 @@ private fun DashboardWindow(window: PresentedUsageWindow, display: HistoryGraphS
     val plot = remember { HistoryPlotCache() }.project(display)
     val series = if (window.tag == "live-five-hour") plot.fiveHour else plot.weekly
     val hasChart = remember(series) { DashboardPresentation.hasChart(series) }
-    Card(Modifier.fillMaxWidth().testTag("dashboard-${series.kind.name}")) {
+    val chartTag = if (series.kind == WindowKind.FIVE_HOUR) "history-chart-five-hour" else "history-chart-weekly"
+    val pace = if (hasChart) compactHistoryPaceLabel(DashboardPresentation.paceComparison(display, observation, series.kind), time) else null
+    PercentageQuotaCard(window.labelResource, window.percent, window.reset, pace, "dashboard-${series.kind.name}", window.tag, chartTag) {
+        if (hasChart) {
+            DashboardPresentation.windowWarning(window.status, window.malformed)?.let {
+                Text(stringResource(it), Modifier.testTag("dashboard-window-warning-${series.kind.name}"), color = MaterialTheme.colorScheme.error)
+            }
+            CompactHistoryChart(series, display, time, chartTag)
+        } else Text(stringResource(DashboardPresentation.noInformation(display, window.status, window.malformed)), Modifier.testTag("dashboard-no-info-${series.kind.name}"))
+    }
+}
+
+@Composable
+internal fun PercentageQuotaCard(title: Int, percent: String?, reset: PresentedTime?, pace: String?,
+    cardTag: String, valueTag: String, chartTag: String, content: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth().testTag(cardTag)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val chartTag = if (series.kind == WindowKind.FIVE_HOUR) "history-chart-five-hour" else "history-chart-weekly"
             FlowRow(Modifier.fillMaxWidth().testTag("$chartTag-heading"),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(window.labelResource), style = MaterialTheme.typography.titleLarge,
+                Text(stringResource(title), style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.align(Alignment.CenterVertically).testTag("$chartTag-title").semantics { heading() })
-                if (hasChart) CompactHistoryPace(DashboardPresentation.paceComparison(display, observation, series.kind), time, chartTag,
-                    Modifier.align(Alignment.CenterVertically))
+                if (pace != null) Text(pace, Modifier.align(Alignment.CenterVertically).testTag("$chartTag-pace"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            window.percent?.let { Text(stringResource(R.string.live_percent, it), style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.testTag("${window.tag}-percent")) }
-            DashboardReset(window.reset, window.tag)
-            if (hasChart) {
-                DashboardPresentation.windowWarning(window.status, window.malformed)?.let {
-                    Text(stringResource(it), Modifier.testTag("dashboard-window-warning-${series.kind.name}"), color = MaterialTheme.colorScheme.error)
-                }
-                CompactHistoryChart(series, display, time)
-            } else Text(stringResource(DashboardPresentation.noInformation(display, window.status, window.malformed)), Modifier.testTag("dashboard-no-info-${series.kind.name}"))
+            percent?.let { Text(stringResource(R.string.live_percent, it), style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.testTag("$valueTag-percent")) }
+            DashboardReset(reset, valueTag)
+            content()
         }
     }
 }
