@@ -303,18 +303,23 @@ the exact continuing account, not a selection lookup. `Ready` returns retained s
 in oldest-insertion-first order (including a valid empty result); `NotAddressable`
 rejects wrong or retiring addresses; `Unavailable` reports unconfirmed or inaccessible
 storage. Readback works with a fresh owner without activating the provider or restoring
-live Usage. The Ollama dashboard binds its local read and graph state to the exact
-selected address, display lifetime and catalog selection epoch. It rereads after manual
+live Usage. The Ollama Usage and Local quota history routes share one local read and
+graph state bound to the exact selected address, display lifetime and catalog
+selection epoch. It rereads after manual
 refresh completion; an unavailable history write does not hide usable live quota. A
 selection change or pending removal revokes the old history presentation even while a
-local read or chart projection is in flight.
+local read or chart projection is in flight. Opening Local quota history from Usage
+and returning via Back do not restart the local read or acquire provider/scheduling
+interest. This entry is available for the selected Ollama account in both build types;
+the Codex diagnostic drawer policy is unchanged.
 
 Session and weekly charts show used percentages (100 minus reported remaining).
 The session chart shows one five-hour window ending at the latest usable reported
 session reset by observation time, with only matching observations inside those bounds.
 Without a usable reset, at most the latest measured unkeyed session point is shown.
-Weekly and USD charts keep the full stored-observation time range; monthly included
-balance and allowance and purchased credit balance use separate USD scales. Remaining
+The separate history route's weekly and USD charts keep the full stored-observation
+time range; monthly included balance and allowance and purchased credit balance use
+separate USD scales. Remaining
 percentages, reset and period facts are still available with the saved observation.
 Only adjacent, chronologically increasing samples of the same shape can connect. Missing amounts break
 lines; legacy and monthly included amounts also need the same known reset or period,
@@ -327,10 +332,16 @@ specifies five-hour session and seven-day weekly resets. A valid measurement and
 absolute reset must place the observation inside that window. The display also
 requires a current window and a successful observation younger than 15 monotonic
 minutes. Pace is calculated at observation time with the shared even-distribution
-math. Its dashed reference belongs only to that window and is not a forecast.
-Only same-reset observations can appear beside the live measurement. The live
-session chart takes the place of the saved session chart while qualifying; the
-long-range weekly and USD history charts and saved observations remain separate.
+math. Ollama uses the same filled percentage cards, compact reset countdowns and
+compact charts as Codex. Its long-dashed even-usage reference belongs only to that
+window and is not a forecast. The short-dashed least-squares trend fits only eligible
+measurements inside the exact current reset window for the selected account, and
+requires at least two distinct measured times. Neither line fills gaps in measured
+usage. Without a qualifying window, Usage keeps a single measured-only chart for a
+known live value. With no live balance, available saved percentage charts are labelled
+as saved and bounded to one window (or one unkeyed point); missing values are not
+zeros. Full weekly and USD charts and saved observations are reached separately, not
+repeated below the live cards.
 
 Background writes and transfers both use the same local store; transfers never acquire
 provider or scheduling interest.

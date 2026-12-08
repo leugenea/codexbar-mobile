@@ -110,7 +110,7 @@ internal object UsagePresentation {
         else -> UsageWindowStatus.UNAVAILABLE
     }
 
-    private fun decimal(value: BigDecimal, locale: Locale): String {
+    fun decimal(value: BigDecimal, locale: Locale): String {
         // Provider exponents can be huge even for valid 0..100 values. Keep them exact
         // without allocating an unbounded plain-string expansion on the UI thread.
         val text = if (value.scale() in -100..100) value.toPlainString() else value.toString()

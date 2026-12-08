@@ -145,11 +145,13 @@ class AccountHistoryTransferTest {
             compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
         }
         val first = openPicker(selected)
+        openOllamaHistory()
         awaitSelectedChart("ollama-history-empty")
         confirm(first, "selected-boundary.json", OllamaObservation(cutoff, ollamaBalance))
-        awaitSelectedChart(aChart) // A's own import must reload the already displayed dashboard.
+        awaitSelectedChart(aChart) // A's own import must reload the already displayed history.
 
         val peerPicker = openPicker(peer)
+        openOllamaHistory()
         awaitSelectedChart(aChart) // Recreated A has loaded that sample while still within retention.
         assertEquals(selected.storage.id, fixture.catalog.snapshot().selected)
         clock.advance(1) // Only a new read of A can now prune its boundary sample.
@@ -206,6 +208,7 @@ class AccountHistoryTransferTest {
         val fresh = startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT)
         scenario.recreate()
         assertRestoredWithoutCustomNonConfig(setOf(fresh))
+        openOllamaHistory()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("ollama-history-empty").fetchSemanticsNodes().isNotEmpty() }
         deliver(fresh, file)
         awaitConfirmation()
@@ -215,6 +218,11 @@ class AccountHistoryTransferTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithTag("ollama-history-INCLUDED_BALANCE-title").fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun openOllamaHistory() {
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("ollama-open-history").fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithTag("ollama-open-history").performScrollTo().performClick()
     }
 
     @Test fun permanentlyFinishedActivityReleasesBothPickerSlotsForSameProcessRelaunch() {

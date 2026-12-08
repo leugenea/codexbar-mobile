@@ -3,13 +3,10 @@ package io.github.leugenea.codexbarmobile
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -19,13 +16,18 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.leugenea.codexbarmobile.account.CatalogEntry
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
 import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
 import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
+import io.github.leugenea.codexbarmobile.transport.TransportTime
+import io.github.leugenea.codexbarmobile.usage.Field
+import io.github.leugenea.codexbarmobile.usage.Knowledge
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.Instant
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -38,8 +40,9 @@ internal fun ollamaFailure(result: OllamaBalanceResult, saved: Boolean): Int = w
 
 @Composable
 internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retiring: Boolean,
-    current: List<OllamaCurrentQuota>, history: OllamaHistoryView?, refresh: () -> Unit) {
-    val read = (state as? OllamaUsage.Read)?.result
+    now: TransportTime?, history: OllamaHistoryView?, openHistory: (() -> Unit)?, refresh: () -> Unit) {
+    val observation = state as? OllamaUsage.Read
+    val read = observation?.result
     val status = when {
         retiring -> R.string.ollama_removal_pending
         state == null -> R.string.ollama_refresh_prompt
@@ -55,36 +58,48 @@ internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retirin
             Text(stringResource(R.string.dashboard_refresh_action))
         }
         if (status != null) Text(stringResource(status), Modifier.testTag("ollama-status").semantics { liveRegion = LiveRegionMode.Polite })
-        if (!retiring && read is OllamaBalanceResult.Available) {
-            OllamaBalanceContent(read.balance, current, (history as? OllamaHistoryView.Ready)?.observations.orEmpty())
+        if (openHistory != null) TextButton(onClick = openHistory, modifier = Modifier.testTag("ollama-open-history")) {
+            Text(stringResource(R.string.ollama_history_title))
+        }
+        if (!retiring) {
+            val saved = (history as? OllamaHistoryView.Ready)?.observations.orEmpty()
+            val balance = (read as? OllamaBalanceResult.Available)?.balance
+            val legacy = balance as? OllamaBalance.Legacy
+            val observed = observation?.observedAt
+            if (legacy != null || (balance == null && saved.lastOrNull()?.balance is OllamaBalance.Legacy)) {
+                OllamaPercentageCards(legacy, observed, now, saved)
+            }
+            if (balance != null) OllamaMoneyCards(balance, phoneTimeConfiguration())
+            if (observation?.historyWrite == OllamaHistoryWrite.UNAVAILABLE) {
+                Text(stringResource(R.string.ollama_history_write_failed), Modifier.testTag("ollama-history-write-failed"))
+            } else if (history == OllamaHistoryView.Unavailable) {
+                Text(stringResource(R.string.ollama_history_unavailable), Modifier.testTag("ollama-history-unavailable"))
+            }
         }
     }
 }
 
-internal data class OllamaCurrentQuota(val metric: OllamaMetric, val pace: OllamaQuotaPace, val observation: OllamaObservation)
-
 /** Display-only ticks, scoped to the visible route. No read is requested or scheduled here. */
 @Composable
-internal fun ollamaCurrentQuotas(owner: AccountRuntimeOwner, state: OllamaUsage?): List<OllamaCurrentQuota> {
-    val read = state as? OllamaUsage.Read ?: return emptyList()
-    val balance = (read.result as? OllamaBalanceResult.Available)?.balance as? OllamaBalance.Legacy ?: return emptyList()
-    val observed = read.observedAt ?: return emptyList()
-    val observation = remember(read) { OllamaObservation(observed.wall, balance) }
+internal fun ollamaQuotaClock(owner: AccountRuntimeOwner, state: OllamaUsage?): TransportTime? {
+    val read = state as? OllamaUsage.Read ?: return null
+    val balance = (read.result as? OllamaBalanceResult.Available)?.balance as? OllamaBalance.Legacy ?: return null
+    val lastReset = listOfNotNull(balance.session?.resetsAt, balance.weekly?.resetsAt).maxOrNull() ?: return null
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     return key(owner, read, lifecycle) {
-        var current by remember { mutableStateOf(emptyList<OllamaCurrentQuota>()) }
+        var current by remember { mutableStateOf<TransportTime?>(null) }
         LaunchedEffect(Unit) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 try {
                     do {
                         val now = owner.ollamaDisplayTime()
-                        current = listOf(OllamaMetric.SESSION, OllamaMetric.WEEKLY).mapNotNull { metric ->
-                            ollamaQuotaPace(metric, balance, observed, now)?.let { OllamaCurrentQuota(metric, it, observation) }
-                        }
-                        if (current.isEmpty()) break
+                        current = now
+                        if (now.wall >= lastReset) break
                         delay(UsageRefresh.TICK_MILLIS)
                     } while (true)
-                } finally { current = emptyList() }
+                    // Retain the evaluated expired state until STOP, without polling after rollover.
+                    awaitCancellation()
+                } finally { current = null }
             }
         }
         current
@@ -92,36 +107,72 @@ internal fun ollamaCurrentQuotas(owner: AccountRuntimeOwner, state: OllamaUsage?
 }
 
 @Composable
-internal fun OllamaBalanceContent(balance: OllamaBalance, current: List<OllamaCurrentQuota> = emptyList(),
-    saved: List<OllamaObservation> = emptyList()) {
+private fun OllamaPercentageCards(balance: OllamaBalance.Legacy?, observed: TransportTime?, now: TransportTime?,
+    saved: List<OllamaObservation>) {
     val time = phoneTimeConfiguration()
-    val unknown = stringResource(R.string.ollama_value_unavailable)
-    fun number(value: BigDecimal) = ollamaNumber(value, time.locale)
-    fun timestamp(value: Instant?) = TimePresentation.timestamp(value, time.zone, time.locale) ?: unknown
-    val usd = stringResource(R.string.ollama_currency)
-    fun amount(value: BigDecimal?) = if (value == null) unknown else "${number(value)} $usd"
-    when (balance) {
-        is OllamaBalance.Legacy -> {
-            listOf(OllamaMetric.SESSION to R.string.ollama_session, OllamaMetric.WEEKLY to R.string.ollama_weekly).forEach { (metric, title) ->
-                val window = metric.window(balance)
-                val quota = current.singleOrNull { it.metric == metric }
-                val tag = "ollama-current-${metric.name}"
-                OllamaQuotaCard(title, quota, time, tag) {
-                    val remaining = window?.remainingPercent?.let { stringResource(R.string.ollama_percent, number(it)) } ?: unknown
-                    OllamaField(R.string.ollama_remaining, remaining)
-                    OllamaField(R.string.ollama_resets, timestamp(window?.resetsAt))
-                    if (quota != null) OllamaCurrentQuotaChart(quota, saved, time, tag)
+    val sample = remember(balance, observed) { if (balance != null && observed != null) OllamaObservation(observed.wall, balance) else null }
+    if (balance == null) Text(stringResource(R.string.ollama_history_observed_only))
+    for (metric in listOf(OllamaMetric.SESSION, OllamaMetric.WEEKLY)) {
+        val window = balance?.let(metric::window)
+        val pace = if (balance != null && now != null) ollamaQuotaPace(metric, balance, observed, now) else null
+        val chart = remember(metric, balance, sample, pace, saved) {
+            if (sample != null) {
+                if (pace != null) currentOllamaPlot(metric, pace, sample, saved) else singleOllamaQuotaPlot(metric, sample)
+            } else if (balance == null) savedOllamaQuotaPlot(metric, saved) else null
+        }
+        val reset = window?.resetsAt?.let {
+            TimePresentation.present(Field(Knowledge.KNOWN, it), TimeKind.PERIODIC_RESET, observed?.wall,
+                now?.takeIf { observed != null && it.monotonicMillis >= observed.monotonicMillis }?.wall, time.zone, time.locale)
+        }
+        val used = window?.remainingPercent?.let { UsagePresentation.decimal(ollamaUsedPercent(it), time.locale) }
+        val tag = "ollama-current-${metric.name}"
+        val title = if (metric == OllamaMetric.SESSION) R.string.ollama_session else R.string.ollama_weekly
+        PercentageQuotaCard(title, used, reset,
+            pace?.let { compactPaceLabel(it.delta, time) }, "$tag-card", tag, tag) {
+            if (chart == null) {
+                Text(stringResource(R.string.dashboard_no_history), Modifier.testTag("$tag-no-info"))
+            } else {
+                val legend = when {
+                    chart.drawing.trend != null -> R.string.history_chart_legend
+                    chart.drawing.nominal.isNotEmpty() -> R.string.ollama_chart_measured_with_reference
+                    else -> R.string.ollama_chart_measured_only
                 }
+                CompactHistoryChart(chart.drawing, chart.time, time, tag, legend, truncateToHour = false)
             }
         }
-        is OllamaBalance.Monthly -> OllamaQuotaCard(R.string.ollama_monthly) {
-            OllamaField(R.string.ollama_balance, amount(balance.includedBalanceUsd))
-            OllamaField(R.string.ollama_included_allowance, amount(balance.includedAllowanceUsd))
-            OllamaField(R.string.ollama_period_from, timestamp(balance.periodFromInclusive))
-            OllamaField(R.string.ollama_period_until, timestamp(balance.periodUntilExclusive))
+    }
+}
+
+@Composable
+internal fun OllamaSavedBalanceContent(balance: OllamaBalance) {
+    val time = phoneTimeConfiguration()
+    val unknown = stringResource(R.string.ollama_value_unavailable)
+    if (balance is OllamaBalance.Legacy) {
+        listOf(OllamaMetric.SESSION to R.string.ollama_session, OllamaMetric.WEEKLY to R.string.ollama_weekly).forEach { (metric, title) ->
+            val window = metric.window(balance)
+            OllamaFactsCard(title) {
+                val remaining = window?.remainingPercent?.let { stringResource(R.string.ollama_percent, ollamaNumber(it, time.locale)) } ?: unknown
+                OllamaField(R.string.ollama_remaining, remaining)
+                OllamaField(R.string.ollama_resets, TimePresentation.timestamp(window?.resetsAt, time.zone, time.locale) ?: unknown)
+            }
         }
     }
-    OllamaQuotaCard(R.string.ollama_purchased) {
+    OllamaMoneyCards(balance, time)
+}
+
+@Composable
+private fun OllamaMoneyCards(balance: OllamaBalance, time: PhoneTimeConfiguration) {
+    val unknown = stringResource(R.string.ollama_value_unavailable)
+    fun timestamp(value: Instant?) = TimePresentation.timestamp(value, time.zone, time.locale) ?: unknown
+    val usd = stringResource(R.string.ollama_currency)
+    fun amount(value: BigDecimal?) = if (value == null) unknown else "${ollamaNumber(value, time.locale)} $usd"
+    if (balance is OllamaBalance.Monthly) OllamaFactsCard(R.string.ollama_monthly) {
+        OllamaField(R.string.ollama_balance, amount(balance.includedBalanceUsd))
+        OllamaField(R.string.ollama_included_allowance, amount(balance.includedAllowanceUsd))
+        OllamaField(R.string.ollama_period_from, timestamp(balance.periodFromInclusive))
+        OllamaField(R.string.ollama_period_until, timestamp(balance.periodUntilExclusive))
+    }
+    OllamaFactsCard(R.string.ollama_purchased) {
         OllamaField(R.string.ollama_balance, amount(balance.purchasedBalanceUsd))
     }
 }
@@ -130,27 +181,10 @@ internal fun ollamaNumber(value: BigDecimal, locale: Locale): String = if (value
     NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = value.scale().coerceAtLeast(0) }.format(value)
 
 @Composable
-private fun OllamaCurrentQuotaChart(quota: OllamaCurrentQuota, saved: List<OllamaObservation>, time: PhoneTimeConfiguration, tag: String) {
-    val chart = remember(quota, saved) { currentOllamaPlot(quota.metric, quota.pace, quota.observation, saved) }
-    val title = if (quota.metric == OllamaMetric.SESSION) R.string.ollama_history_session else R.string.ollama_history_weekly
-    Text(stringResource(title), Modifier.testTag("$tag-title"), style = MaterialTheme.typography.bodySmall)
-    val legend = stringResource(R.string.history_chart_legend)
-    HistoryPercentPlot(chart.drawing, tag, Modifier.testTag("$tag-plot").semantics { contentDescription = legend })
-    HistoryAxisTimes(chart.time.first, chart.time.last, time.zone, time.locale, tag, showPrefixes = false, truncateToHour = false)
-}
-
-@Composable
-private fun OllamaQuotaCard(title: Int, quota: OllamaCurrentQuota? = null, time: PhoneTimeConfiguration? = null,
-    tag: String = "", fields: @Composable ColumnScope.() -> Unit) {
+private fun OllamaFactsCard(title: Int, fields: @Composable ColumnScope.() -> Unit) {
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (quota == null || time == null) Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
-            else FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(title), Modifier.align(Alignment.CenterVertically).semantics { heading() },
-                    style = MaterialTheme.typography.titleSmall)
-                CompactHistoryPace(quota.pace.delta, time, tag, Modifier.align(Alignment.CenterVertically))
-            }
+            Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
             fields()
         }
     }
