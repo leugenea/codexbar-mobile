@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796725645979,
+  "lastUpdate": 1796725650204,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -8933,6 +8933,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/77cfce3eb1ce414bf9a8ec2c98ed4eeec8c26b24"
         },
         "date": 1796716776395,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d4dd3b517904f21bc2859257436d6e47ae0a555e",
+          "message": "Show Codex-style quota pace for Ollama Cloud (#311)",
+          "timestamp": "2026-12-08T13:26:49+03:00",
+          "tree_id": "06dc8a1c8fdf8315ce692eed1ed26e191dd18cd2",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/d4dd3b517904f21bc2859257436d6e47ae0a555e"
+        },
+        "date": 1796725649518,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
