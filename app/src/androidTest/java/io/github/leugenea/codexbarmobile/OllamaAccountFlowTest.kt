@@ -599,9 +599,9 @@ class OllamaAccountFlowTest {
                 OllamaBalance.Window(BigDecimal("85"), at.plusSeconds(302_400)), null))
             val earlierSession = OllamaObservation(at.minusSeconds(4_500), OllamaBalance.Legacy(
                 OllamaBalance.Window(BigDecimal("35"), at.plusSeconds(9_000)), null, null))
-            val preserved = listOf(earlierWeekly, earlierSession) + history(first.storage)
+            val preservedHistory = OllamaHistoryDocument.encode(listOf(earlierWeekly, earlierSession) + history(first.storage))
             assertEquals(HistoryImportOutcome.Imported, fixture.receipt("import prior measured points") {
-                owner.importOllamaHistory(first.storage, OllamaHistoryDocument.encode(preserved)) { true }
+                owner.importOllamaHistory(first.storage, preservedHistory) { true }
             })
             reply = Reply(200, """{"included":{
                 "session":{"remaining_percent":25,"resets_at":"2027-01-15T10:30:00Z"},
@@ -656,7 +656,7 @@ class OllamaAccountFlowTest {
             assertEquals(beforeNavigation, requests.toList())
             assertEquals(enrollmentsBeforeNavigation, enrollments.toList())
             assertEquals(codexBefore, fixture.aTransport.requests.get())
-            assertEquals(preserved, history(first.storage).dropLast(1))
+            assertEquals(preservedHistory, OllamaHistoryDocument.encode(history(first.storage).dropLast(1)))
 
             fixture.aTransport.advance(UsageRefresh.STALE_MILLIS)
             val measuredOnly = fixture.context.getString(R.string.ollama_chart_measured_only)
