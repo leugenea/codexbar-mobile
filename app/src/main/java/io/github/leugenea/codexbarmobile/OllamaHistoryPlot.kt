@@ -8,6 +8,9 @@ import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
 import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
 import java.math.BigDecimal
+import java.math.MathContext
+import java.time.Duration
+import java.time.Instant
 import kotlin.math.pow
 
 internal sealed interface OllamaHistoryView {
@@ -66,12 +69,39 @@ internal fun projectOllamaHistory(read: OllamaHistoryRead): OllamaHistoryView = 
         val observations = read.observations
         val time = HistoryPlotCoordinates.timeDomain(observations.map { it.observedAt })
         if (time == null) OllamaHistoryView.Empty
-        else OllamaHistoryView.Ready(observations, OllamaMetric.entries.mapNotNull { plot(it, observations, time) })
+        else OllamaHistoryView.Ready(observations, OllamaMetric.entries.mapNotNull { metric ->
+            if (metric == OllamaMetric.SESSION) sessionPlot(observations) else plot(metric, observations, time)
+        })
     }
 }
 
-private fun plot(metric: OllamaMetric, observations: List<OllamaObservation>, time: PlotTimeDomain): OllamaHistoryPlot? {
-    val values = observations.map { metric.value(it.balance) }
+private val sessionDuration = Duration.ofHours(5)
+private val OllamaObservation.sessionReset: Instant?
+    get() = (balance as? OllamaBalance.Legacy)?.session?.resetsAt
+
+private fun sessionPlot(observations: List<OllamaObservation>): OllamaHistoryPlot? {
+    // Use observation time, with insertion order breaking ties, not the largest reset timestamp.
+    val newestFirst = observations.asReversed().asSequence()
+    val time = newestFirst.mapNotNull { observation ->
+        val reset = observation.sessionReset ?: return@mapNotNull null
+        if (reset < Instant.MIN.plus(sessionDuration)) return@mapNotNull null
+        val start = reset.minus(sessionDuration)
+        if (observation.observedAt in start..reset) observation.observedAt to PlotTimeDomain(start, reset) else null
+    }.maxByOrNull { it.first }?.second
+    val metric = OllamaMetric.SESSION
+    if (time != null) {
+        // Mask rather than remove other rows: they must still break line continuity.
+        return plot(metric, observations, time) { it.sessionReset == time.last && it.observedAt in time.first..time.last }
+    }
+    // Without a usable reset, one actual unkeyed point is all we can show without mixing sessions.
+    val point = newestFirst.filter { it.sessionReset == null && metric.value(it.balance) != null }
+        .maxByOrNull { it.observedAt } ?: return null
+    return plot(metric, listOf(point), PlotTimeDomain(point.observedAt, point.observedAt))
+}
+
+private fun plot(metric: OllamaMetric, observations: List<OllamaObservation>, time: PlotTimeDomain,
+    includes: (OllamaObservation) -> Boolean = { true }): OllamaHistoryPlot? {
+    val values = observations.map { if (includes(it)) metric.value(it.balance) else null }
     val known = values.filterNotNull()
     if (known.isEmpty()) return null
     val negative = !metric.percent && known.any { it.signum() < 0 }
@@ -79,7 +109,9 @@ private fun plot(metric: OllamaMetric, observations: List<OllamaObservation>, ti
         known.maxOf { it.abs() }.takeUnless { it.signum() == 0 } ?: BigDecimal.ONE
     val points = values.mapIndexed { index, value ->
         value?.let {
-            val ratio = it.ratioTo(extent)
+            // Bound decimal alignment for extreme-scale remaining values; this is only plot geometry.
+            val amount = if (metric.percent) extent.subtract(it, MathContext.DECIMAL128) else it
+            val ratio = amount.ratioTo(extent)
             PlotPosition.Available(HistoryPlotCoordinates.timeFraction(time, observations[index].observedAt),
                 if (negative) (ratio + 1) / 2 else ratio, PlotRenderDetail.APPROXIMATE)
         }

@@ -374,6 +374,8 @@ class OllamaAccountFlowTest {
             awaitTag("ollama-history-details-toggle")
             status(R.string.ollama_refresh_prompt)
             awaitTag("ollama-history-SESSION-title")
+            compose.onNodeWithTag("ollama-history-SESSION-title").assertTextEquals("Session quota used")
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
             awaitTag("ollama-history-INCLUDED_BALANCE-title")
             awaitTag("ollama-history-PURCHASED-title")
             compose.onNodeWithTag("ollama-history-WEEKLY-title").assertDoesNotExist()
@@ -605,7 +607,7 @@ class OllamaAccountFlowTest {
     private companion object {
         const val FIRST = "synthetic-alpha-key-not-for-network"
         const val SECOND = "synthetic-beta-key-not-for-network"
-        const val LEGACY = """{"included":{"session":{"remaining_percent":62.5,"resets_at":"2027-01-03T02:10:00Z"}},"purchased":{"balance_usd":0}}"""
+        const val LEGACY = """{"included":{"session":{"remaining_percent":62.5,"resets_at":"2027-01-15T10:10:00Z"}},"purchased":{"balance_usd":0}}"""
         const val MONTHLY = """{"included":{"balance_usd":7.25,"allowance_usd":20,"period":{"from":"2027-01-01T00:00:00Z"}}}"""
         const val PERIOD_ONLY = """{"included":{"period":{"from":"2027-01-01T00:00:00Z"}}}"""
     }

@@ -173,6 +173,7 @@ class AccountHistoryTransferTest {
             fixture.owner.importOllamaHistory(selected.storage, selectedText) { true }
         })
         awaitSelectedChart("ollama-history-WEEKLY-title")
+        compose.onNodeWithTag("ollama-history-WEEKLY-title").assertTextEquals("Weekly quota used")
         compose.onNodeWithTag(aChart).assertDoesNotExist()
         assertEquals(selected.storage.id, fixture.catalog.snapshot().selected)
     }

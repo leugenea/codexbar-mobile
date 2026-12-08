@@ -506,9 +506,9 @@
     <string name="ollama_history_unavailable">Локальная история квот недоступна.</string>
     <string name="ollama_history_write_failed">Не удалось сохранить результат последнего обновления в локальной истории.</string>
     <string name="ollama_history_observed_only">Только сохранённые наблюдения. Пропуски не означают нулевые значения.</string>
-    <string name="ollama_history_no_amounts">Нет числовых значений для графика. В сохранённых наблюдениях можно посмотреть сведения о сбросе или периоде.</string>
-    <string name="ollama_history_session">Остаток квоты сеанса</string>
-    <string name="ollama_history_weekly">Остаток недельной квоты</string>
+    <string name="ollama_history_no_amounts">Нет сохранённых значений для этих графиков. Подробности доступны в сохранённых наблюдениях.</string>
+    <string name="ollama_history_session">Использованная квота сеанса</string>
+    <string name="ollama_history_weekly">Использованная недельная квота</string>
     <string name="ollama_history_monthly_balance">Остаток включённой месячной квоты</string>
     <string name="ollama_history_monthly_allowance">Лимит включённой месячной квоты</string>
     <string name="ollama_history_purchased">Остаток купленных кредитов</string>

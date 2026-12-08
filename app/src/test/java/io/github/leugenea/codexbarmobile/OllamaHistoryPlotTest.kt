@@ -1,6 +1,7 @@
 package io.github.leugenea.codexbarmobile
 
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryDocument
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
 import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
 import java.math.BigDecimal
@@ -23,32 +24,107 @@ class OllamaHistoryPlotTest {
         assertTrue(shown.charts.isEmpty())
     }
 
-    @Test fun legacyLinesBreakAtIndependentResetsUnknownValuesShapeAndClockChanges() {
+    @Test fun weeklyAndPurchasedLinesKeepTheirFullRangeAndIndependentBreaks() {
         val data = project(
             legacy(0, window("20"), window("60", 300), "1"),
             legacy(10, window("0"), window("59", 300), "2"),
             legacy(20, window(null), window("58", 300), "3"),
             legacy(30, window("34"), window("57", 300)),
-            legacy(40, window("85", 150), window("56", 300), "4"),
-            legacy(50, window("82", 150), window("55", 300), "5"),
+            legacy(40, window("85", 150), window("56", 400), "4"),
+            legacy(50, window("82", 150), window("55", 400), "5"),
             legacy(60, window("80", null), window("54", 300), "6"),
             monthly(70, "3", "10", purchased = "7"),
             legacy(80, window("75", 150), window("53", 300), "8"),
             legacy(75, window("74", 150), window("52", 300), "9"),
         )
-        val session = data.chart(OllamaMetric.SESSION)
-        assertEquals(BigDecimal.valueOf(100), session.upper)
-        assertEquals(8, session.drawing.observations.size)
-        assertEquals(0.0, session.drawing.observations[1].y, 0.0)
-        val edges = session.drawing.measured
-        assertEquals(2, edges.size)
-        assertEquals(0.20, edges[0].start.y, 1e-12)
-        assertEquals(0.0, edges[0].end.y, 0.0)
-        assertEquals(0.85, edges[1].start.y, 1e-12)
-        assertEquals(0.82, edges[1].end.y, 1e-12)
-        assertEquals(4, session.drawing.isolated.size)
-        assertEquals(6, data.chart(OllamaMetric.WEEKLY).drawing.measured.size)
-        assertEquals(4, data.chart(OllamaMetric.PURCHASED).drawing.measured.size)
+        val weekly = data.chart(OllamaMetric.WEEKLY)
+        val purchased = data.chart(OllamaMetric.PURCHASED)
+        assertEquals(t, weekly.time.first)
+        assertEquals(t.plusSeconds(80), weekly.time.last)
+        assertEquals(weekly.time, purchased.time)
+        assertEquals(4, weekly.drawing.measured.size)
+        assertEquals(0.40, weekly.drawing.measured.first().start.y, 1e-12)
+        assertEquals(4, purchased.drawing.measured.size)
+    }
+
+    @Test fun sessionUsesLatestUsableResetAndMasksOtherSessionsAndOutOfBoundsRows() {
+        val reset = 21_600L
+        val observations = listOf(
+            legacy(-21_600, window("40", -18_000)),
+            legacy(3_599, window("5", reset)), // Matching reset, before the window.
+            legacy(3_600, window("75", reset)),
+            legacy(4_000, window("70", reset)),
+            legacy(5_400, window("10", 22_500)), // Overlapping session with a larger reset.
+            legacy(5_500, window("65", reset)),
+            legacy(5_600, window(null, reset)),
+            legacy(5_700, window("55", reset)),
+            legacy(5_800, window("20", null)),
+            legacy(reset, window("50", reset)),
+            legacy(reset + 1, window("49", reset)), // Matching reset, after the window.
+            legacy(25_000, window("30", 50_000)), // Newer observation, unusable reset.
+            legacy(26_000, window("35", null)), // A newer unkeyed point cannot displace the known window.
+            legacy(1_000, window("25", 1_500)), // Later insertion is not a newer observation.
+        )
+        val data = project(*observations.toTypedArray())
+        val chart = data.chart(OllamaMetric.SESSION)
+        assertEquals(t.plusSeconds(3_600), chart.time.first)
+        assertEquals(t.plusSeconds(reset), chart.time.last)
+        assertEquals(5, chart.drawing.observations.size)
+        assertEquals(0.0, chart.drawing.observations.first().x, 0.0)
+        assertEquals(1.0, chart.drawing.observations.last().x, 0.0)
+        assertEquals(0.25, chart.drawing.measured.single().start.y, 1e-12)
+        assertEquals(0.30, chart.drawing.measured.single().end.y, 1e-12)
+        assertEquals(3, chart.drawing.isolated.size)
+        assertEquals(observations, data.observations)
+    }
+
+    @Test fun latestUsableResetCanBeReportedWithoutAnAmount() {
+        val data = project(legacy(0, window("40", 100)), legacy(20, window(null, 200)))
+        assertTrue(data.charts.isEmpty())
+        assertEquals(2, data.observations.size)
+    }
+
+    @Test fun absentUsableResetShowsOnlyNewestMeasuredUnkeyedSessionPoint() {
+        val data = project(
+            legacy(20, window("80", null)),
+            legacy(40, window("75", null)),
+            legacy(60, window(null, null)),
+            legacy(80, window("25", 79)),
+            legacy(30, window("50", null)),
+        )
+        val chart = data.chart(OllamaMetric.SESSION)
+        assertEquals(t.plusSeconds(40), chart.time.first)
+        assertEquals(chart.time.first, chart.time.last)
+        assertEquals(chart.drawing.observations, chart.drawing.isolated)
+        assertEquals(0.5, chart.drawing.isolated.single().x, 0.0)
+        assertEquals(0.25, chart.drawing.isolated.single().y, 0.0)
+        assertTrue(chart.drawing.measured.isEmpty())
+        assertEquals(5, data.observations.size)
+    }
+
+    @Test fun importedRemainingEndpointsAndUnknownsBecomeUsedGeometryWithoutChangingSavedFacts() {
+        val saved = listOf(
+            legacy(0, window("0.00"), window("100")),
+            legacy(10, window(null), window(null)),
+            legacy(20, window("100.0"), window("0")),
+            legacy(30, window("1E-2147483647"), window("0E-2147483647")),
+        )
+        val encoded = OllamaHistoryDocument.encode(saved)
+        val decoded = OllamaHistoryDocument.decode(encoded)
+        val data = project(*decoded.toTypedArray())
+        for ((metric, endpoints) in listOf(
+            OllamaMetric.SESSION to listOf(1.0, 0.0, 1.0),
+            OllamaMetric.WEEKLY to listOf(0.0, 1.0, 1.0),
+        )) {
+            val chart = data.chart(metric)
+            assertEquals(BigDecimal.valueOf(100), chart.upper)
+            assertEquals(BigDecimal.ZERO, chart.lower)
+            assertEquals(endpoints, chart.drawing.observations.map { it.y })
+            assertEquals(endpoints.first(), chart.drawing.isolated.single().y, 0.0)
+            assertEquals(1, chart.drawing.measured.size)
+        }
+        assertEquals(decoded, data.observations)
+        assertEquals(encoded, OllamaHistoryDocument.encode(data.observations))
     }
 
     @Test fun monthlyDollarScalesAreIndependentAndOnlyConnectInsideTheSameKnownPeriod() {
@@ -75,13 +151,19 @@ class OllamaHistoryPlotTest {
         assertEquals(1, allowance.drawing.measured.size)
         assertEquals(BigDecimal("4"), purchased.upper)
         assertEquals(3, purchased.drawing.measured.size)
+        for (chart in data.charts) {
+            assertEquals(t, chart.time.first)
+            assertEquals(t.plusSeconds(210), chart.time.last)
+        }
         assertEquals(BigDecimal("12.50"), (data.observations.first().balance as OllamaBalance.Monthly).includedBalanceUsd)
     }
 
-    @Test fun repeatedTimesAndExpiredResetStayAsIsolatedMeasurements() {
+    @Test fun repeatedTimesAndResetEndpointStayAsIsolatedMeasurements() {
         val plot = project(legacy(0, window("5", 1)), legacy(0, window("13", 1)), legacy(1, window("11", 1)))
             .chart(OllamaMetric.SESSION)
-        assertEquals(listOf(0.0, 0.0, 1.0), plot.drawing.isolated.map { it.x })
+        assertEquals(3, plot.drawing.isolated.size)
+        assertEquals(plot.drawing.isolated[0].x, plot.drawing.isolated[1].x, 0.0)
+        assertEquals(1.0, plot.drawing.isolated.last().x, 0.0)
         assertTrue(plot.drawing.measured.isEmpty())
     }
 
