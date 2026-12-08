@@ -78,26 +78,29 @@ internal fun projectOllamaHistory(read: OllamaHistoryRead): OllamaHistoryView = 
     }
 }
 
-internal fun savedOllamaQuotaPlot(metric: OllamaMetric, observations: List<OllamaObservation>): OllamaHistoryPlot? {
+internal fun savedOllamaQuotaPlot(metric: OllamaMetric, observations: List<OllamaObservation>,
+    preferLatestMeasurement: Boolean = false): OllamaHistoryPlot? {
     fun OllamaObservation.usableWindow() = ollamaQuotaWindow(metric, metric.window(balance)?.resetsAt)
         ?.takeIf { observedAt in it.first..it.last }
 
-    // Use observation time, with insertion order breaking ties, not the largest reset timestamp.
-    val newestFirst = observations.asReversed().asSequence()
-    val time = newestFirst.mapNotNull { observation ->
-        observation.usableWindow()?.let { observation.observedAt to it }
-    }.maxByOrNull { it.first }?.second
+    // Order by observation time, breaking ties in favor of later insertions, regardless of reset time.
+    val rows = observations.asSequence().withIndex()
+    val recency = compareBy<IndexedValue<OllamaObservation>>({ it.value.observedAt }, { it.index })
+    val time = rows.filter { it.value.usableWindow() != null }.maxWithOrNull(recency)?.value?.usableWindow()
+    val point = rows.filter { metric.value(it.value.balance) != null && it.value.usableWindow() == null }
+        .maxWithOrNull(recency)
     if (time != null) {
-        // Mask rather than remove other rows: they must still break line continuity.
-        val chart = plot(metric, observations, time) {
-            metric.window(it.balance)?.resetsAt == time.last && it.observedAt in time.first..time.last
+        fun inWindow(row: OllamaObservation) = metric.window(row.balance)?.resetsAt == time.last &&
+            row.observedAt in time.first..time.last
+        // A reset-only row can select the window, but only plotted measurements compete for recency on Usage.
+        val useWindow = !preferLatestMeasurement || point == null || rows.any {
+            recency.compare(it, point) > 0 && inWindow(it.value) && metric.value(it.value.balance) != null
         }
-        if (chart != null) return chart
+        // Mask rather than remove other rows: they must still break line continuity.
+        if (useWindow) plot(metric, observations, time, includes = ::inWindow)?.let { return it }
     }
-    // Keep an unassignable measurement as a single point, not an earlier known window.
-    val point = newestFirst.filter { metric.value(it.balance) != null && it.usableWindow() == null }
-        .maxByOrNull { it.observedAt } ?: return null
-    return singleOllamaQuotaPlot(metric, point)
+    // Never scan back to a different window when the selected reset has no measurements.
+    return point?.let { singleOllamaQuotaPlot(metric, it.value) }
 }
 
 internal fun singleOllamaQuotaPlot(metric: OllamaMetric, observation: OllamaObservation): OllamaHistoryPlot? =

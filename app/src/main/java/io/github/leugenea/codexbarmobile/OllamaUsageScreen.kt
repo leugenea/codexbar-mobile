@@ -118,7 +118,7 @@ private fun OllamaPercentageCards(balance: OllamaBalance.Legacy?, observed: Tran
         val chart = remember(metric, balance, sample, pace, saved) {
             if (sample != null) {
                 if (pace != null) currentOllamaPlot(metric, pace, sample, saved) else singleOllamaQuotaPlot(metric, sample)
-            } else if (balance == null) savedOllamaQuotaPlot(metric, saved) else null
+            } else if (balance == null) savedOllamaQuotaPlot(metric, saved, preferLatestMeasurement = true) else null
         }
         val reset = window?.resetsAt?.let {
             TimePresentation.present(Field(Knowledge.KNOWN, it), TimeKind.PERIODIC_RESET, observed?.wall,

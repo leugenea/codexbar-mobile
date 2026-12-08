@@ -438,18 +438,26 @@ class OllamaAccountFlowTest {
         }
     }
 
-    @Test fun coldDashboardKeepsMeasuredWeeklyPointWhenSavedResetPredatesObservation() {
+    @Test fun coldDashboardKeepsNewerMeasuredWeeklyPointOverOlderWindow() {
         fixture.prepare(entries = 0)
         fixture.ollamaRead = client::await
         val owner = fixture.start()
-        val reset = fixture.aTransport.clock.now().wall.minusSeconds(1)
-        reply = Reply(200, """{"included":{"weekly":{"remaining_percent":25,"resets_at":"$reset"}}}""")
-        val address = fixture.receipt("save a measured point outside its reported reset window") {
+        val reset = fixture.aTransport.clock.now().wall.plusSeconds(1)
+        reply = Reply(200, """{"included":{"weekly":{"remaining_percent":40,"resets_at":"$reset"}}}""")
+        val address = fixture.receipt("connect with a usable weekly reset") {
             assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
             currentOllama().storage
         }
         manualRefresh()
-        val saved = history(address).single()
+        fixture.aTransport.advance(2_000)
+        reply = Reply(200, """{"included":{"weekly":{"remaining_percent":25,"resets_at":"$reset"}}}""")
+        manualRefresh()
+        val observations = history(address)
+        assertEquals(2, observations.size)
+        val (earlier, saved) = observations
+        assertEquals(reset, earlier.observedAt.plusSeconds(1))
+        assertEquals(BigDecimal("40"), OllamaMetric.WEEKLY.value(earlier.balance))
+        assertEquals(reset, OllamaMetric.WEEKLY.window(earlier.balance)?.resetsAt)
         assertEquals(reset, saved.observedAt.minusSeconds(1))
         assertEquals(BigDecimal("25"), OllamaMetric.WEEKLY.value(saved.balance))
         assertEquals(reset, OllamaMetric.WEEKLY.window(saved.balance)?.resetsAt)
@@ -468,7 +476,7 @@ class OllamaAccountFlowTest {
             compose.onNodeWithTag("$weekly-reset-relative").assertDoesNotExist()
             compose.onNodeWithTag("ollama-current-SESSION-no-info").assertExists()
             assertQuotaPixels(scenario, weekly, 0.5, 0.75, reference = false)
-            assertEquals(listOf(1, 1), requests.toList())
+            assertEquals(listOf(1, 1, 1), requests.toList())
         }
     }
 
