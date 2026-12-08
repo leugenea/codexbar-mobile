@@ -425,10 +425,50 @@ class OllamaAccountFlowTest {
             awaitTag("ollama-history-details-toggle")
             compose.onNodeWithTag("ollama-history-detail").assertDoesNotExist()
             assertEquals(listOf(1, 1, 1, 2), requests.toList())
-            closeHistory()
-            pick(fixture.a)
+            fixture.receipt("revoke selection while Ollama History is still open") {
+                assertTrue(fixture.owner.select(fixture.a.storage.id))
+            }
+            awaitTag("account-picker") // Revocation must land on Usage, not debug Codex History.
+            compose.onNodeWithTag("ollama-history").assertDoesNotExist()
+            compose.onNodeWithTag("ollama-history-SESSION-title").assertDoesNotExist()
+            pick(first)
+            awaitTag("ollama-usage")
             compose.onNodeWithTag("ollama-history").assertDoesNotExist()
             assertEquals(listOf(1, 1, 1, 2), requests.toList())
+        }
+    }
+
+    @Test fun coldDashboardKeepsMeasuredWeeklyPointWhenSavedResetPredatesObservation() {
+        fixture.prepare(entries = 0)
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        val reset = fixture.aTransport.clock.now().wall.minusSeconds(1)
+        reply = Reply(200, """{"included":{"weekly":{"remaining_percent":25,"resets_at":"$reset"}}}""")
+        val address = fixture.receipt("save a measured point outside its reported reset window") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+            currentOllama().storage
+        }
+        manualRefresh()
+        val saved = history(address).single()
+        assertEquals(reset, saved.observedAt.minusSeconds(1))
+        assertEquals(BigDecimal("25"), OllamaMetric.WEEKLY.value(saved.balance))
+        assertEquals(reset, OllamaMetric.WEEKLY.window(saved.balance)?.resetsAt)
+
+        reopen()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            status(R.string.ollama_refresh_prompt)
+            val weekly = "ollama-current-WEEKLY"
+            awaitTag("$weekly-plot")
+            assertUsageCharts(weekly)
+            compose.onNodeWithText(fixture.context.getString(R.string.ollama_history_observed_only)).assertExists()
+            compose.onNodeWithTag("$weekly-plot").assertContentDescriptionEquals(
+                fixture.context.getString(R.string.ollama_chart_measured_only))
+            compose.onNodeWithTag("$weekly-percent").assertDoesNotExist()
+            compose.onNodeWithTag("$weekly-pace").assertDoesNotExist()
+            compose.onNodeWithTag("$weekly-reset-relative").assertDoesNotExist()
+            compose.onNodeWithTag("ollama-current-SESSION-no-info").assertExists()
+            assertQuotaPixels(scenario, weekly, 0.5, 0.75, reference = false)
+            assertEquals(listOf(1, 1), requests.toList())
         }
     }
 

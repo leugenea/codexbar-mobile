@@ -79,18 +79,23 @@ internal fun projectOllamaHistory(read: OllamaHistoryRead): OllamaHistoryView = 
 }
 
 internal fun savedOllamaQuotaPlot(metric: OllamaMetric, observations: List<OllamaObservation>): OllamaHistoryPlot? {
+    fun OllamaObservation.usableWindow() = ollamaQuotaWindow(metric, metric.window(balance)?.resetsAt)
+        ?.takeIf { observedAt in it.first..it.last }
+
     // Use observation time, with insertion order breaking ties, not the largest reset timestamp.
     val newestFirst = observations.asReversed().asSequence()
     val time = newestFirst.mapNotNull { observation ->
-        val window = ollamaQuotaWindow(metric, metric.window(observation.balance)?.resetsAt) ?: return@mapNotNull null
-        if (observation.observedAt in window.first..window.last) observation.observedAt to window else null
+        observation.usableWindow()?.let { observation.observedAt to it }
     }.maxByOrNull { it.first }?.second
     if (time != null) {
         // Mask rather than remove other rows: they must still break line continuity.
-        return plot(metric, observations, time) { metric.window(it.balance)?.resetsAt == time.last && it.observedAt in time.first..time.last }
+        val chart = plot(metric, observations, time) {
+            metric.window(it.balance)?.resetsAt == time.last && it.observedAt in time.first..time.last
+        }
+        if (chart != null) return chart
     }
-    // Without a usable reset, one actual unkeyed point is all we can show without mixing windows.
-    val point = newestFirst.filter { metric.window(it.balance)?.resetsAt == null && metric.value(it.balance) != null }
+    // Keep an unassignable measurement as a single point, not an earlier known window.
+    val point = newestFirst.filter { metric.value(it.balance) != null && it.usableWindow() == null }
         .maxByOrNull { it.observedAt } ?: return null
     return singleOllamaQuotaPlot(metric, point)
 }
