@@ -140,11 +140,15 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     else key(entry.storage) {
                         val state = usage[entry.storage.id]
                         val retiring = catalog?.physicalDeletions?.any { it.entry == entry.storage.id } == true
-                        OllamaUsageScreen(entry, state, retiring) {
+                        val canDisplay = !retiring && catalog?.selected == selection.id &&
+                            owner.canDisplayOllamaHistory(selection, entry.storage, selectionEpoch)
+                        val history = if (canDisplay) rememberOllamaHistory(owner, selection, entry.storage, selectionEpoch, state) else null
+                        val current = if (canDisplay) ollamaCurrentQuotas(owner, state) else emptyList()
+                        OllamaUsageScreen(entry, state, retiring, current, history) {
                             scope.launch { owner.refreshOllama(selection) }
                         }
-                        if (!retiring && catalog?.selected == selection.id && owner.canDisplayOllamaHistory(selection, entry.storage, selectionEpoch)) {
-                            key(selectionEpoch) { OllamaLocalHistory(owner, selection, entry.storage, selectionEpoch, state) }
+                        if (canDisplay) {
+                            key(selectionEpoch) { OllamaLocalHistory(history, state, current.any { it.metric == OllamaMetric.SESSION }) }
                         }
                     }
                 }

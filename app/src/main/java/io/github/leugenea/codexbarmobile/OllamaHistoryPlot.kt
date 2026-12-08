@@ -1,6 +1,7 @@
 package io.github.leugenea.codexbarmobile
 
 import io.github.leugenea.codexbarmobile.history.HistoryPlotCoordinates
+import io.github.leugenea.codexbarmobile.history.HistoryPlotDomain
 import io.github.leugenea.codexbarmobile.history.PlotPosition
 import io.github.leugenea.codexbarmobile.history.PlotRenderDetail
 import io.github.leugenea.codexbarmobile.history.PlotTimeDomain
@@ -9,7 +10,7 @@ import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
 import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
 import java.math.BigDecimal
 import java.math.MathContext
-import java.time.Duration
+
 import java.time.Instant
 import kotlin.math.pow
 
@@ -31,8 +32,12 @@ internal enum class OllamaMetric {
         PURCHASED -> balance.purchasedBalanceUsd
     }
 
-    private fun window(balance: OllamaBalance): OllamaBalance.Window? = (balance as? OllamaBalance.Legacy)?.let {
-        if (this == SESSION) it.session else it.weekly
+    fun window(balance: OllamaBalance): OllamaBalance.Window? = (balance as? OllamaBalance.Legacy)?.let {
+        when (this) {
+            SESSION -> it.session
+            WEEKLY -> it.weekly
+            else -> null
+        }
     }
 
     fun connects(first: OllamaObservation, last: OllamaObservation): Boolean {
@@ -75,7 +80,6 @@ internal fun projectOllamaHistory(read: OllamaHistoryRead): OllamaHistoryView = 
     }
 }
 
-private val sessionDuration = Duration.ofHours(5)
 private val OllamaObservation.sessionReset: Instant?
     get() = (balance as? OllamaBalance.Legacy)?.session?.resetsAt
 
@@ -83,10 +87,8 @@ private fun sessionPlot(observations: List<OllamaObservation>): OllamaHistoryPlo
     // Use observation time, with insertion order breaking ties, not the largest reset timestamp.
     val newestFirst = observations.asReversed().asSequence()
     val time = newestFirst.mapNotNull { observation ->
-        val reset = observation.sessionReset ?: return@mapNotNull null
-        if (reset < Instant.MIN.plus(sessionDuration)) return@mapNotNull null
-        val start = reset.minus(sessionDuration)
-        if (observation.observedAt in start..reset) observation.observedAt to PlotTimeDomain(start, reset) else null
+        val window = ollamaQuotaWindow(OllamaMetric.SESSION, observation.sessionReset) ?: return@mapNotNull null
+        if (observation.observedAt in window.first..window.last) observation.observedAt to window else null
     }.maxByOrNull { it.first }?.second
     val metric = OllamaMetric.SESSION
     if (time != null) {
@@ -97,6 +99,23 @@ private fun sessionPlot(observations: List<OllamaObservation>): OllamaHistoryPlo
     val point = newestFirst.filter { it.sessionReset == null && metric.value(it.balance) != null }
         .maxByOrNull { it.observedAt } ?: return null
     return plot(metric, listOf(point), PlotTimeDomain(point.observedAt, point.observedAt))
+}
+
+/** Use adjacent same-reset measurements only, without turning a gap or another reset into a point. */
+internal fun currentOllamaPlot(metric: OllamaMetric, pace: OllamaQuotaPace, current: OllamaObservation,
+    saved: List<OllamaObservation>): OllamaHistoryPlot {
+    val last = saved.lastOrNull()
+    val measured = metric.value(current.balance)
+    val observations = if (last != null && last.observedAt == current.observedAt &&
+        metric.window(last.balance)?.resetsAt == pace.time.last && metric.value(last.balance) == measured) saved
+        else saved + current
+    val chart = checkNotNull(plot(metric, observations, pace.time) {
+        metric.window(it.balance)?.resetsAt == pace.time.last && it.observedAt in pace.time.first..current.observedAt
+    })
+    val domain = HistoryPlotDomain(pace.time, HistoryPlotCoordinates.percent)
+    val start = HistoryPlotCoordinates.position(domain, pace.time.first, BigDecimal.ZERO) as PlotPosition.Available
+    val reset = HistoryPlotCoordinates.position(domain, pace.time.last, BigDecimal.valueOf(100)) as PlotPosition.Available
+    return chart.copy(drawing = chart.drawing.copy(nominal = listOf(HistoryChartLine(start, reset))))
 }
 
 private fun plot(metric: OllamaMetric, observations: List<OllamaObservation>, time: PlotTimeDomain,

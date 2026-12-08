@@ -1,6 +1,7 @@
 package io.github.leugenea.codexbarmobile.ollama
 
 import io.github.leugenea.codexbarmobile.account.AccountStorage
+import io.github.leugenea.codexbarmobile.transport.TransportTime
 
 internal sealed interface OllamaConnectResult {
     data object Added : OllamaConnectResult
@@ -15,5 +16,5 @@ internal sealed interface OllamaUsage {
     data object StorageFailure : OllamaUsage
     // Null means no write was attempted (verification or unsuccessful refresh).
     // Identity distinguishes completed manual reads even if a transport reuses its result.
-    class Read(val result: OllamaBalanceResult, val historyWrite: OllamaHistoryWrite? = null) : OllamaUsage
+    class Read(val result: OllamaBalanceResult, val observedAt: TransportTime?, val historyWrite: OllamaHistoryWrite? = null) : OllamaUsage
 }

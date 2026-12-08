@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.leugenea.codexbarmobile.history.*
+import java.math.BigDecimal
 
 /** Same measured/reference geometry and paint; compact equivalent, no admission/detail dump. */
 @Composable
@@ -34,19 +35,9 @@ internal fun CompactHistoryChart(series: HistoryPlotSeries, display: HistoryGrap
 
 @Composable
 internal fun CompactHistoryPace(comparison: UsedComparison?, time: PhoneTimeConfiguration, tag: String, modifier: Modifier = Modifier) {
-    val label = compactPaceLabel(comparison, time)
-    Text(label, modifier.testTag("$tag-pace"), style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-@Composable
-private fun compactPaceLabel(comparison: UsedComparison?, time: PhoneTimeConfiguration): String {
-    return when (comparison) {
+    val label = when (comparison) {
         null -> stringResource(R.string.history_baseline_unavailable)
-        is UsedComparison.Available -> {
-            val pace = DashboardPresentation.pace(comparison.deltaPercentagePoints, time.locale)
-            stringResource(pace.resource, pace.amount.orEmpty())
-        }
+        is UsedComparison.Available -> compactPaceLabel(comparison.deltaPercentagePoints, time)
         is UsedComparison.Unavailable -> {
             val reason = when (val unavailable = comparison.reason) {
                 is DistributionUnavailable.Ineligible -> unavailable.eligibility
@@ -56,4 +47,22 @@ private fun compactPaceLabel(comparison: UsedComparison?, time: PhoneTimeConfigu
                 stringResource(historyStateResource(reason)))
         }
     }
+    CompactPaceText(label, tag, modifier)
+}
+
+@Composable
+internal fun CompactHistoryPace(delta: BigDecimal, time: PhoneTimeConfiguration, tag: String, modifier: Modifier = Modifier) {
+    CompactPaceText(compactPaceLabel(delta, time), tag, modifier)
+}
+
+@Composable
+private fun CompactPaceText(label: String, tag: String, modifier: Modifier) {
+    Text(label, modifier.testTag("$tag-pace"), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun compactPaceLabel(delta: BigDecimal, time: PhoneTimeConfiguration): String {
+    val pace = DashboardPresentation.pace(delta, time.locale)
+    return stringResource(pace.resource, pace.amount.orEmpty())
 }

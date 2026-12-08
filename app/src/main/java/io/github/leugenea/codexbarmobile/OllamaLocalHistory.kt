@@ -30,8 +30,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun OllamaLocalHistory(owner: AccountRuntimeOwner, selection: DashboardSelection, address: AccountStorage,
-    selectionEpoch: Any, usage: OllamaUsage?) {
+internal fun rememberOllamaHistory(owner: AccountRuntimeOwner, selection: DashboardSelection, address: AccountStorage,
+    selectionEpoch: Any, usage: OllamaUsage?): OllamaHistoryView? {
     val replacement = owner.ollamaHistoryReplacements.collectAsState().value[address]
     var history by remember(owner, selection, address, selectionEpoch, replacement) { mutableStateOf<OllamaHistoryView?>(null) }
     LaunchedEffect(owner, selection, address, selectionEpoch, usage, replacement) {
@@ -41,6 +41,11 @@ internal fun OllamaLocalHistory(owner: AccountRuntimeOwner, selection: Dashboard
         val projected = withContext(Dispatchers.Default) { projectOllamaHistory(read) }
         if (owner.canDisplayOllamaHistory(selection, address, selectionEpoch)) history = projected
     }
+    return history
+}
+
+@Composable
+internal fun OllamaLocalHistory(history: OllamaHistoryView?, usage: OllamaUsage?, showSessionInLiveCard: Boolean) {
     Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag("ollama-history"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         HistoryHeading(R.string.ollama_history_title, "ollama-history-title")
         when (val shown = history) {
@@ -51,7 +56,7 @@ internal fun OllamaLocalHistory(owner: AccountRuntimeOwner, selection: Dashboard
                 Text(stringResource(R.string.ollama_history_observed_only))
                 OllamaHistoryDetails(shown.observations)
                 if (shown.charts.isEmpty()) Text(stringResource(R.string.ollama_history_no_amounts), Modifier.testTag("ollama-history-no-amounts"))
-                shown.charts.forEach { OllamaHistoryChart(it) }
+                shown.charts.forEach { if (it.metric != OllamaMetric.SESSION || !showSessionInLiveCard) OllamaHistoryChart(it) }
             }
         }
         if ((usage as? OllamaUsage.Read)?.historyWrite == OllamaHistoryWrite.UNAVAILABLE) {
