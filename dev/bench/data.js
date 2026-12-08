@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796716773676,
+  "lastUpdate": 1796716776909,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -8865,6 +8865,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/eeebf832559fa70d047221ebaf3d8cb34b600371"
         },
         "date": 1796638627111,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "77cfce3eb1ce414bf9a8ec2c98ed4eeec8c26b24",
+          "message": "Align Ollama quota charts with used quota and session bounds (#309)",
+          "timestamp": "2026-12-08T10:58:56+03:00",
+          "tree_id": "1f56f96c99f711c73f2c244565e8906bfe0ece3a",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/77cfce3eb1ce414bf9a8ec2c98ed4eeec8c26b24"
+        },
+        "date": 1796716776395,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
