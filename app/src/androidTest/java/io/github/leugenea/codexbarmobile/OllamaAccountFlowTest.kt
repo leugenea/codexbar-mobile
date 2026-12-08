@@ -1,11 +1,16 @@
 package io.github.leugenea.codexbarmobile
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.leugenea.codexbarmobile.account.*
+import io.github.leugenea.codexbarmobile.history.PlotPosition
+import io.github.leugenea.codexbarmobile.history.PlotRenderDetail
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceClient
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
@@ -426,7 +431,8 @@ class OllamaAccountFlowTest {
             compose.onNodeWithTag("ollama-history-SESSION-title").assertDoesNotExist()
             reply = Reply(200, LEGACY)
             click("ollama-refresh")
-            awaitTag("ollama-history-SESSION-title")
+            awaitTag("ollama-current-SESSION-title")
+            awaitTag("ollama-history-details-toggle")
             compose.onNodeWithTag("ollama-history-unavailable").assertDoesNotExist()
             compose.onNodeWithTag("ollama-history-write-failed").assertDoesNotExist()
             assertEquals(listOf(1, 1, 1, 1), requests.toList())
@@ -533,6 +539,89 @@ class OllamaAccountFlowTest {
         reopen(install = false)
         assertTrue(history(currentOllama().storage).single().balance is OllamaBalance.Legacy)
         assertEquals(listOf(1, 1, 1), requests.toList()) // Local readback performs no provider read.
+    }
+
+    @Test fun dashboardShowsCurrentPaceWithoutJoiningOldResetsOrChangingLongHistory() {
+        fixture.prepare(entries = 1)
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        val (first, peer) = fixture.receipt("seed exact accounts with different quota shapes") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+            val first = currentOllama()
+            owner.refreshOllama(requireNotNull(owner.dashboard().value)) // A saved session with an overlapping, different reset.
+            reply = Reply(200, MONTHLY)
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic peer", key(SECOND)))
+            val peer = currentOllama()
+            assertTrue(owner.select(first.storage.id))
+            first to peer
+        }
+        fixture.installActivity()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val session = "ollama-current-SESSION"
+            val weekly = "ollama-current-WEEKLY"
+            awaitTag("$session-pace")
+            reply = Reply(200, """{"included":{
+                "session":{"remaining_percent":25,"resets_at":"2027-01-15T10:30:00Z"},
+                "weekly":{"remaining_percent":75,"resets_at":"2027-01-18T20:00:00Z"}
+                },"purchased":{"balance_usd":0}}""")
+            click("ollama-refresh")
+            awaitTag("$weekly-pace")
+            compose.onNodeWithTag("$session-pace").assertTextEquals("Over pace by 25.0%")
+            compose.onNodeWithTag("$weekly-pace").assertTextEquals("25.0% in reserve")
+            compose.onNodeWithTag("$session-title").assertTextEquals("Session quota used")
+            compose.onNodeWithTag("$weekly-title").assertTextEquals("Weekly quota used")
+            compose.onNodeWithText("Remaining: 25%").assertExists()
+            compose.onNodeWithText("Remaining: 75%").assertExists()
+            compose.onNodeWithText("Balance: 0 USD").assertExists()
+            compose.onNodeWithTag("ollama-history-SESSION-title").assertDoesNotExist()
+            awaitTag("ollama-history-WEEKLY-title")
+            compose.onNodeWithTag("$session-plot").assertContentDescriptionEquals(fixture.context.getString(R.string.history_chart_legend))
+            compose.onNodeWithTag("$weekly-plot").assertContentDescriptionEquals(fixture.context.getString(R.string.history_chart_legend))
+            assertCurrentQuotaPixels(scenario, session, 0.75, oldWindowY = 0.375)
+            assertCurrentQuotaPixels(scenario, weekly, 0.25)
+
+            fixture.aTransport.advance(UsageRefresh.STALE_MILLIS)
+            awaitTag("ollama-history-SESSION-title")
+            compose.onNodeWithTag("$session-pace").assertDoesNotExist()
+            compose.onNodeWithTag("$weekly-pace").assertDoesNotExist()
+            compose.onNodeWithText("Remaining: 25%").assertExists()
+            reply = Reply(200, """{"included":{
+                "session":{"remaining_percent":25},
+                "weekly":{"remaining_percent":101,"resets_at":"2027-01-18T20:00:00Z"}
+                }}""")
+            scrollToClick("ollama-refresh")
+            compose.waitUntil(8_000) { compose.onAllNodesWithText("Remaining: Unavailable").fetchSemanticsNodes().size == 1 }
+            compose.onNodeWithText("Remaining: 25%").assertExists()
+            for (tag in listOf(session, weekly)) {
+                compose.onNodeWithTag("$tag-pace").assertDoesNotExist()
+                compose.onNodeWithTag("$tag-canvas", useUnmergedTree = true).assertDoesNotExist()
+            }
+            compose.onNodeWithTag("account-picker").performScrollTo()
+            pick(peer)
+            awaitTag("ollama-history-empty")
+            compose.onNodeWithText("Included monthly quota").assertExists()
+            compose.onNodeWithText("Balance: 7.25 USD").assertExists()
+            compose.onNodeWithTag("$weekly-pace").assertDoesNotExist()
+            assertTrue(history(peer.storage).isEmpty())
+            assertEquals(3, history(first.storage).size)
+            assertEquals(listOf(1, 1, 2, 1, 1), requests.toList())
+        }
+    }
+
+    private fun assertCurrentQuotaPixels(scenario: ActivityScenario<MainActivity>, tag: String, used: Double,
+        oldWindowY: Double? = null) {
+        val canvas = compose.onNodeWithTag("$tag-canvas", useUnmergedTree = true).performScrollTo()
+            .assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
+        val bitmap = canvas.captureToImage().asAndroidBitmap()
+        try {
+            val density = fixture.context.resources.displayMetrics.density
+            val pixels = HistoryAcceptancePixels(bitmap, Rect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()), density)
+            val colors = scenario.expectedRootColorScheme()
+            fun position(x: Double, y: Double) = PlotPosition.Available(x, y, PlotRenderDetail.APPROXIMATE)
+            pixels.dashes(HistoryChartLine(position(0.0, 0.0), position(1.0, 1.0)), colors.onSurfaceVariant.toArgb())
+            pixels.sample("current measured usage", position(0.5, used), colors.primary.toArgb(), true)
+            oldWindowY?.let { pixels.sample("excluded older reset", position(0.5, it), colors.primary.toArgb(), false) }
+        } finally { bitmap.recycle() }
     }
 
     private fun manualRefresh() = fixture.receipt("selected manual refresh") {

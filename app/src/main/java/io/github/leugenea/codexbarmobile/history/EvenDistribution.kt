@@ -60,14 +60,7 @@ class EvenDistributionReference internal constructor(
         if (at > window.resetAt) return unavailable(BaselineEligibility.AFTER_RESET)
         if (at == nominalStartAt) return start
         if (at == window.resetAt) return end
-        val elapsed = Duration.between(nominalStartAt, at)
-        val wholeSeconds = BigDecimal.valueOf(elapsed.seconds)
-        val seconds = if (elapsed.nano == 0) wholeSeconds
-            else wholeSeconds.add(BigDecimal.valueOf(elapsed.nano.toLong(), 9))
-        // Multiply first, divide once with DECIMAL128 (34 digits, HALF_EVEN). Never round provider usage.
-        val percent = seconds.multiply(BigDecimal("100"))
-            .divide(BigDecimal.valueOf(window.durationSeconds), MathContext.DECIMAL128)
-        return BaselineEvaluation.Available(at, percent)
+        return BaselineEvaluation.Available(at, EvenDistribution.percentBetween(nominalStartAt, window.resetAt, at))
     }
 
     private fun unavailable(reason: BaselineEligibility): BaselineEvaluation.Unavailable =
@@ -78,6 +71,25 @@ class EvenDistributionReference internal constructor(
 object EvenDistribution {
     // Work bound for exact subtraction, NOT a storage/provider rounding rule. Zero needs no expansion.
     private const val MAX_ARITHMETIC_DIGITS = 1024
+
+    /** Linear quota benchmark within independently qualified bounds. */
+    internal fun percentBetween(start: Instant, reset: Instant, at: Instant): BigDecimal {
+        if (at == start) return BigDecimal.ZERO
+        if (at == reset) return BigDecimal("100")
+        // Multiply first, divide once with DECIMAL128 (34 digits, HALF_EVEN).
+        return seconds(Duration.between(start, at)).multiply(BigDecimal("100"))
+            .divide(seconds(Duration.between(start, reset)), MathContext.DECIMAL128)
+    }
+
+    private fun seconds(duration: Duration): BigDecimal = BigDecimal.valueOf(duration.seconds).let {
+        if (duration.nano == 0) it else it.add(BigDecimal.valueOf(duration.nano.toLong(), 9))
+    }
+
+    internal fun delta(used: BigDecimal, baseline: BigDecimal): BigDecimal =
+        (if (used.signum() == 0) BigDecimal.ZERO else used).subtract(baseline)
+
+    internal fun fitsDecimalCapacity(percent: BigDecimal): Boolean = percent.signum() == 0 ||
+        (percent.scale() in -MAX_ARITHMETIC_DIGITS..MAX_ARITHMETIC_DIGITS && percent.precision() <= MAX_ARITHMETIC_DIGITS)
 
     fun reference(source: HistoryWindow): DistributionReference {
         if (source.baseline != BaselineEligibility.ELIGIBLE) return ineligible(source.baseline)
@@ -109,10 +121,8 @@ object EvenDistribution {
         val invalid = invalidPercent(source, point.usedPercent)
         if (invalid != null) return UsedComparison.Unavailable(source, invalid)
         val baseline = (evaluation as BaselineEvaluation.Available).percent
-        // Canonicalize only the arithmetic operand for extreme-scale zero, never the immutable measurement.
-        val used = if (point.usedPercent.signum() == 0) BigDecimal.ZERO else point.usedPercent
         return try {
-            UsedComparison.Available(point, series, baseline, used.subtract(baseline))
+            UsedComparison.Available(point, series, baseline, delta(point.usedPercent, baseline))
         } catch (_: ArithmeticException) {
             UsedComparison.Unavailable(source, DistributionUnavailable.InvalidFact.DECIMAL_CAPACITY)
         }
@@ -152,11 +162,7 @@ object EvenDistribution {
             return DistributionUnavailable.InvalidFact.PERCENT
         }
         if (used < BigDecimal.ZERO || used > BigDecimal("100")) return DistributionUnavailable.InvalidFact.PERCENT
-        if (used.signum() == 0) return null
-        if (used.scale().toLong() !in -MAX_ARITHMETIC_DIGITS.toLong()..MAX_ARITHMETIC_DIGITS.toLong()) {
-            return DistributionUnavailable.InvalidFact.DECIMAL_CAPACITY
-        }
-        if (used.precision() > MAX_ARITHMETIC_DIGITS) return DistributionUnavailable.InvalidFact.DECIMAL_CAPACITY
+        if (!fitsDecimalCapacity(used)) return DistributionUnavailable.InvalidFact.DECIMAL_CAPACITY
         return null
     }
 }

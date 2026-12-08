@@ -321,6 +321,17 @@ lines; legacy and monthly included amounts also need the same known reset or per
 respectively. Purchased credit does not inherit included quota's reset. The text view
 can browse every retained observation in reverse insertion order, including ones with
 only reset or period metadata. History is never shown as a current provider read.
+
+For live legacy percentage cards, the [archived Ollama pricing FAQ](https://web.archive.org/web/20260801160546id_/https://ollama.com/pricing)
+specifies five-hour session and seven-day weekly resets. A valid measurement and an
+absolute reset must place the observation inside that window. The display also
+requires a current window and a successful observation younger than 15 monotonic
+minutes. Pace is calculated at observation time with the shared even-distribution
+math. Its dashed reference belongs only to that window and is not a forecast.
+Only same-reset observations can appear beside the live measurement. The live
+session chart takes the place of the saved session chart while qualifying; the
+long-range weekly and USD history charts and saved observations remain separate.
+
 Background writes and transfers both use the same local store; transfers never acquire
 provider or scheduling interest.
 

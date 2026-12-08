@@ -340,6 +340,7 @@ internal class AccountRuntimeOwner(
             return@withContext OllamaConnectResult.NameConflict
         val result = ollamaBalance(key)
         if (result !is OllamaBalanceResult.Available) return@withContext OllamaConnectResult.VerificationFailed(result)
+        val observedAt = clock.now()
         recovery.withLock {
             if (closing || addition != null || ollamaCommit != null || !removeOrphan(metadata))
                 return@withLock OllamaConnectResult.StorageFailure
@@ -350,7 +351,7 @@ internal class AccountRuntimeOwner(
             } ?: return@withLock OllamaConnectResult.NameConflict
             // No suspension after reserving. The catalog protects this exact scope through process interruption.
             if (!saveOllamaKey(address, key)) return@withLock rejectOllama(metadata, address)
-            ollamaStates.value += address.id to OllamaUsage.Read(result)
+            ollamaStates.value += address.id to OllamaUsage.Read(result, observedAt)
             ollamaCommit = address
             val admitted = try { metadata.admitAddition(CatalogEntry(address, null, name.text, true)) } catch (_: Exception) {
                 return@withLock settleOllama(metadata, address)
@@ -539,11 +540,16 @@ internal class AccountRuntimeOwner(
         if (retryAfter != null) {
             ollamaRetryAfter[address] = maxOf(ollamaRetryAfter[address] ?: 0L, retryAfter.monotonicMillis)
         }
-        val history = if (result !is OllamaBalanceResult.Available) null
-            else if (!metadata.permitsOllamaHistory(address)) OllamaHistoryWrite.UNAVAILABLE
-            else ollamaHistory.append(address, clock.now().wall, result.balance)
-        ollamaStates.value += address.id to OllamaUsage.Read(result, history)
+        val read = if (result is OllamaBalanceResult.Available) {
+            val observedAt = clock.now()
+            val history = if (metadata.permitsOllamaHistory(address)) ollamaHistory.append(address, observedAt.wall, result.balance)
+                else OllamaHistoryWrite.UNAVAILABLE
+            OllamaUsage.Read(result, observedAt, history)
+        } else OllamaUsage.Read(result, null)
+        ollamaStates.value += address.id to read
     }
+
+    fun ollamaDisplayTime() = clock.now()
 
     private fun canRefreshOllama(target: DashboardSelection, address: AccountStorage, snapshot: CatalogSnapshot) =
         target.isCurrent() && snapshot.selected == address.id && canReadOllama(address, snapshot)
