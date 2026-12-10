@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796901839631,
+  "lastUpdate": 1796926295919,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4550,6 +4550,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 20.710967114767882,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 24,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "205d3d194f96d1b96342c9171c9b2e050d79d1e5",
+          "message": "feat: align Ollama Cloud visual presentation with Codex (#319)",
+          "timestamp": "2026-12-10T21:10:55+03:00",
+          "tree_id": "bccc6031caa215f0882d121e885d84c0424a7ae9",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/205d3d194f96d1b96342c9171c9b2e050d79d1e5"
+        },
+        "date": 1796926295409,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 20.727331521145327,
             "unit": "%"
           },
           {
