@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796926295919,
+  "lastUpdate": 1796926298427,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -9137,6 +9137,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/a0e0e59ca0ce60116eb826d1766f1bc902e9f7bb"
         },
         "date": 1796901839435,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "205d3d194f96d1b96342c9171c9b2e050d79d1e5",
+          "message": "feat: align Ollama Cloud visual presentation with Codex (#319)",
+          "timestamp": "2026-12-10T21:10:55+03:00",
+          "tree_id": "bccc6031caa215f0882d121e885d84c0424a7ae9",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/205d3d194f96d1b96342c9171c9b2e050d79d1e5"
+        },
+        "date": 1796926298158,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
