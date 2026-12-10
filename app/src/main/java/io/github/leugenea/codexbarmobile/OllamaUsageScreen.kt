@@ -6,9 +6,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -18,6 +15,7 @@ import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
 import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
+import io.github.leugenea.codexbarmobile.ollama.OllamaReadProblem
 import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import io.github.leugenea.codexbarmobile.transport.TransportTime
 import io.github.leugenea.codexbarmobile.usage.Field
@@ -41,33 +39,48 @@ internal fun ollamaFailure(result: OllamaBalanceResult, saved: Boolean): Int = w
 @Composable
 internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retiring: Boolean,
     now: TransportTime?, history: OllamaHistoryView?, openHistory: (() -> Unit)?) {
-    val observation = state as? OllamaUsage.Read
-    val read = observation?.result
+    val time = phoneTimeConfiguration()
+    val read = state?.read
+    val live = read?.success
+    val saved = (history as? OllamaHistoryView.Ready)?.observations.orEmpty()
+    val canShow = !retiring && state?.unauthorized != true && state?.storageFailure != true
+    // Choose a whole row in the store's insertion order. Do not recover individual missing fields.
+    val local = if (canShow && live == null) saved.lastOrNull() else null
+    val liveSample = remember(live) { live?.let { observed -> observed.balance?.let { OllamaObservation(observed.observedAt.wall, it) } } }
+    val shown = if (canShow) liveSample ?: local else null
+    val stale = canShow && liveSample != null && now?.let { read?.isStaleAt(it.monotonicMillis) } == true
+    val failure = (read?.attempt as? OllamaReadProblem.Provider)?.let { ollamaFailure(it.result, saved = true) }
     val status = when {
         retiring -> R.string.ollama_removal_pending
         state == null -> R.string.ollama_refresh_prompt
-        state == OllamaUsage.Refreshing -> R.string.ollama_refreshing
-        state == OllamaUsage.StorageFailure -> R.string.ollama_key_unavailable
-        read != null && read !is OllamaBalanceResult.Available -> ollamaFailure(read, saved = true)
+        state.refreshing -> R.string.ollama_refreshing
+        state.storageFailure -> R.string.ollama_key_unavailable
+        failure != null -> failure
+        live != null && live.balance == null -> R.string.ollama_balance_unavailable
+        stale -> DashboardPresentation.status(UsageScreenStatus.STALE)
         else -> null
     }
     Column(Modifier.testTag("ollama-usage"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(accountLabel(entry), style = MaterialTheme.typography.titleMedium)
-        if (status != null) Text(stringResource(status), Modifier.testTag("ollama-status").semantics { liveRegion = LiveRegionMode.Polite })
+        UsageStatus("ollama", status, shown?.observedAt, time, R.string.ollama_history_observed_at) {
+            if (local != null) Text(stringResource(R.string.ollama_from_local_history), Modifier.testTag("ollama-from-local-history"))
+            if ((stale || (canShow && liveSample != null && failure != null)) && status != R.string.dashboard_stale) {
+                Text(stringResource(R.string.dashboard_stale), Modifier.testTag("ollama-stale"))
+            }
+            if (state?.refreshing == true && failure != null) {
+                Text(stringResource(failure), color = MaterialTheme.colorScheme.error)
+            }
+        }
         if (!retiring) BackgroundRefreshTip()
         if (openHistory != null) TextButton(onClick = openHistory, modifier = Modifier.testTag("ollama-open-history")) {
             Text(stringResource(R.string.ollama_history_title))
         }
         if (!retiring) {
-            val saved = (history as? OllamaHistoryView.Ready)?.observations.orEmpty()
-            val balance = (read as? OllamaBalanceResult.Available)?.balance
-            val legacy = balance as? OllamaBalance.Legacy
-            val observed = observation?.observedAt
-            if (legacy != null || (balance == null && saved.lastOrNull()?.balance is OllamaBalance.Legacy)) {
-                OllamaPercentageCards(legacy, observed, now, saved)
+            if (shown != null && shown.balance is OllamaBalance.Legacy) {
+                OllamaPercentageCards(shown, if (local == null) live?.observedAt else null, now, saved, time)
             }
-            if (balance != null) OllamaMoneyCards(balance, phoneTimeConfiguration())
-            if (observation?.historyWrite == OllamaHistoryWrite.UNAVAILABLE) {
+            if (shown != null) OllamaMoneyCards(shown.balance, time)
+            if (shown === liveSample && read?.attempt == null && live?.historyWrite == OllamaHistoryWrite.UNAVAILABLE) {
                 Text(stringResource(R.string.ollama_history_write_failed), Modifier.testTag("ollama-history-write-failed"))
             } else if (history == OllamaHistoryView.Unavailable) {
                 Text(stringResource(R.string.ollama_history_unavailable), Modifier.testTag("ollama-history-unavailable"))
@@ -79,11 +92,14 @@ internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retirin
 /** Display-only ticks, scoped to the visible route. No read is requested or scheduled here. */
 @Composable
 internal fun ollamaQuotaClock(owner: AccountRuntimeOwner, state: OllamaUsage?): TransportTime? {
-    val read = state as? OllamaUsage.Read ?: return null
-    val balance = (read.result as? OllamaBalanceResult.Available)?.balance as? OllamaBalance.Legacy ?: return null
-    val lastReset = listOfNotNull(balance.session?.resetsAt, balance.weekly?.resetsAt).maxOrNull() ?: return null
+    if (state == null || state.unauthorized || state.storageFailure) return null
+    val read = state.read
+    val live = read.success ?: return null
+    val balance = live.balance ?: return null
+    val staleAt = requireNotNull(read.staleAtMillis)
+    val lastReset = (balance as? OllamaBalance.Legacy)?.let { listOfNotNull(it.session?.resetsAt, it.weekly?.resetsAt).maxOrNull() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    return key(owner, read, lifecycle) {
+    return key(owner, live, lifecycle) {
         var current by remember { mutableStateOf<TransportTime?>(null) }
         LaunchedEffect(Unit) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -91,10 +107,11 @@ internal fun ollamaQuotaClock(owner: AccountRuntimeOwner, state: OllamaUsage?): 
                     do {
                         val now = owner.ollamaDisplayTime()
                         current = now
-                        if (now.wall >= lastReset) break
-                        delay(UsageRefresh.TICK_MILLIS)
+                        if (lastReset != null && now.wall < lastReset) delay(UsageRefresh.TICK_MILLIS)
+                        else if (now.monotonicMillis < staleAt) delay(staleAt - now.monotonicMillis)
+                        else break
                     } while (true)
-                    // Retain the evaluated expired state until STOP, without polling after rollover.
+                    // Retain the final stale/expired evaluation until STOP.
                     awaitCancellation()
                 } finally { current = null }
             }
@@ -104,22 +121,19 @@ internal fun ollamaQuotaClock(owner: AccountRuntimeOwner, state: OllamaUsage?): 
 }
 
 @Composable
-private fun OllamaPercentageCards(balance: OllamaBalance.Legacy?, observed: TransportTime?, now: TransportTime?,
-    saved: List<OllamaObservation>) {
-    val time = phoneTimeConfiguration()
-    val sample = remember(balance, observed) { if (balance != null && observed != null) OllamaObservation(observed.wall, balance) else null }
-    if (balance == null) Text(stringResource(R.string.ollama_history_observed_only))
+private fun OllamaPercentageCards(sample: OllamaObservation, observed: TransportTime?, now: TransportTime?,
+    saved: List<OllamaObservation>, time: PhoneTimeConfiguration) {
+    val balance = sample.balance as OllamaBalance.Legacy
     for (metric in listOf(OllamaMetric.SESSION, OllamaMetric.WEEKLY)) {
-        val window = balance?.let(metric::window)
-        val pace = if (balance != null && now != null) ollamaQuotaPace(metric, balance, observed, now) else null
-        val chart = remember(metric, balance, sample, pace, saved) {
-            if (sample != null) {
-                if (pace != null) currentOllamaPlot(metric, pace, sample, saved) else singleOllamaQuotaPlot(metric, sample)
-            } else if (balance == null) savedOllamaQuotaPlot(metric, saved, preferLatestMeasurement = true) else null
+        val window = metric.window(balance)
+        val pace = if (observed != null && now != null) ollamaQuotaPace(metric, balance, observed, now) else null
+        val chart = remember(metric, sample, pace, saved) {
+            if (pace != null) currentOllamaPlot(metric, pace, sample, saved) else singleOllamaQuotaPlot(metric, sample)
         }
-        val reset = window?.resetsAt?.let {
-            TimePresentation.present(Field(Knowledge.KNOWN, it), TimeKind.PERIODIC_RESET, observed?.wall,
-                now?.takeIf { observed != null && it.monotonicMillis >= observed.monotonicMillis }?.wall, time.zone, time.locale)
+        // The status banner owns monotonic staleness. Reset presentation must still flag wall-clock rollback.
+        val reset = if (observed == null) null else window?.resetsAt?.let {
+            TimePresentation.present(Field(Knowledge.KNOWN, it), TimeKind.PERIODIC_RESET, observed.wall,
+                now?.takeIf { it.monotonicMillis >= observed.monotonicMillis }?.wall, time.zone, time.locale)
         }
         val used = window?.remainingPercent?.let { UsagePresentation.decimal(ollamaUsedPercent(it), time.locale) }
         val tag = "ollama-current-${metric.name}"

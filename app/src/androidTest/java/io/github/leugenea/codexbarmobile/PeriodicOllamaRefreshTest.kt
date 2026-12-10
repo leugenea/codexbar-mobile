@@ -101,7 +101,7 @@ class PeriodicOllamaRefreshTest {
         assertEquals(peer.id, f.catalog.snapshot().selected)
         assertEquals(work.id, active(first).id)
         assertEquals(peerWork.id, active(peer).id)
-        assertEquals(OllamaHistoryWrite.STORED, (f.owner.ollamaUsage.value[first.id] as OllamaUsage.Read).historyWrite)
+        assertEquals(OllamaHistoryWrite.STORED, f.owner.ollamaUsage.value[first]?.read?.success?.historyWrite)
         reopen()
         assertTrue(f.owner.ollamaUsage.value.isEmpty())
         val observation = history(first).single()
@@ -367,7 +367,7 @@ class PeriodicOllamaRefreshTest {
         reply = available
         f.aTransport.advance(900_000)
         run(first, work.id)
-        assertEquals(OllamaHistoryWrite.UNAVAILABLE, (f.owner.ollamaUsage.value[first.id] as OllamaUsage.Read).historyWrite)
+        assertEquals(OllamaHistoryWrite.UNAVAILABLE, f.owner.ollamaUsage.value[first]?.read?.success?.historyWrite)
         assertTrue(directory.delete())
         f.aTransport.advance(900_000)
         run(first, work.id)

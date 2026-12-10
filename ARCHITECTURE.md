@@ -302,8 +302,8 @@ order, not by reset, provider period or local clock ordering. No scheduled clean
 the exact continuing account, not a selection lookup. `Ready` returns retained samples
 in oldest-insertion-first order (including a valid empty result); `NotAddressable`
 rejects wrong or retiring addresses; `Unavailable` reports unconfirmed or inaccessible
-storage. Readback works with a fresh owner without activating the provider or restoring
-live Usage. The Ollama Usage and Local quota history routes share one local read and
+storage. Readback works with a fresh owner without activating the provider. The Ollama Usage
+and Local quota history routes share one local read and
 graph state bound to the exact selected address, display lifetime and catalog
 selection epoch. It rereads after manual
 refresh completion; an unavailable history write does not hide usable live quota. A
@@ -338,10 +338,16 @@ window and is not a forecast. The short-dashed least-squares trend fits only eli
 measurements inside the exact current reset window for the selected account, and
 requires at least two distinct measured times. Neither line fills gaps in measured
 usage. Without a qualifying window, Usage keeps a single measured-only chart for a
-known live value. With no live balance, available saved percentage charts are labelled
-as saved and bounded to one window (or one unkeyed point); missing values are not
-zeros. Full weekly and USD charts and saved observations are reached separately, not
-repeated below the live cards.
+known live value. The latest attempt and the last successful observation are separate:
+pending reads and transient errors retain the exact observation and its timestamp.
+Observation age uses the shared monotonic freshness boundary. Before a successful
+provider response, Usage can show the last whole retained row in insertion order,
+including an imported row, marked **From local history** with its original observation
+time. It is not a verified read of this account. No countdown, pace, reference or
+trend is shown for that row; missing values are not zeros and are not filled from
+other rows. A successful response with no balance supersedes this fallback in process,
+but is not a history observation. Full weekly and USD charts and saved observations
+are reached separately, not repeated below the live cards.
 
 Background writes and transfers both use the same local store; transfers never acquire
 provider or scheduling interest.

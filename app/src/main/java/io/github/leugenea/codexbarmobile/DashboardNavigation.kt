@@ -22,8 +22,6 @@ import io.github.leugenea.codexbarmobile.account.AccountType
 import io.github.leugenea.codexbarmobile.account.CatalogSnapshot
 import io.github.leugenea.codexbarmobile.auth.AuthState
 import io.github.leugenea.codexbarmobile.history.*
-import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
-import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import io.github.leugenea.codexbarmobile.usage.WindowKind
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -148,11 +146,11 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                 if (ollamaEntry == null) DetailPage(route, header) {
                     AccountSettingsLink({ selectedRoute = accountsRoute }, accounts = true)
                 } else key(ollamaEntry.storage, selectionEpoch) {
-                    val state = owner.ollamaUsage.collectAsState().value[ollamaEntry.storage.id]
+                    val states by owner.ollamaUsage.collectAsState()
+                    val state = states[ollamaEntry.storage].takeIf { canDisplayOllama }
                     val history = if (canDisplayOllama) rememberOllamaHistory(owner, selection, ollamaEntry.storage, selectionEpoch, state) else null
-                    val refreshing = canDisplayOllama && state == OllamaUsage.Refreshing
-                    val refreshEnabled = canDisplayOllama && !refreshing &&
-                        (state as? OllamaUsage.Read)?.result != OllamaBalanceResult.Unauthorized
+                    val refreshing = state?.refreshing == true
+                    val refreshEnabled = canDisplayOllama && !refreshing && state?.unauthorized != true
                     val refresh: () -> Unit = { scope.launch { owner.refreshOllama(selection) } }
                     DashboardRefresh(route == DashboardRoute.DASHBOARD, refreshEnabled, refreshing, refresh) {
                         DetailPage(route, header) {
