@@ -462,6 +462,7 @@
     <string name="account_type_codex">Codex</string>
     <string name="account_type_ollama">Ollama Cloud</string>
     <string name="ollama_account_label">%1$s · Ollama Cloud</string>
+    <string name="ollama_account_row_label">Ollama Cloud (%1$s)</string>
     <string name="ollama_add_prompt">Choose a local name and enter an Ollama Cloud API key. The key is saved only after Ollama returns usable quota data.</string>
     <string name="ollama_key_label">API key</string>
     <string name="ollama_connect">Connect</string>
@@ -473,7 +474,7 @@
     <string name="ollama_balance_unavailable">Ollama did not return usable quota data.</string>
     <string name="ollama_read_failed">Could not read quota data from Ollama.</string>
     <string name="ollama_removal_pending">Removal is incomplete. Go to Accounts to retry.</string>
-    <string name="ollama_refresh_prompt">Refresh to read your Ollama Cloud quotas.</string>
+    <string name="ollama_refresh_prompt">Pull down to read your Ollama Cloud quotas.</string>
     <string name="ollama_refreshing">Reading Ollama Cloud quotas…</string>
     <string name="ollama_key_unavailable">The saved API key is unavailable. Remove this account and add it again.</string>
     <string name="ollama_value_unavailable">Unavailable</string>

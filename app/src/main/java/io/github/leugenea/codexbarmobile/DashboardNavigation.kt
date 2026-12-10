@@ -163,7 +163,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                                     ollamaHistoryEpoch = selectionEpoch
                                     selectedRoute = DashboardRoute.LOCAL_HISTORY_DETAILS
                                 }) else null
-                                OllamaUsageScreen(ollamaEntry, state, ollamaRetiring, now, history, openHistory, refreshEnabled, refresh)
+                                OllamaUsageScreen(ollamaEntry, state, ollamaRetiring, now, history, openHistory)
                             }
                         }
                     }

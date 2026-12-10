@@ -472,6 +472,7 @@
     <string name="account_type_codex">Codex</string>
     <string name="account_type_ollama">Ollama Cloud</string>
     <string name="ollama_account_label">%1$s · Ollama Cloud</string>
+    <string name="ollama_account_row_label">Ollama Cloud (%1$s)</string>
     <string name="ollama_add_prompt">Укажите локальное имя и ключ API Ollama Cloud. Ключ будет сохранён только после получения данных о квотах от Ollama.</string>
     <string name="ollama_key_label">Ключ API</string>
     <string name="ollama_connect">Подключить</string>
@@ -483,7 +484,7 @@
     <string name="ollama_balance_unavailable">Ollama не вернул данные о квотах.</string>
     <string name="ollama_read_failed">Не удалось получить данные о квотах от Ollama.</string>
     <string name="ollama_removal_pending">Удаление не завершено. Повторите попытку в разделе «Аккаунты».</string>
-    <string name="ollama_refresh_prompt">Нажмите «Обновить», чтобы получить данные о квотах Ollama Cloud.</string>
+    <string name="ollama_refresh_prompt">Потяните экран вниз, чтобы получить данные о квотах Ollama Cloud.</string>
     <string name="ollama_refreshing">Загрузка данных о квотах Ollama Cloud…</string>
     <string name="ollama_key_unavailable">Сохранённый ключ API недоступен. Удалите аккаунт и добавьте его заново.</string>
     <string name="ollama_value_unavailable">Нет данных</string>

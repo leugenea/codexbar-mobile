@@ -37,7 +37,7 @@ internal fun AccountsScreen(catalog: CatalogSnapshot?, busy: Boolean, scroll: La
                         .clickable(role = Role.Button, onClick = { onOpen(id) }).padding(horizontal = 12.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         AccountMark(entry.type, Modifier.testTag("account-row-icon"))
-                        Text(accountLabel(entry), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                        Text(accountRowLabel(entry), Modifier.weight(1f).testTag("account-row-label"), style = MaterialTheme.typography.bodyLarge)
                     }
                     HorizontalDivider()
                 }
@@ -64,7 +64,7 @@ internal fun AccountDropdown(catalog: CatalogSnapshot?, selectedId: UUID?, busy:
             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("account-picker")
                 .semantics { contentDescription = description }) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                AccountMark(current?.type ?: AccountType.CODEX, Modifier.size(20.dp))
+                AccountMark(current?.type ?: AccountType.CODEX, Modifier.size(20.dp).testTag("account-picker-icon"))
                 Text("▾", Modifier.clearAndSetSemantics { hideFromAccessibility() })
             }
         }
@@ -88,21 +88,24 @@ internal fun AccountDropdown(catalog: CatalogSnapshot?, selectedId: UUID?, busy:
 @Composable
 internal fun CodexMark(modifier: Modifier = Modifier) {
     // Existing reviewed OpenAI provider mark; do not imply a verified provider-account identity.
-    Icon(painterResource(R.drawable.ic_chatgpt), contentDescription = null, modifier = modifier.size(24.dp),
-        tint = if (isSystemInDarkTheme()) Color.White else Color.Black)
+    AccountMark(AccountType.CODEX, modifier)
 }
 
 @Composable
 private fun AccountMark(type: AccountType, modifier: Modifier = Modifier) {
-    if (type == AccountType.CODEX) CodexMark(modifier)
-    else Box(modifier.size(24.dp).clearAndSetSemantics { hideFromAccessibility() }, contentAlignment = Alignment.Center) {
-        Text("O", style = MaterialTheme.typography.titleSmall)
-    }
+    val drawable = if (type == AccountType.CODEX) R.drawable.ic_chatgpt else R.drawable.ic_cloud_outline
+    Icon(painterResource(drawable), contentDescription = null, modifier = modifier.size(24.dp),
+        tint = if (isSystemInDarkTheme()) Color.White else Color.Black)
 }
 
 @Composable
-internal fun accountLabel(entry: CatalogEntry): String {
-    val name = if (!entry.nameAvailable) stringResource(R.string.account_name_unavailable)
-        else entry.name ?: stringResource(R.string.account_name_fallback)
-    return stringResource(if (entry.type == AccountType.CODEX) R.string.account_codex_label else R.string.ollama_account_label, name)
-}
+private fun accountRowLabel(entry: CatalogEntry): String = if (entry.type == AccountType.CODEX) accountLabel(entry)
+    else stringResource(R.string.ollama_account_row_label, accountDisplayName(entry))
+
+@Composable
+internal fun accountLabel(entry: CatalogEntry): String =
+    stringResource(if (entry.type == AccountType.CODEX) R.string.account_codex_label else R.string.ollama_account_label, accountDisplayName(entry))
+
+@Composable
+private fun accountDisplayName(entry: CatalogEntry): String = if (!entry.nameAvailable) stringResource(R.string.account_name_unavailable)
+    else entry.name ?: stringResource(R.string.account_name_fallback)

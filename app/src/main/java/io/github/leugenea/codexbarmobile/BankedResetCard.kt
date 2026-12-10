@@ -18,18 +18,25 @@ internal fun BankedResetCard(model: PresentedBankedResetSection, time: PhoneTime
     val title = if (count == null) stringResource(R.string.dashboard_banked_unknown)
         else stringResource(R.string.dashboard_banked_count, count)
     val pattern = android.text.format.DateFormat.getBestDateTimePattern(time.locale, "MMMdHHmm")
-    Card(Modifier.fillMaxWidth().testTag("banked-disclosure")) {
+    UsageDetailsCard(title, "banked-disclosure") {
+        BankedCardStatus(model)
+        if (model.entitlements.items.isNotEmpty()) {
+            BankedTableHeader()
+            model.entitlements.items.forEachIndexed { index, item ->
+                if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                BankedTableRow(item, index, time, pattern)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun UsageDetailsCard(title: String, tag: String, details: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth().testTag(tag)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.testTag("banked-disclosure-title").semantics { heading() })
-            BankedCardStatus(model)
-            if (model.entitlements.items.isNotEmpty()) {
-                BankedTableHeader()
-                model.entitlements.items.forEachIndexed { index, item ->
-                    if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    BankedTableRow(item, index, time, pattern)
-                }
-            }
+                modifier = Modifier.testTag("$tag-title").semantics { heading() })
+            details()
         }
     }
 }
