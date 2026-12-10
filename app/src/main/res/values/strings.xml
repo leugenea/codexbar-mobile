@@ -510,6 +510,7 @@
     <string name="ollama_history_hide_details">Hide saved observations</string>
     <string name="ollama_history_position">Observation %1$d of %2$d · last saved first</string>
     <string name="ollama_history_observed_at">Observed at: %1$s</string>
+    <string name="ollama_from_local_history">From local history</string>
     <string name="ollama_history_older">Earlier saved observation</string>
     <string name="ollama_history_newer">Later saved observation</string>
     <string name="ollama_remove_scope">This removes the saved API key and this local account entry from the device. It does not revoke the key or delete your Ollama Cloud account.</string>

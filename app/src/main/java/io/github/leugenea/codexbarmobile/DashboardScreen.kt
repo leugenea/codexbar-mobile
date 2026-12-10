@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import io.github.leugenea.codexbarmobile.history.*
 import io.github.leugenea.codexbarmobile.usage.WindowKind
 import io.github.leugenea.codexbarmobile.usage.UsageObservation
+import java.time.Instant
 
 @Composable
 internal fun DashboardScreen(state: ConnectionState, openAccountSettings: () -> Unit, accounts: Boolean,
@@ -37,13 +38,22 @@ internal fun DashboardScreen(state: ConnectionState, openAccountSettings: () -> 
 
 @Composable
 private fun DashboardStatus(state: ConnectionState, model: PresentedUsage, time: PhoneTimeConfiguration) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-        DashboardPresentation.status(model.status)?.let { Text(stringResource(it), Modifier.testTag("dashboard-status")) }
-        model.observation?.observedAt?.let { Text(stringResource(R.string.dashboard_updated, chartTimeLabel(it, time.zone, time.locale, truncateToHour = false)),
-            Modifier.testTag("dashboard-observed-at"), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    UsageStatus("dashboard", DashboardPresentation.status(model.status), model.observation?.observedAt, time) {
         model.errorResource?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
         DashboardPresentation.problem(state.problem)?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+/** Shared observation/status block. Timestamp copy must reflect the provenance supplied by the caller. */
+@Composable
+internal fun UsageStatus(tag: String, status: Int?, observedAt: Instant?, time: PhoneTimeConfiguration,
+    timestampResource: Int = R.string.dashboard_updated, details: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+        status?.let { Text(stringResource(it), Modifier.testTag("$tag-status")) }
+        observedAt?.let { Text(stringResource(timestampResource, chartTimeLabel(it, time.zone, time.locale, truncateToHour = false)),
+            Modifier.testTag("$tag-observed-at"), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        details()
     }
 }
 

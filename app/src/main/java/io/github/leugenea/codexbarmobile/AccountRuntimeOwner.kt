@@ -22,6 +22,8 @@ import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryStore
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
 import io.github.leugenea.codexbarmobile.ollama.OllamaKeySlot
+import io.github.leugenea.codexbarmobile.ollama.OllamaLiveObservation
+import io.github.leugenea.codexbarmobile.ollama.OllamaReadProblem
 import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import io.github.leugenea.codexbarmobile.transport.RetryAfter
 import io.github.leugenea.codexbarmobile.transport.TransportClock
@@ -80,7 +82,7 @@ internal class AccountRuntimeOwner(
         )::await
     }
     private val ollamaHistory = OllamaHistoryStore(root)
-    private val ollamaStates = MutableStateFlow<Map<UUID, OllamaUsage>>(emptyMap())
+    private val ollamaStates = MutableStateFlow<Map<AccountStorage, OllamaUsage>>(emptyMap())
     val ollamaUsage = ollamaStates.asStateFlow()
     // Keep each continuing address's token even when another account imports or emissions coalesce.
     private val ollamaReplacementTokens = MutableStateFlow<Map<AccountStorage, Any>>(emptyMap())
@@ -351,7 +353,7 @@ internal class AccountRuntimeOwner(
             } ?: return@withLock OllamaConnectResult.NameConflict
             // No suspension after reserving. The catalog protects this exact scope through process interruption.
             if (!saveOllamaKey(address, key)) return@withLock rejectOllama(metadata, address)
-            ollamaStates.value += address.id to OllamaUsage.Read(result, observedAt)
+            ollamaStates.value += address to OllamaUsage().observed(OllamaLiveObservation(result.balance, observedAt))
             ollamaCommit = address
             val admitted = try { metadata.admitAddition(CatalogEntry(address, null, name.text, true)) } catch (_: Exception) {
                 return@withLock settleOllama(metadata, address)
@@ -388,7 +390,7 @@ internal class AccountRuntimeOwner(
     }
 
     private fun rejectOllama(metadata: AccountCatalog, address: AccountStorage): OllamaConnectResult {
-        ollamaStates.value -= address.id
+        ollamaStates.value -= address
         // The reservation is kept if artifact removal or catalog durability fails.
         try {
             if (metadata.confirmAddition().candidate == address && artifacts.remove(address)) metadata.discardAddition(address)
@@ -462,7 +464,7 @@ internal class AccountRuntimeOwner(
     private fun startOllamaRead(metadata: AccountCatalog, address: AccountStorage, target: DashboardSelection?,
         worker: Job? = null): OllamaFlight? {
         val manual = target != null
-        if (manual && (ollamaStates.value[address.id] as? OllamaUsage.Read)?.result == OllamaBalanceResult.Unauthorized) return null
+        if (manual && ollamaStates.value[address]?.unauthorized == true) return null
         worker?.ensureActive()
         if (!manual && !admitsOllamaBackground(metadata, address)) return null
         if (!canAdmitOllama(metadata, address, target)) return null
@@ -478,15 +480,16 @@ internal class AccountRuntimeOwner(
         return synchronized(metadata) {
             worker?.ensureActive()
             if (!canAdmitOllama(metadata, address, target)) return@synchronized null
+            val previous = ollamaStates.value[address]
             if (key == null) {
-                ollamaStates.value += address.id to OllamaUsage.StorageFailure
+                ollamaStates.value += address to (previous ?: OllamaUsage()).failed(OllamaReadProblem.StorageFailure)
                 return@synchronized null
             }
             val flight = OllamaFlight(manual)
             if (worker != null) flight.workers += worker
-            val previous = ollamaStates.value[address.id]
             ollamaReads[address] = flight
-            ollamaStates.value += address.id to OllamaUsage.Refreshing
+            val reading = (previous ?: OllamaUsage()).copy(refreshing = true)
+            ollamaStates.value += address to reading
             flight.job = scope.async(mutations, start = CoroutineStart.UNDISPATCHED) {
                 try {
                     val result = ollamaBalance(key)
@@ -497,9 +500,10 @@ internal class AccountRuntimeOwner(
                     }
                 } finally {
                     ollamaReads.remove(address)
-                    if (ollamaStates.value[address.id] == OllamaUsage.Refreshing) {
-                        ollamaStates.value = if (previous == null) ollamaStates.value - address.id
-                            else ollamaStates.value + (address.id to previous)
+                    // Cancellation restores only this flight's pending state, never a removed lifetime.
+                    if (ollamaStates.value[address] === reading) {
+                        ollamaStates.value = if (previous == null) ollamaStates.value - address
+                            else ollamaStates.value + (address to previous)
                     }
                 }
             }
@@ -540,13 +544,18 @@ internal class AccountRuntimeOwner(
         if (retryAfter != null) {
             ollamaRetryAfter[address] = maxOf(ollamaRetryAfter[address] ?: 0L, retryAfter.monotonicMillis)
         }
-        val read = if (result is OllamaBalanceResult.Available) {
-            val observedAt = clock.now()
-            val history = if (metadata.permitsOllamaHistory(address)) ollamaHistory.append(address, observedAt.wall, result.balance)
-                else OllamaHistoryWrite.UNAVAILABLE
-            OllamaUsage.Read(result, observedAt, history)
-        } else OllamaUsage.Read(result, null)
-        ollamaStates.value += address.id to read
+        val previous = requireNotNull(ollamaStates.value[address])
+        val read = when (result) {
+            is OllamaBalanceResult.Available -> {
+                val observedAt = clock.now()
+                val history = if (metadata.permitsOllamaHistory(address)) ollamaHistory.append(address, observedAt.wall, result.balance)
+                    else OllamaHistoryWrite.UNAVAILABLE
+                previous.observed(OllamaLiveObservation(result.balance, observedAt, history))
+            }
+            OllamaBalanceResult.Unavailable -> previous.observed(OllamaLiveObservation(null, clock.now()))
+            else -> previous.failed(OllamaReadProblem.Provider(result))
+        }
+        ollamaStates.value += address to read
     }
 
     fun ollamaDisplayTime() = clock.now()
@@ -630,7 +639,7 @@ internal class AccountRuntimeOwner(
         }
         ollamaReplacementTokens.value -= address
         ollamaReads[address]?.job?.cancel()
-        ollamaStates.value -= address.id
+        ollamaStates.value -= address
         return finishHistoryFreeRemoval(metadata, address)
     }
 

@@ -520,6 +520,7 @@
     <string name="ollama_history_hide_details">Скрыть сохранённые наблюдения</string>
     <string name="ollama_history_position">Наблюдение %1$d из %2$d · сначала последнее сохранённое</string>
     <string name="ollama_history_observed_at">Время наблюдения: %1$s</string>
+    <string name="ollama_from_local_history">Из локальной истории</string>
     <string name="ollama_history_older">Ранее сохранённое наблюдение</string>
     <string name="ollama_history_newer">Позже сохранённое наблюдение</string>
     <string name="ollama_remove_scope">С устройства будут удалены сохранённый ключ API и локальная запись аккаунта. Ключ не будет отозван, а аккаунт Ollama Cloud не будет удалён.</string>

@@ -78,8 +78,7 @@ internal fun projectOllamaHistory(read: OllamaHistoryRead): OllamaHistoryView = 
     }
 }
 
-internal fun savedOllamaQuotaPlot(metric: OllamaMetric, observations: List<OllamaObservation>,
-    preferLatestMeasurement: Boolean = false): OllamaHistoryPlot? {
+internal fun savedOllamaQuotaPlot(metric: OllamaMetric, observations: List<OllamaObservation>): OllamaHistoryPlot? {
     fun OllamaObservation.usableWindow() = ollamaQuotaWindow(metric, metric.window(balance)?.resetsAt)
         ?.takeIf { observedAt in it.first..it.last }
 
@@ -92,12 +91,8 @@ internal fun savedOllamaQuotaPlot(metric: OllamaMetric, observations: List<Ollam
     if (time != null) {
         fun inWindow(row: OllamaObservation) = metric.window(row.balance)?.resetsAt == time.last &&
             row.observedAt in time.first..time.last
-        // A reset-only row can select the window, but only plotted measurements compete for recency on Usage.
-        val useWindow = !preferLatestMeasurement || point == null || rows.any {
-            recency.compare(it, point) > 0 && inWindow(it.value) && metric.value(it.value.balance) != null
-        }
         // Mask rather than remove other rows: they must still break line continuity.
-        if (useWindow) plot(metric, observations, time, includes = ::inWindow)?.let { return it }
+        plot(metric, observations, time, includes = ::inWindow)?.let { return it }
     }
     // Never scan back to a different window when the selected reset has no measurements.
     return point?.let { singleOllamaQuotaPlot(metric, it.value) }

@@ -7,17 +7,27 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 
-/** Attempts and retained successes are orthogonal, including partial inventory successes. */
-internal data class RefreshedEndpoint(
-    val attempt: EndpointObservation? = null,
-    val success: EndpointObservation? = null,
+/** Owned by an exact account runtime. An attempt can fail without replacing an observation. */
+internal data class UsageReadState<S, A>(
+    val attempt: A? = null,
+    val success: S? = null,
     val successfulAtMillis: Long? = null,
     val stale: Boolean = false,
 ) {
-    fun observation(operation: ReadOperation) = EndpointObservation(operation,
-        status = attempt?.status, observedAt = success?.observedAt, error = attempt?.error,
-        usage = success?.usage, inventory = success?.inventory, notBeforeMillis = attempt?.notBeforeMillis)
+    fun succeeded(success: S, attempt: A?, atMillis: Long) = UsageReadState(attempt, success, atMillis)
+
+    fun failed(attempt: A) = copy(attempt = attempt)
+
+    val staleAtMillis get() = successfulAtMillis?.let { saturatedAdd(it, UsageRefresh.STALE_MILLIS) }
+
+    fun isStaleAt(nowMillis: Long) = staleAtMillis?.let { nowMillis >= it } == true
 }
+
+internal typealias RefreshedEndpoint = UsageReadState<EndpointObservation, EndpointObservation>
+
+private fun RefreshedEndpoint.observation(operation: ReadOperation) = EndpointObservation(operation,
+    status = attempt?.status, observedAt = success?.observedAt, error = attempt?.error,
+    usage = success?.usage, inventory = success?.inventory, notBeforeMillis = attempt?.notBeforeMillis)
 
 /** In-memory only. B1 remains the sole reset arithmetic/formatting implementation. */
 internal data class UsageRefreshState(
@@ -191,8 +201,8 @@ internal class UsageRefresh(
         val now = clock.now()
         observation.notBeforeMillis?.let { notBeforeMillis = maxOf(notBeforeMillis, it) }
         val previous = if (observation.operation == ReadOperation.USAGE) state.usage else state.inventory
-        val endpoint = if (observation.error == null) RefreshedEndpoint(observation, observation, now.monotonicMillis)
-            else previous.copy(attempt = observation)
+        val endpoint = if (observation.error == null) previous.succeeded(observation, observation, now.monotonicMillis)
+            else previous.failed(observation)
         update(if (observation.operation == ReadOperation.USAGE) state.copy(usage = endpoint, evaluatedAt = now.wall)
             else state.copy(inventory = endpoint, evaluatedAt = now.wall))
     }
@@ -215,13 +225,8 @@ internal class UsageRefresh(
 
     private fun reevaluate() {
         val now = clock.now()
-        update(state.copy(usage = stale(state.usage, now.monotonicMillis),
-            inventory = stale(state.inventory, now.monotonicMillis), evaluatedAt = now.wall))
-    }
-
-    private fun stale(endpoint: RefreshedEndpoint, now: Long): RefreshedEndpoint {
-        val observed = endpoint.successfulAtMillis
-        return endpoint.copy(stale = observed != null && now >= saturatedAdd(observed, STALE_MILLIS))
+        update(state.copy(usage = state.usage.copy(stale = state.usage.isStaleAt(now.monotonicMillis)),
+            inventory = state.inventory.copy(stale = state.inventory.isStaleAt(now.monotonicMillis)), evaluatedAt = now.wall))
     }
 
     private fun update(next: UsageRefreshState) { state = next; changed(next) }
