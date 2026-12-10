@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796934657442,
+  "lastUpdate": 1796934659790,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -9205,6 +9205,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/205d3d194f96d1b96342c9171c9b2e050d79d1e5"
         },
         "date": 1796926298158,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6a0c1506a7dbc28630c96ae86de0237f4de621f7",
+          "message": "Share Usage refresh state and last-known data (#320)\n\n* feat: share retained Usage state across quota providers\n\n* fix: preserve Ollama reset guard after clock rollback",
+          "timestamp": "2026-12-10T23:30:18+03:00",
+          "tree_id": "d656717fa050e1b422e3c513cd89eedb1bfc2bd7",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/6a0c1506a7dbc28630c96ae86de0237f4de621f7"
+        },
+        "date": 1796934659571,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
