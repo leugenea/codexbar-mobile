@@ -77,7 +77,7 @@ internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retirin
         }
         if (!retiring) {
             if (shown != null && shown.balance is OllamaBalance.Legacy) {
-                OllamaPercentageCards(shown, if (local == null) live?.observedAt else null, now, saved, stale, time)
+                OllamaPercentageCards(shown, if (local == null) live?.observedAt else null, now, saved, time)
             }
             if (shown != null) OllamaMoneyCards(shown.balance, time)
             if (shown === liveSample && read?.attempt == null && live?.historyWrite == OllamaHistoryWrite.UNAVAILABLE) {
@@ -122,7 +122,7 @@ internal fun ollamaQuotaClock(owner: AccountRuntimeOwner, state: OllamaUsage?): 
 
 @Composable
 private fun OllamaPercentageCards(sample: OllamaObservation, observed: TransportTime?, now: TransportTime?,
-    saved: List<OllamaObservation>, stale: Boolean, time: PhoneTimeConfiguration) {
+    saved: List<OllamaObservation>, time: PhoneTimeConfiguration) {
     val balance = sample.balance as OllamaBalance.Legacy
     for (metric in listOf(OllamaMetric.SESSION, OllamaMetric.WEEKLY)) {
         val window = metric.window(balance)
@@ -130,9 +130,10 @@ private fun OllamaPercentageCards(sample: OllamaObservation, observed: Transport
         val chart = remember(metric, sample, pace, saved) {
             if (pace != null) currentOllamaPlot(metric, pace, sample, saved) else singleOllamaQuotaPlot(metric, sample)
         }
+        // The status banner owns monotonic staleness. Reset presentation must still flag wall-clock rollback.
         val reset = if (observed == null) null else window?.resetsAt?.let {
             TimePresentation.present(Field(Knowledge.KNOWN, it), TimeKind.PERIODIC_RESET, observed.wall,
-                now?.takeIf { it.monotonicMillis >= observed.monotonicMillis }?.wall, time.zone, time.locale, staleSnapshot = stale)
+                now?.takeIf { it.monotonicMillis >= observed.monotonicMillis }?.wall, time.zone, time.locale)
         }
         val used = window?.remainingPercent?.let { UsagePresentation.decimal(ollamaUsedPercent(it), time.locale) }
         val tag = "ollama-current-${metric.name}"

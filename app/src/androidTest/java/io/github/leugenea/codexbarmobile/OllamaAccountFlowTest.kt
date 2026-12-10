@@ -796,6 +796,39 @@ class OllamaAccountFlowTest {
         }
     }
 
+    @Test fun staleLegacyQuotaKeepsValueAndObservationButHidesResetAfterWallClockRollback() {
+        fixture.prepare(entries = 0)
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        val address = fixture.receipt("connect with a known session reset") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+            currentOllama().storage
+        }
+        val original = requireNotNull(owner.ollamaUsage.value[address]?.read?.success)
+        fixture.installActivity()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val countdown = "ollama-current-SESSION-reset-relative"
+            awaitTag(countdown)
+            val originalLabel = observedLabel(scenario, original.observedAt.wall)
+            compose.onNodeWithTag("ollama-observed-at").assertTextEquals(originalLabel)
+
+            val staleAge = UsageRefresh.STALE_MILLIS + 1L
+            fixture.aTransport.advance(staleAge)
+            status(R.string.dashboard_stale)
+            compose.onNodeWithTag(countdown).assertExists()
+
+            fixture.aTransport.advance(0L, wallDeltaMillis = -staleAge - 60_000L)
+            compose.waitUntil(8_000) { compose.onAllNodesWithTag(countdown).fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag(countdown).assertDoesNotExist()
+            status(R.string.dashboard_stale)
+            compose.onNodeWithTag("ollama-current-SESSION-percent").assertTextEquals("37.5% used")
+            compose.onNodeWithTag("ollama-observed-at").assertTextEquals(originalLabel)
+            assertSame(original, owner.ollamaUsage.value[address]?.read?.success)
+            assertEquals(listOf(1), requests.toList())
+            assertEquals(0L, fixture.aTransport.requests.get())
+        }
+    }
+
     @Test fun coldDashboardUsesOnlyLastWholeLegacyRowWithoutResetPaceReferenceOrTrend() {
         fixture.prepare(entries = 0)
         fixture.ollamaRead = client::await

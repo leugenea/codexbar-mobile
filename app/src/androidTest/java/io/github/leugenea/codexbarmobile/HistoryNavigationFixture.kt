@@ -17,6 +17,7 @@ import java.io.File
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -105,12 +106,14 @@ internal class NavigationTransport : AuthTransport {
     @Volatile var heldPath: String? = null
     @Volatile var usageBody = USAGE
     @Volatile var inventoryBody = """{"available_count":0,"credits":[]}"""
-    private val millis = AtomicLong()
-    val clock = TransportClock { TransportTime(Instant.ofEpochSecond(1_800_000_000).plusMillis(millis.get()), millis.get()) }
+    private val time = AtomicReference(TransportTime(Instant.ofEpochSecond(1_800_000_000), 0L))
+    val clock = TransportClock { time.get() }
     @Volatile var usageStatus = 200
     @Volatile var inventoryStatus = 200
     @Volatile var tokenResponse = body("""{"access_token":"synthetic-navigation-access","refresh_token":"synthetic-navigation-refresh"}""")
-    fun advance(value: Long) { millis.addAndGet(value) }
+    fun advance(value: Long, wallDeltaMillis: Long = value) {
+        time.updateAndGet { TransportTime(it.wall.plusMillis(wallDeltaMillis), it.monotonicMillis + value) }
+    }
     suspend fun pause(value: Long) { require(value >= 0) }
     fun counts(): Map<String, Long> = routes.mapValues { it.value.get() }
     fun heldCall(path: String): HeldCall? = held.lastOrNull { it.path == path }
