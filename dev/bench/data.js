@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796901837060,
+  "lastUpdate": 1796901839631,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -9069,6 +9069,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/aafff635f70c4e3db0c42038f7eb58d8c49d2de1"
         },
         "date": 1796741023378,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a0e0e59ca0ce60116eb826d1766f1bc902e9f7bb",
+          "message": "feat: share dashboard pull-to-refresh with Ollama Cloud (#318)",
+          "timestamp": "2026-12-10T14:23:15+03:00",
+          "tree_id": "045254f7643a5b64cc923988482ab8530513ce65",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/a0e0e59ca0ce60116eb826d1766f1bc902e9f7bb"
+        },
+        "date": 1796901839435,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
