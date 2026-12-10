@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796741023786,
+  "lastUpdate": 1796901837060,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4516,6 +4516,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 20.485457467214538,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 24,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a0e0e59ca0ce60116eb826d1766f1bc902e9f7bb",
+          "message": "feat: share dashboard pull-to-refresh with Ollama Cloud (#318)",
+          "timestamp": "2026-12-10T14:23:15+03:00",
+          "tree_id": "045254f7643a5b64cc923988482ab8530513ce65",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/a0e0e59ca0ce60116eb826d1766f1bc902e9f7bb"
+        },
+        "date": 1796901836663,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 20.710967114767882,
             "unit": "%"
           },
           {
