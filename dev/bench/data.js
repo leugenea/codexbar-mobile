@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796926298427,
+  "lastUpdate": 1796934657442,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4589,6 +4589,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin CCN > 10",
             "value": 24,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6a0c1506a7dbc28630c96ae86de0237f4de621f7",
+          "message": "Share Usage refresh state and last-known data (#320)\n\n* feat: share retained Usage state across quota providers\n\n* fix: preserve Ollama reset guard after clock rollback",
+          "timestamp": "2026-12-10T23:30:18+03:00",
+          "tree_id": "d656717fa050e1b422e3c513cd89eedb1bfc2bd7",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/6a0c1506a7dbc28630c96ae86de0237f4de621f7"
+        },
+        "date": 1796934657050,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 21.022026793139865,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 23,
             "unit": "functions"
           }
         ]
