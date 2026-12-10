@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
@@ -180,9 +181,12 @@ class OllamaAccountFlowTest {
             reply = Reply(429)
             click("ollama-refresh")
             status(R.string.ollama_rate_limited)
+            assertDashboardRefreshAction(compose, enabled = true)
+            compose.onNodeWithTag("dashboard-refresh-indicator").assertDoesNotExist()
             assertTrue(history(first.storage).isEmpty())
             openHistory()
             awaitTag("ollama-history-empty")
+            compose.onNodeWithTag("dashboard-refresh").assertDoesNotExist()
             closeHistory()
             reply = Reply(200, MONTHLY)
             click("ollama-refresh")
@@ -208,8 +212,13 @@ class OllamaAccountFlowTest {
             assertEquals(first.storage.id, fixture.catalog.snapshot().selected)
             assertEncrypted(first, FIRST)
             compose.onNodeWithTag("ollama-refresh").assertIsNotEnabled()
+            assertDashboardRefreshAction(compose, enabled = false)
+            pullDashboardRefresh(compose)
+            compose.onNodeWithTag("dashboard-refresh-indicator").assertDoesNotExist()
+            assertEquals(9, requests.size)
 
             openAddressedSettings(compose, second.storage.id)
+            compose.onNodeWithTag("dashboard-refresh").assertDoesNotExist()
             compose.onNodeWithTag("history-export").assertIsEnabled()
             compose.onNodeWithTag("history-import").assertIsEnabled()
             click("remove-account")
@@ -230,6 +239,65 @@ class OllamaAccountFlowTest {
             assertTrue(fixture.keyExists(fixture.a))
             // Exactly Codex's pre-existing removal fallback policy; no Ollama request.
             assertEquals(9, requests.size)
+        }
+    }
+
+    @Test fun pullRefreshReadsOnlySelectedOllamaAndClearsItsIndicator() {
+        fixture.prepare(entries = 0)
+        val release = CompletableDeferred<Unit>()
+        val hold = AtomicBoolean(false)
+        fixture.ollamaRead = { key -> client.await(key).also { if (hold.get()) release.await() } }
+        val owner = fixture.start()
+        val first = fixture.receipt("add the first synthetic Ollama account") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+            currentOllama()
+        }
+        val second = fixture.receipt("add and select the second synthetic Ollama account") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic second", key(SECOND)))
+            currentOllama()
+        }
+        fixture.installActivity()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitTag("ollama-usage")
+            assertEquals(listOf(1, 2), requests.toList())
+            val indicator = compose.onNodeWithTag("dashboard-refresh-indicator")
+            indicator.assertDoesNotExist()
+            assertDashboardRefreshAction(compose, enabled = true)
+            compose.onNodeWithTag("ollama-refresh").assertIsEnabled()
+
+            reply = Reply(200, MONTHLY)
+            hold.set(true)
+            try {
+                pullDashboardRefresh(compose)
+                fixture.await("swipe reaches the held balance GET") { requests.size >= 3 }
+                status(R.string.ollama_refreshing)
+                indicator.assertIsDisplayed()
+                compose.onNode(hasAnyAncestor(hasTestTag("dashboard-refresh-indicator")) and
+                    SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
+                assertDashboardRefreshAction(compose, enabled = false)
+                compose.onNodeWithTag("ollama-refresh").assertIsNotEnabled()
+                repeat(2) { pullDashboardRefresh(compose) }
+                assertEquals(listOf(1, 2, 2), requests.toList())
+
+                fixture.select(first)
+                val firstLabel = fixture.context.getString(R.string.ollama_account_label, "Synthetic first")
+                compose.waitUntil(8_000) { compose.onAllNodesWithText(firstLabel).fetchSemanticsNodes().size == 1 }
+                assertSame(OllamaUsage.Refreshing, owner.ollamaUsage.value[second.storage.id])
+                indicator.assertDoesNotExist()
+                assertDashboardRefreshAction(compose, enabled = true)
+                fixture.select(second)
+                status(R.string.ollama_refreshing)
+                indicator.assertIsDisplayed()
+            } finally {
+                release.complete(Unit)
+            }
+            compose.waitUntil(8_000) { compose.onAllNodesWithText("Included monthly quota").fetchSemanticsNodes().size == 1 }
+            indicator.assertDoesNotExist()
+            assertDashboardRefreshAction(compose, enabled = true)
+            compose.onNodeWithTag("ollama-refresh").assertIsEnabled()
+            assertEquals(listOf(1, 2, 2), requests.toList())
+            assertTrue(history(first.storage).isEmpty())
+            assertTrue(history(second.storage).single().balance is OllamaBalance.Monthly)
         }
     }
 
