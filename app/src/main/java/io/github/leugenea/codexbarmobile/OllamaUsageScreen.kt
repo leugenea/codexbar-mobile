@@ -40,7 +40,7 @@ internal fun ollamaFailure(result: OllamaBalanceResult, saved: Boolean): Int = w
 
 @Composable
 internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retiring: Boolean,
-    now: TransportTime?, history: OllamaHistoryView?, openHistory: (() -> Unit)?, refresh: () -> Unit) {
+    now: TransportTime?, history: OllamaHistoryView?, openHistory: (() -> Unit)?, refreshEnabled: Boolean, refresh: () -> Unit) {
     val observation = state as? OllamaUsage.Read
     val read = observation?.result
     val status = when {
@@ -53,8 +53,7 @@ internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retirin
     }
     Column(Modifier.testTag("ollama-usage"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(accountLabel(entry), style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = refresh, enabled = !retiring && state != OllamaUsage.Refreshing &&
-            read != OllamaBalanceResult.Unauthorized, modifier = Modifier.testTag("ollama-refresh")) {
+        OutlinedButton(onClick = refresh, enabled = refreshEnabled, modifier = Modifier.testTag("ollama-refresh")) {
             Text(stringResource(R.string.dashboard_refresh_action))
         }
         if (status != null) Text(stringResource(status), Modifier.testTag("ollama-status").semantics { liveRegion = LiveRegionMode.Polite })

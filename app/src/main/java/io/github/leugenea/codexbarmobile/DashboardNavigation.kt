@@ -22,6 +22,8 @@ import io.github.leugenea.codexbarmobile.account.AccountType
 import io.github.leugenea.codexbarmobile.account.CatalogSnapshot
 import io.github.leugenea.codexbarmobile.auth.AuthState
 import io.github.leugenea.codexbarmobile.history.*
+import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import io.github.leugenea.codexbarmobile.usage.WindowKind
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -123,7 +125,8 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     }
                 } else if (route != DashboardRoute.ACCOUNTS && route != DashboardRoute.ACCOUNT_SETTINGS) {
                     val openAccounts = { selectedRoute = accountsRoute }
-                    DashboardRefresh(route == DashboardRoute.DASHBOARD, state, { controller.readUsage(selection::isCurrent) }) {
+                    DashboardRefresh(route == DashboardRoute.DASHBOARD, UsagePresentation.refreshEnabled(state),
+                        UsagePresentation.refreshing(state), { controller.readUsage(selection::isCurrent) }) {
                         DetailPage(route, header) {
                             when (route) {
                                 DashboardRoute.DASHBOARD -> DashboardScreen(state, openAccounts, owner != null, source, current, authority, observer, selection)
@@ -147,16 +150,20 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                 } else key(ollamaEntry.storage, selectionEpoch) {
                     val state = owner.ollamaUsage.collectAsState().value[ollamaEntry.storage.id]
                     val history = if (canDisplayOllama) rememberOllamaHistory(owner, selection, ollamaEntry.storage, selectionEpoch, state) else null
-                    DetailPage(route, header) {
-                        if (route == DashboardRoute.LOCAL_HISTORY_DETAILS) OllamaLocalHistory(history)
-                        else {
-                            val now = if (canDisplayOllama) ollamaQuotaClock(owner, state) else null
-                            val openHistory: (() -> Unit)? = if (canDisplayOllama) ({
-                                ollamaHistoryEpoch = selectionEpoch
-                                selectedRoute = DashboardRoute.LOCAL_HISTORY_DETAILS
-                            }) else null
-                            OllamaUsageScreen(ollamaEntry, state, ollamaRetiring, now, history, openHistory) {
-                                scope.launch { owner.refreshOllama(selection) }
+                    val refreshing = canDisplayOllama && state == OllamaUsage.Refreshing
+                    val refreshEnabled = canDisplayOllama && !refreshing &&
+                        (state as? OllamaUsage.Read)?.result != OllamaBalanceResult.Unauthorized
+                    val refresh: () -> Unit = { scope.launch { owner.refreshOllama(selection) } }
+                    DashboardRefresh(route == DashboardRoute.DASHBOARD, refreshEnabled, refreshing, refresh) {
+                        DetailPage(route, header) {
+                            if (route == DashboardRoute.LOCAL_HISTORY_DETAILS) OllamaLocalHistory(history)
+                            else {
+                                val now = if (canDisplayOllama) ollamaQuotaClock(owner, state) else null
+                                val openHistory: (() -> Unit)? = if (canDisplayOllama) ({
+                                    ollamaHistoryEpoch = selectionEpoch
+                                    selectedRoute = DashboardRoute.LOCAL_HISTORY_DETAILS
+                                }) else null
+                                OllamaUsageScreen(ollamaEntry, state, ollamaRetiring, now, history, openHistory, refreshEnabled, refresh)
                             }
                         }
                     }
