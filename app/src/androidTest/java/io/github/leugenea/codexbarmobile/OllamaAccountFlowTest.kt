@@ -1,11 +1,13 @@
 package io.github.leugenea.codexbarmobile
 
+import android.content.Context
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
@@ -127,8 +129,8 @@ class OllamaAccountFlowTest {
             awaitTag("ollama-usage")
             compose.onNodeWithText("37.5% used").assertExists()
             compose.onNodeWithTag("ollama-current-WEEKLY-no-info").assertExists()
-            compose.onNodeWithText("Session quota").assertExists()
-            compose.onNodeWithText("Weekly quota").assertExists()
+            compose.onNodeWithText("Five-hour window").assertExists()
+            compose.onNodeWithText("Weekly window").assertExists()
             awaitTag("ollama-current-SESSION-reset-relative")
             compose.onNodeWithTag("ollama-current-WEEKLY-reset-relative").assertDoesNotExist()
             compose.onNodeWithText("Purchased credits").assertExists()
@@ -179,7 +181,7 @@ class OllamaAccountFlowTest {
             assertEquals(6, requests.size)
             status(R.string.ollama_refresh_prompt)
             reply = Reply(429)
-            click("ollama-refresh")
+            refreshFromAccessibility()
             status(R.string.ollama_rate_limited)
             assertDashboardRefreshAction(compose, enabled = true)
             compose.onNodeWithTag("dashboard-refresh-indicator").assertDoesNotExist()
@@ -189,7 +191,7 @@ class OllamaAccountFlowTest {
             compose.onNodeWithTag("dashboard-refresh").assertDoesNotExist()
             closeHistory()
             reply = Reply(200, MONTHLY)
-            click("ollama-refresh")
+            refreshFromAccessibility()
             compose.waitUntil(8_000) { compose.onAllNodesWithText("Included monthly quota").fetchSemanticsNodes().size == 1 }
             openHistory()
             awaitTag("ollama-history-details-toggle")
@@ -199,7 +201,7 @@ class OllamaAccountFlowTest {
             compose.onNodeWithTag("ollama-history-SESSION-title").assertDoesNotExist()
             closeHistory()
             reply = Reply(401)
-            click("ollama-refresh")
+            refreshFromAccessibility()
             status(R.string.ollama_saved_unauthorized)
             assertEquals(listOf(1, 1, 1), requests.takeLast(3))
             assertTrue(history(first.storage).single().balance is OllamaBalance.Monthly)
@@ -211,7 +213,7 @@ class OllamaAccountFlowTest {
             assertEquals(codexBeforeRefresh, fixture.bytes(fixture.a))
             assertEquals(first.storage.id, fixture.catalog.snapshot().selected)
             assertEncrypted(first, FIRST)
-            compose.onNodeWithTag("ollama-refresh").assertIsNotEnabled()
+            assertNoStandaloneRefresh()
             assertDashboardRefreshAction(compose, enabled = false)
             pullDashboardRefresh(compose)
             compose.onNodeWithTag("dashboard-refresh-indicator").assertDoesNotExist()
@@ -242,7 +244,7 @@ class OllamaAccountFlowTest {
         }
     }
 
-    @Test fun pullRefreshReadsOnlySelectedOllamaAndClearsItsIndicator() {
+    @Test fun swipeAndAccessibleRefreshReadOnlySelectedOllamaAndClearItsIndicator() {
         fixture.prepare(entries = 0)
         val release = CompletableDeferred<Unit>()
         val hold = AtomicBoolean(false)
@@ -263,7 +265,7 @@ class OllamaAccountFlowTest {
             val indicator = compose.onNodeWithTag("dashboard-refresh-indicator")
             indicator.assertDoesNotExist()
             assertDashboardRefreshAction(compose, enabled = true)
-            compose.onNodeWithTag("ollama-refresh").assertIsEnabled()
+            assertNoStandaloneRefresh()
 
             reply = Reply(200, MONTHLY)
             hold.set(true)
@@ -275,7 +277,7 @@ class OllamaAccountFlowTest {
                 compose.onNode(hasAnyAncestor(hasTestTag("dashboard-refresh-indicator")) and
                     SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
                 assertDashboardRefreshAction(compose, enabled = false)
-                compose.onNodeWithTag("ollama-refresh").assertIsNotEnabled()
+                assertNoStandaloneRefresh()
                 repeat(2) { pullDashboardRefresh(compose) }
                 assertEquals(listOf(1, 2, 2), requests.toList())
 
@@ -294,11 +296,144 @@ class OllamaAccountFlowTest {
             compose.waitUntil(8_000) { compose.onAllNodesWithText("Included monthly quota").fetchSemanticsNodes().size == 1 }
             indicator.assertDoesNotExist()
             assertDashboardRefreshAction(compose, enabled = true)
-            compose.onNodeWithTag("ollama-refresh").assertIsEnabled()
+            assertNoStandaloneRefresh()
             assertEquals(listOf(1, 2, 2), requests.toList())
             assertTrue(history(first.storage).isEmpty())
             assertTrue(history(second.storage).single().balance is OllamaBalance.Monthly)
+
+            val action = dashboardRefreshAction()
+            reply = Reply(200, LEGACY)
+            hold.set(false)
+            compose.runOnIdle { assertTrue(action()) }
+            compose.waitUntil(8_000) { compose.onAllNodesWithText("37.5% used").fetchSemanticsNodes().size == 1 }
+            indicator.assertDoesNotExist()
+            assertDashboardRefreshAction(compose, enabled = true)
+            assertEquals(listOf(1, 2, 2, 2), requests.toList())
+            assertTrue(history(first.storage).isEmpty())
+            assertTrue(history(second.storage).last().balance is OllamaBalance.Legacy)
         }
+    }
+
+    @Test fun visualParityCapturesActualCardsClosedPickersAndAccountsRows() {
+        val device = HistoryAcceptanceSettings()
+        fixture.prepare(entries = 1)
+        reply = Reply(200, LEGACY.replace("\"balance_usd\":0", "\"balance_usd\":7.25"))
+        fixture.ollamaRead = client::await
+        fixture.aTransport.inventoryBody = """{"available_count":1,"credits":[{"reset_type":"codex_rate_limits",
+            "status":"available","expires_at":"2027-01-15T09:00:00Z"}]}"""
+        val owner = fixture.start()
+        val ollama = fixture.receipt("add a synthetic Ollama account for both provider routes") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic Ollama", key(FIRST)))
+            currentOllama()
+        }
+        fixture.installActivity()
+        val preferences = fixture.context.getSharedPreferences(BACKGROUND_REFRESH_TIP_PREFS, Context.MODE_PRIVATE)
+        val previous = preferences.all[BACKGROUND_REFRESH_TIP_DISMISSED] as? Boolean
+        try {
+            assertTrue(preferences.edit().remove(BACKGROUND_REFRESH_TIP_DISMISSED).commit())
+            for (narrow in listOf(false, true)) {
+                if (narrow) device.narrowPhone()
+                val font = if (narrow) 2f else 1f
+                for (dark in listOf(false, true)) {
+                    device.apply(dark, font)
+                    val configuration = "${if (narrow) "narrow" else "normal"}-${if (dark) "dark" else "light"}"
+                    val prefix = "provider-parity-$configuration"
+                    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                        device.observe(compose, scenario, landscape = false, dark = dark, font = font)
+                        awaitTag("ollama-usage")
+                        val layout = HistoryAcceptanceCapture(compose)
+                        val header = layout.layout(compose.onNodeWithTag("route-title"))
+                        val widthDp = compose.onRoot().fetchSemanticsNode().boundsInRoot.width / header.layoutInput.density.density
+                        assertEquals(font, header.layoutInput.density.fontScale, 0f)
+                        if (narrow) assertEquals(320f, widthDp, 3f) else assertTrue(widthDp > 323f)
+                        assertNoStandaloneRefresh()
+                        val tip = compose.onNodeWithTag("background-refresh-tip-copy")
+                            .assertTextEquals(fixture.context.getString(R.string.background_refresh_tip))
+                        tip.assertIsDisplayed()
+                        captureClosedPicker(prefix, "ollama", "Synthetic Ollama · Ollama Cloud")
+                        val purchased = captureDetailsCard(prefix, "ollama-purchased-credits", "Purchased credits", "ollama-purchased-balance")
+                        compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 7.25 USD")
+
+                        compose.onNodeWithTag("account-picker").performScrollTo()
+                        pick(fixture.a)
+                        fixture.phase(fixture.runtime(fixture.a), ConnectionPhase.OBSERVED)
+                        awaitTag("dashboard")
+                        compose.onNodeWithTag("background-refresh-tip-copy").assertTextEquals(fixture.context.getString(R.string.background_refresh_tip))
+                        captureClosedPicker(prefix, "codex", "Codex (Synthetic A)")
+                        val banked = captureDetailsCard(prefix, "banked-disclosure", "Banked resets (1)", "banked-disclosure-status")
+                        assertEquals(banked, purchased)
+                        compose.onNodeWithTag("banked-disclosure-item-0").assertIsDisplayed()
+
+                        compose.onNodeWithTag("open-drawer").performScrollTo()
+                        openAccounts(compose)
+                        val codexRow = assertAccountRow(fixture.a, "Codex (Synthetic A)")
+                        val ollamaRow = assertAccountRow(ollama, "Ollama Cloud (Synthetic Ollama)")
+                        assertEquals(codexRow.first, ollamaRow.first)
+                        assertTrue(codexRow.second.bottom <= ollamaRow.second.top)
+                        assertPlatformScreenshot(compose, "$prefix-accounts", "account-row-icon",
+                            decorativeAccountIcon("account-row-icon", "account-row-${ollama.storage.id}"))
+                        // Fixture selection is reset for the next Activity launch; Accounts itself must not select.
+                        assertEquals(fixture.a.storage.id, fixture.catalog.snapshot().selected)
+                        fixture.select(ollama)
+                    }
+                }
+            }
+        } finally {
+            try { device.restore() } finally {
+                val edit = preferences.edit()
+                if (previous == null) edit.remove(BACKGROUND_REFRESH_TIP_DISMISSED)
+                else edit.putBoolean(BACKGROUND_REFRESH_TIP_DISMISSED, previous)
+                assertTrue(edit.commit())
+            }
+        }
+    }
+
+    private fun captureClosedPicker(prefix: String, provider: String, label: String) {
+        compose.onNodeWithTag("account-picker-menu").assertDoesNotExist()
+        val picker = compose.onNodeWithTag("account-picker").assertHasClickAction()
+            .assertContentDescriptionEquals(fixture.context.getString(R.string.account_picker_current, label)).fetchSemanticsNode()
+        val density = HistoryAcceptanceCapture(compose).layout(compose.onNodeWithTag("route-title")).layoutInput.density.density
+        assertTrue(picker.size.width >= 48 * density && picker.size.height >= 48 * density)
+        val icon = decorativeAccountIcon("account-picker-icon", "account-picker")
+        val bounds = icon.fetchSemanticsNode().boundsInRoot
+        assertEquals(20 * density, bounds.width, 1f)
+        assertEquals(20 * density, bounds.height, 1f)
+        assertPlatformScreenshot(compose, "$prefix-$provider-picker", "account-picker-icon", icon)
+    }
+
+    private fun captureDetailsCard(prefix: String, tag: String, title: String, detailTag: String): Pair<Float, Float> {
+        compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertHasNoClickAction()
+        val heading = compose.onNodeWithTag("$tag-title").assertTextEquals(title)
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        val capture = HistoryAcceptanceCapture(compose)
+        val headingLayout = capture.layout(heading)
+        val detailLayout = capture.layout(compose.onNodeWithTag(detailTag))
+        assertPlatformScreenshot(compose, "$prefix-$tag", "$tag-title")
+        return headingLayout.layoutInput.style.fontSize.value to detailLayout.layoutInput.style.fontSize.value
+    }
+
+    private fun assertAccountRow(entry: CatalogEntry, label: String): Pair<Float, Rect> {
+        val tag = "account-row-${entry.storage.id}"
+        val row = compose.onNodeWithTag(tag).assertIsDisplayed().assertHasClickAction().assertTextEquals(label).fetchSemanticsNode()
+        val descendant = hasAnyAncestor(hasTestTag(tag))
+        val icon = decorativeAccountIcon("account-row-icon", tag).fetchSemanticsNode()
+        val text = compose.onNode(hasTestTag("account-row-label") and descendant, useUnmergedTree = true)
+        val layout = HistoryAcceptanceCapture(compose).layout(text)
+        val size = 24 * layout.layoutInput.density.density
+        assertEquals(size, icon.boundsInRoot.width, 1f)
+        assertEquals(size, icon.boundsInRoot.height, 1f)
+        assertTrue(icon.boundsInRoot.right < text.fetchSemanticsNode().boundsInRoot.left)
+        assertEquals(row.boundsInRoot.center.y, icon.boundsInRoot.center.y, 1f)
+        return layout.layoutInput.style.fontSize.value to row.boundsInRoot
+    }
+
+    private fun decorativeAccountIcon(tag: String, parentTag: String): SemanticsNodeInteraction {
+        val descendant = hasAnyAncestor(hasTestTag(parentTag))
+        compose.onAllNodes(descendant and hasText("O"), useUnmergedTree = true).assertCountEquals(0)
+        val icon = compose.onNode(hasTestTag(tag) and descendant, useUnmergedTree = true)
+            .assertIsDisplayed().assertHasNoClickAction()
+        assertFalse(icon.fetchSemanticsNode().config.contains(SemanticsProperties.ContentDescription))
+        return icon
     }
 
     @Test fun confirmedRemovalAndOrphanCleanupDeleteOnlyExactTypedKeysAfterInterruption() {
@@ -560,19 +695,19 @@ class OllamaAccountFlowTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitTag("ollama-history-unavailable")
             compose.onNodeWithTag("ollama-history-empty").assertDoesNotExist()
-            click("ollama-refresh")
+            refreshFromAccessibility()
             awaitTag("ollama-history-write-failed")
             compose.onNodeWithText("37.5% used").assertExists()
             assertTrue(historyDirectory(address).delete())
             reply = Reply(200, PERIOD_ONLY)
-            click("ollama-refresh")
+            refreshFromAccessibility()
             openHistory()
             awaitTag("ollama-history-no-amounts")
             compose.onNodeWithTag("ollama-history-details-toggle").assertExists()
             compose.onNodeWithTag("ollama-history-SESSION-title").assertDoesNotExist()
             closeHistory()
             reply = Reply(200, LEGACY)
-            click("ollama-refresh")
+            refreshFromAccessibility()
             awaitTag("ollama-current-SESSION-pace")
             compose.onNodeWithTag("ollama-history-unavailable").assertDoesNotExist()
             compose.onNodeWithTag("ollama-history-write-failed").assertDoesNotExist()
@@ -723,11 +858,11 @@ class OllamaAccountFlowTest {
                 "session":{"remaining_percent":25,"resets_at":"2027-01-15T10:30:00Z"},
                 "weekly":{"remaining_percent":75,"resets_at":"2027-01-18T20:00:00Z"}
                 },"purchased":{"balance_usd":0}}""")
-            scrollToClick("ollama-refresh")
+            refreshFromAccessibility()
             awaitTag("$weekly-pace")
             val legend = fixture.context.getString(R.string.history_chart_legend)
             compose.waitUntil(8_000) { compose.onAllNodes(hasTestTag("$weekly-plot") and hasContentDescription(legend)).fetchSemanticsNodes().size == 1 }
-            for ((tag, title, used) in listOf(Triple(session, "Session quota", 75), Triple(weekly, "Weekly quota", 25))) {
+            for ((tag, title, used) in listOf(Triple(session, "Five-hour window", 75), Triple(weekly, "Weekly window", 25))) {
                 val card = hasAnyAncestor(hasTestTag("$tag-card"))
                 val heading = hasAnyAncestor(hasTestTag("$tag-heading"))
                 compose.onNode(hasTestTag("$tag-title") and card and heading).assertTextEquals(title)
@@ -759,7 +894,7 @@ class OllamaAccountFlowTest {
             openHistory()
             compose.onNodeWithTag("route-title").assertTextEquals("Local quota history")
             compose.onNodeWithTag("ollama-usage").assertDoesNotExist()
-            compose.onNodeWithTag("ollama-refresh").assertDoesNotExist()
+            assertNoStandaloneRefresh()
             for (metric in listOf("SESSION", "WEEKLY", "PURCHASED")) {
                 compose.onNodeWithTag("ollama-history-$metric-title").performScrollTo().assertIsDisplayed()
             }
@@ -787,7 +922,7 @@ class OllamaAccountFlowTest {
                 "session":{"remaining_percent":25},
                 "weekly":{"remaining_percent":101,"resets_at":"2027-01-18T20:00:00Z"}
                 }}""")
-            scrollToClick("ollama-refresh")
+            refreshFromAccessibility()
             awaitTag("$weekly-no-info")
             compose.onNodeWithTag("$session-percent").assertTextEquals("75% used")
             compose.onNodeWithTag("$session-reset-relative").assertDoesNotExist()
@@ -849,6 +984,23 @@ class OllamaAccountFlowTest {
                 pixels.sample("gap in measured usage", position(0.375, trendIntercept + 0.15), colors.primary.toArgb(), false)
             } else assertEquals("No trend for a singleton", 0, trendHits)
         } finally { bitmap.recycle() }
+    }
+
+    private fun assertNoStandaloneRefresh() {
+        val refresh = fixture.context.getString(R.string.dashboard_refresh_action)
+        compose.onNodeWithTag("ollama-refresh", useUnmergedTree = true).assertDoesNotExist()
+        compose.onAllNodes(hasText(refresh) and hasClickAction()).assertCountEquals(0)
+    }
+
+    private fun dashboardRefreshAction(): () -> Boolean {
+        assertDashboardRefreshAction(compose, enabled = true)
+        return compose.onNodeWithTag("dashboard-refresh").fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].single().action
+    }
+
+    private fun refreshFromAccessibility() {
+        val refresh = dashboardRefreshAction()
+        compose.runOnIdle { assertTrue(refresh()) }
     }
 
     private fun manualRefresh() = fixture.receipt("selected manual refresh") {

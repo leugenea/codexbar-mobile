@@ -1,5 +1,6 @@
 package io.github.leugenea.codexbarmobile
 
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.view.WindowManager
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -13,21 +14,26 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Full-display platform capture, not a Compose-only image or a Recents thumbnail. */
-internal fun assertPlatformScreenshot(compose: ComposeTestRule, name: String, tag: String) {
-    val node = compose.onNodeWithTag(tag).assertIsDisplayed()
+internal fun assertPlatformScreenshot(compose: ComposeTestRule, name: String, tag: String,
+    referenceNode: SemanticsNodeInteraction = compose.onNodeWithTag(tag)) {
+    val node = referenceNode.assertIsDisplayed()
     val semantics = node.fetchSemanticsNode()
     val view = (semantics.root as ViewRootForTest).view
     val location = IntArray(2)
-    compose.runOnUiThread {
+    val viewport = compose.runOnUiThread {
         assertTrue("$name root is attached", view.isAttachedToWindow)
         val flags = (view.rootView.layoutParams as WindowManager.LayoutParams).flags
         assertEquals("$name window permits capture", 0, flags and WindowManager.LayoutParams.FLAG_SECURE)
         view.getLocationOnScreen(location)
+        val resources = view.resources
+        val config = resources.configuration
+        val dark = config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        "rootWidthDp=${view.width / resources.displayMetrics.density}\nfontScale=${config.fontScale}\ndark=$dark"
     }
     val bounds = semantics.boundsInRoot
     val left = location[0] + bounds.left.roundToInt()
     val top = location[1] + bounds.top.roundToInt()
-    // An independently registered native label is the reference. Checking its ink
+    // An independently registered native label or icon is the reference. Checking its ink
     // separately prevents a blank/solid screenshot from passing on background alone.
     val reference = node.captureToImage().asAndroidBitmap()
     var screenshot: Bitmap? = null
@@ -69,7 +75,7 @@ internal fun assertPlatformScreenshot(compose: ComposeTestRule, name: String, ta
                     check(image.compress(Bitmap.CompressFormat.PNG, 100, stream))
                 }
             }
-            File(directory, "screen-capture-$name.txt").writeText("source=UiAutomation.takeScreenshot()\nreferenceTag=$tag\n$last\nnotRecentsEvidence=true\n")
+            File(directory, "screen-capture-$name.txt").writeText("source=UiAutomation.takeScreenshot()\nreferenceTag=$tag\n$viewport\n$last\nnotRecentsEvidence=true\n")
         } finally {
             screenshot?.recycle()
             reference.recycle()

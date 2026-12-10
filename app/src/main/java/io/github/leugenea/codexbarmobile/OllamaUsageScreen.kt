@@ -40,7 +40,7 @@ internal fun ollamaFailure(result: OllamaBalanceResult, saved: Boolean): Int = w
 
 @Composable
 internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retiring: Boolean,
-    now: TransportTime?, history: OllamaHistoryView?, openHistory: (() -> Unit)?, refreshEnabled: Boolean, refresh: () -> Unit) {
+    now: TransportTime?, history: OllamaHistoryView?, openHistory: (() -> Unit)?) {
     val observation = state as? OllamaUsage.Read
     val read = observation?.result
     val status = when {
@@ -53,10 +53,8 @@ internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retirin
     }
     Column(Modifier.testTag("ollama-usage"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(accountLabel(entry), style = MaterialTheme.typography.titleMedium)
-        OutlinedButton(onClick = refresh, enabled = refreshEnabled, modifier = Modifier.testTag("ollama-refresh")) {
-            Text(stringResource(R.string.dashboard_refresh_action))
-        }
         if (status != null) Text(stringResource(status), Modifier.testTag("ollama-status").semantics { liveRegion = LiveRegionMode.Polite })
+        if (!retiring) BackgroundRefreshTip()
         if (openHistory != null) TextButton(onClick = openHistory, modifier = Modifier.testTag("ollama-open-history")) {
             Text(stringResource(R.string.ollama_history_title))
         }
@@ -125,7 +123,7 @@ private fun OllamaPercentageCards(balance: OllamaBalance.Legacy?, observed: Tran
         }
         val used = window?.remainingPercent?.let { UsagePresentation.decimal(ollamaUsedPercent(it), time.locale) }
         val tag = "ollama-current-${metric.name}"
-        val title = if (metric == OllamaMetric.SESSION) R.string.ollama_session else R.string.ollama_weekly
+        val title = if (metric == OllamaMetric.SESSION) R.string.live_five_hour else R.string.live_weekly
         PercentageQuotaCard(title, used, reset,
             pace?.let { compactPaceLabel(it.delta, time) }, "$tag-card", tag, tag) {
             if (chart == null) {
@@ -171,8 +169,9 @@ private fun OllamaMoneyCards(balance: OllamaBalance, time: PhoneTimeConfiguratio
         OllamaField(R.string.ollama_period_from, timestamp(balance.periodFromInclusive))
         OllamaField(R.string.ollama_period_until, timestamp(balance.periodUntilExclusive))
     }
-    OllamaFactsCard(R.string.ollama_purchased) {
-        OllamaField(R.string.ollama_balance, amount(balance.purchasedBalanceUsd))
+    val purchased = stringResource(R.string.ollama_field, stringResource(R.string.ollama_balance), amount(balance.purchasedBalanceUsd))
+    UsageDetailsCard(stringResource(R.string.ollama_purchased), "ollama-purchased-credits") {
+        Text(purchased, Modifier.testTag("ollama-purchased-balance"))
     }
 }
 
