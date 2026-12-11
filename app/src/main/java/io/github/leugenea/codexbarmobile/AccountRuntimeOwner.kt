@@ -715,11 +715,10 @@ internal class AccountRuntimeOwner(
     private fun commitOllamaReplacement(metadata: AccountCatalog, attempt: OllamaRecoveryAttempt, key: SensitiveValue,
         result: OllamaBalanceResult.Available, waiter: Job): OllamaRecoveryResult {
         val address = attempt.address
-        // A prior catalog sync may not have settled (including an earlier pause recovery).
-        try { metadata.confirmAddition() } catch (_: Exception) { return OllamaRecoveryResult.KeyKept }
+        if (!metadata.permitsOllamaRecovery(address)) return OllamaRecoveryResult.KeyKept
         var retired: OllamaFlight? = null
         val write = artifacts.ollamaSlot(address).replace(key) {
-            if (!canRecoverOllama(metadata, attempt) || !metadata.permitsOllamaHistory(address) ||
+            if (!canRecoverOllama(metadata, attempt) || !metadata.permitsOllamaRecovery(address) ||
                 !waiter.isActive || ollamaRecoveries[address] !== attempt || !attempt.admitCommit()) false
             else {
                 // No suspension on the mutation lane between detaching the exact flight and settling the file.
@@ -747,7 +746,7 @@ internal class AccountRuntimeOwner(
     }
 
     private fun resumeOllamaBackground(metadata: AccountCatalog, address: AccountStorage): Boolean {
-        // A catalog rename can also precede a failure; the second call confirms before writing again.
+        // Retry only this address's pause clear, never a catalog mutation left by a callback.
         repeat(2) {
             try { return metadata.resumeOllamaBackground(address) } catch (_: Exception) { /* Exact address only. */ }
         }

@@ -60,6 +60,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class OllamaAccountFlowTest {
@@ -1215,6 +1216,77 @@ class OllamaAccountFlowTest {
             entered.complete(Unit)
             release.await()
         }
+    }
+
+    @Test fun heldKeyRecoveryCannotReconcileUnconfirmedSelectionWhenRevoked() {
+        fixture.prepare(entries = 0)
+        val failSelectionSync = AtomicBoolean()
+        val duringUnexpectedSync = AtomicReference<(() -> Unit)?>()
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") }, beforeDirectorySync = {
+            if (failSelectionSync.compareAndSet(true, false)) throw IOException()
+            duringUnexpectedSync.getAndSet(null)?.invoke()
+        })
+        val gate = RecoveryGate()
+        fixture.ollamaRead = { token ->
+            val result = client.await(token)
+            if (token.matches(REPLACEMENT)) gate.hold()
+            result
+        }
+        val owner = fixture.start()
+        val (target, selected) = addRecoveryAccounts(owner)
+        val original = fixture.catalog.snapshots.value
+        val epoch = fixture.catalog.selectionEpoch.value
+        val usage = owner.ollamaUsage.value
+        val keyFile = File(slot(target.storage).directory, "key.bin")
+        val ciphertext = keyFile.readBytes()
+        val disk = CatalogFile(File(fixture.directory.canonicalFile, "account-catalog"))
+        val pending = original.copy(selected = target.storage.id)
+
+        fixture.receipt("held key validation encounters an installed, unconfirmed selection") {
+            coroutineScope {
+                val attempt = captureRecovery(owner, target.storage)
+                gate.arm()
+                val recovery = async { owner.replaceOllamaKey(attempt, key(REPLACEMENT)) }
+                try {
+                    gate.entered.await()
+                    failSelectionSync.set(true)
+                    assertFalse("Selection's own directory sync must fail after rename", owner.select(target.storage.id))
+                    assertEquals(pending, disk.read()) // A raw read cannot supply the missing sync.
+                    assertEquals(selected.storage.id, fixture.catalog.snapshots.value.selected)
+                    assertSame(epoch, fixture.catalog.selectionEpoch.value)
+                    // The old path reaches this cutpoint before its final guard. Revoke in the hook
+                    // before fsync returns, without waiting for a call the corrected path must not make.
+                    duringUnexpectedSync.set { attempt.close(); recovery.cancel() }
+                    gate.release.complete(Unit)
+                    recovery.join()
+                    assertSame("Recovery must not publish the unrelated selection", original, fixture.catalog.snapshots.value)
+                    assertSame(epoch, fixture.catalog.selectionEpoch.value)
+                    assertNotNull("Recovery must not attempt unrelated catalog sync", duringUnexpectedSync.get())
+                    assertEquals(OllamaRecoveryResult.KeyKept, recovery.await())
+                } finally {
+                    duringUnexpectedSync.set(null)
+                    failSelectionSync.set(false)
+                    attempt.close()
+                    gate.release.complete(Unit)
+                }
+            }
+        }
+        verifyHeldRecovery(owner, target.storage, gate, "revoked caller with unrelated selection still uncertain") { dismiss, cancel ->
+            dismiss(); cancel()
+        }
+        assertSame(original, fixture.catalog.snapshots.value)
+        assertSame(epoch, fixture.catalog.selectionEpoch.value)
+        assertSame(usage, owner.ollamaUsage.value)
+        assertEquals(pending, disk.read())
+        assertTrue("The exact old ciphertext is unchanged", keyFile.readBytes().contentEquals(ciphertext))
+        assertEncrypted(target, FIRST)
+
+        fixture.receipt("explicit selection owner can settle the installed selection") {
+            assertTrue(owner.select(target.storage.id))
+        }
+        assertEquals(pending, fixture.catalog.snapshots.value)
+        assertNotSame(epoch, fixture.catalog.selectionEpoch.value)
+        assertTrue("Selection settles without replacing the credential", keyFile.readBytes().contentEquals(ciphertext))
     }
 
     @Test fun checkedReplacementSurvivesCatalogUncertaintyAndRetrySettlesOnlyItsPause() {

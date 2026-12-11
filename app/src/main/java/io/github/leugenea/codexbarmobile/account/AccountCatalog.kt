@@ -43,6 +43,8 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     private var state = initial
     private enum class Uncertainty { NONE, REQUIRED_IDENTITY, OPTIONAL_METADATA, PEER_SAFE }
     private var uncertainty = Uncertainty.NONE
+    private class PendingOllamaResume(val address: AccountStorage, val expected: CatalogSnapshot)
+    private var pendingOllamaResume: PendingOllamaResume? = null
     private val published = MutableStateFlow(initial)
     val snapshots: StateFlow<CatalogSnapshot> = published
     private val epochs = MutableStateFlow(Any())
@@ -203,24 +205,48 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
 
     /** No new Ollama history access from an uncertain catalog replacement. */
     @Synchronized fun permitsOllamaHistory(address: AccountStorage): Boolean =
-        (uncertainty == Uncertainty.NONE || uncertainty == Uncertainty.OPTIONAL_METADATA) &&
-            address.type == AccountType.OLLAMA_CLOUD && entry(address.id)?.storage == address &&
+        (uncertainty == Uncertainty.NONE || uncertainty == Uncertainty.OPTIONAL_METADATA) && hasOllamaAddress(address)
+
+    /** Read-only admission: recovery must not reconcile another operation's catalog write. */
+    @Synchronized fun permitsOllamaRecovery(address: AccountStorage): Boolean =
+        (uncertainty == Uncertainty.NONE || pendingOllamaResume?.address == address) && hasOllamaAddress(address)
+
+    private fun hasOllamaAddress(address: AccountStorage): Boolean =
+        address.type == AccountType.OLLAMA_CLOUD && entry(address.id)?.storage == address &&
             state.physicalDeletions.none { it.entry == address.id }
 
-    @Synchronized fun pauseOllamaBackground(address: AccountStorage) { setOllamaBackgroundPaused(address, true) }
-
-    @Synchronized fun resumeOllamaBackground(address: AccountStorage): Boolean = setOllamaBackgroundPaused(address, false)
-
-    private fun setOllamaBackgroundPaused(address: AccountStorage, paused: Boolean): Boolean {
+    @Synchronized fun pauseOllamaBackground(address: AccountStorage) {
         confirmCommit()
-        if (!permitsOllamaHistory(address)) return false
+        if (permitsOllamaHistory(address)) setOllamaBackgroundPaused(address, true)
+    }
+
+    @Synchronized fun resumeOllamaBackground(address: AccountStorage): Boolean {
+        if (!permitsOllamaRecovery(address)) return false
+        if (!confirmOllamaResume(address) || uncertainty != Uncertainty.NONE || !hasOllamaAddress(address)) return false
+        setOllamaBackgroundPaused(address, false)
+        return true
+    }
+
+    /** After key admission, settle only the exact prior pause clear (or its unchanged predecessor). */
+    private fun confirmOllamaResume(address: AccountStorage): Boolean {
+        val pending = pendingOllamaResume ?: return uncertainty == Uncertainty.NONE
+        if (pending.address != address) return false
+        val observed = file.read()
+        if (pendingOllamaResume !== pending || (observed != pending.expected && observed != state)) return false
+        file.sync()
+        // Do not publish a stale readback if a callback already reconciled or superseded it.
+        if (pendingOllamaResume !== pending) return false
+        settleCommit(observed)
+        return true
+    }
+
+    private fun setOllamaBackgroundPaused(address: AccountStorage, paused: Boolean) {
         val entry = requireNotNull(entry(address.id))
         if (entry.ollamaBackgroundPaused != paused) {
             commit(state.copy(entries = state.entries.map {
                 if (it == entry) it.copy(ollamaBackgroundPaused = paused) else it
-            }), Uncertainty.PEER_SAFE, readback = true)
+            }), Uncertainty.PEER_SAFE, readback = true, ollamaResume = address.takeUnless { paused })
         }
-        return true
     }
 
     @Synchronized fun beginHistoryFreeDeletion(address: AccountStorage): CatalogDeletion? {
@@ -343,7 +369,7 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         if (type == AccountType.CODEX) Uncertainty.REQUIRED_IDENTITY else Uncertainty.PEER_SAFE
 
     private fun commit(next: CatalogSnapshot, onFailure: Uncertainty = Uncertainty.REQUIRED_IDENTITY,
-        readback: Boolean = false) {
+        readback: Boolean = false, ollamaResume: AccountStorage? = null) {
         // Never overwrite an uncertain replacement from stale memory.
         check(uncertainty == Uncertainty.NONE)
         try {
@@ -354,8 +380,13 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         }
         catch (failure: Exception) {
             uncertainty = onFailure
+            // Give an exact pause clear retry authority only over its candidate or unchanged predecessor.
+            val pending = ollamaResume?.let { PendingOllamaResume(it, next) }
+            pendingOllamaResume = pending
             try {
                 val observed = file.read()
+                if (pendingOllamaResume === pending && pending != null && observed != next && observed != state)
+                    pendingOllamaResume = null
                 // Peer-safe operations retain the last confirmed binding until durability is confirmed.
                 if (onFailure == Uncertainty.REQUIRED_IDENTITY) state = observed
             } catch (_: Exception) { /* Fenced until confirmed readback. */ }
@@ -379,8 +410,13 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         if (uncertainty == Uncertainty.NONE) return
         val confirmed = file.read()
         file.sync()
+        settleCommit(confirmed)
+    }
+
+    private fun settleCommit(confirmed: CatalogSnapshot) {
         state = confirmed
         uncertainty = Uncertainty.NONE
+        pendingOllamaResume = null
         publishConfirmed(confirmed)
     }
 
