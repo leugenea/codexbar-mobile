@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797014183954,
+  "lastUpdate": 1797014186257,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -9409,6 +9409,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/fe31b205986dfd89dc297ca074ce8b8ba8fb6aea"
         },
         "date": 1797006435356,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4c91a93f572d91763b8eb123cca7184993a793a5",
+          "message": "feat: share saved-account settings and rename (#325)",
+          "timestamp": "2026-12-11T21:35:43+03:00",
+          "tree_id": "af26b42bbbc9d2da886c3769a9b4b23930a18dcc",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/4c91a93f572d91763b8eb123cca7184993a793a5"
+        },
+        "date": 1797014186041,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
