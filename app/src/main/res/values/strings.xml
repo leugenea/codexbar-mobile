@@ -470,7 +470,14 @@
     <string name="ollama_name_conflict">This local name is already used by an Ollama Cloud account.</string>
     <string name="ollama_add_storage_failed">Could not save this account. Check your saved accounts before trying again.</string>
     <string name="ollama_invalid_key">Ollama rejected this API key. Check it and try again.</string>
-    <string name="ollama_saved_unauthorized">Ollama rejected the saved API key. Remove this account and add it again with a valid key.</string>
+    <string name="ollama_saved_unauthorized">Ollama rejected the saved API key. Replace it in account settings to keep your history.</string>
+    <string name="ollama_replace_key">Replace API key</string>
+    <string name="ollama_key_verifying">Verifying new API key…</string>
+    <string name="ollama_key_replaced">API key replaced.</string>
+    <string name="ollama_key_kept">Could not save the new API key. The saved key was not changed.</string>
+    <string name="ollama_old_key_unconfirmed">The previous API key is active, but its storage could not be confirmed.</string>
+    <string name="ollama_new_key_unconfirmed">The new API key is active, but its storage could not be confirmed.</string>
+    <string name="ollama_resume_unconfirmed">The new API key is saved. Background refresh recovery could not be confirmed. Retry in account settings.</string>
     <string name="ollama_rate_limited">Ollama is limiting requests. Try again later.</string>
     <string name="ollama_balance_unavailable">Ollama did not return usable quota data.</string>
     <string name="ollama_read_failed">Could not read quota data from Ollama.</string>

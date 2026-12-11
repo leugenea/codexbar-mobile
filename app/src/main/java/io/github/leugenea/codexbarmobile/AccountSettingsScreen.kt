@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsPropertyKey
@@ -13,6 +14,10 @@ import androidx.compose.ui.unit.dp
 import io.github.leugenea.codexbarmobile.account.AccountDisplayName
 import io.github.leugenea.codexbarmobile.account.CatalogEntry
 import io.github.leugenea.codexbarmobile.auth.AuthState
+import io.github.leugenea.codexbarmobile.ollama.OllamaRecoveryAttempt
+import io.github.leugenea.codexbarmobile.ollama.OllamaRecoveryResult
+import io.github.leugenea.codexbarmobile.ollama.isOllamaKey
+import io.github.leugenea.codexbarmobile.ollama.toOllamaKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -40,7 +45,7 @@ internal fun AccountSettingsScreen(state: ConnectionState, controller: Connectio
 
 @Composable
 internal fun OllamaAccountSettings(entry: CatalogEntry, owner: AccountRuntimeOwner, operations: CoroutineScope, exporter: HistoryExporter,
-    importer: HistoryImporter, historyAvailable: Boolean, removed: () -> Unit) {
+    importer: HistoryImporter, historyAvailable: Boolean, removed: () -> Unit, screenCurrent: () -> Boolean) {
     val address = entry.storage
     var confirming by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
@@ -62,6 +67,7 @@ internal fun OllamaAccountSettings(entry: CatalogEntry, owner: AccountRuntimeOwn
         })
     }) {
         Text(stringResource(R.string.account_type_ollama))
+        OllamaRecoveryAction(entry, owner, available && !renaming, screenCurrent)
         OutlinedButton(onClick = { confirming = true }, enabled = !removing, modifier = Modifier.testTag("remove-account")) {
             Text(stringResource(R.string.account_remove))
         }
@@ -115,10 +121,8 @@ private fun AccountSignIn(state: ConnectionState, controller: ConnectionControll
     }
     if (state.phase !in setOf(ConnectionPhase.RESTORED, ConnectionPhase.READING, ConnectionPhase.OBSERVED)) {
         val connect: () -> Unit = { controller.connect(state.operation) }
-        Button(onClick = connect, enabled = !state.busy,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("connect").observeAccountAction(connect)) {
-            Text(stringResource(if (saved || state.phase == ConnectionPhase.REAUTH_REQUIRED) R.string.gate_reauth else R.string.account_add))
-        }
+        AccountRecoveryButton(if (saved || state.phase == ConnectionPhase.REAUTH_REQUIRED) R.string.gate_reauth else R.string.account_add,
+            !state.busy, connect)
     }
     if (state.phase == ConnectionPhase.AUTHENTICATING) {
         val cancel: () -> Unit = { controller.cancel(state.operation) }
@@ -127,6 +131,83 @@ private fun AccountSignIn(state: ConnectionState, controller: ConnectionControll
             Text(stringResource(R.string.gate_cancel))
         }
     }
+}
+
+@Composable
+private fun AccountRecoveryButton(label: Int, enabled: Boolean, recover: () -> Unit) {
+    Button(onClick = recover, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("connect").observeAccountAction(recover)) {
+        Text(stringResource(label))
+    }
+}
+
+@Composable
+private fun OllamaRecoveryAction(entry: CatalogEntry, owner: AccountRuntimeOwner, enabled: Boolean, screenCurrent: () -> Boolean) {
+    val catalog by owner.catalogMetadata.collectAsState()
+    val epoch = catalog?.selectionEpoch?.collectAsState()?.value
+    var attempt by remember(epoch) { mutableStateOf<OllamaRecoveryAttempt?>(null) }
+    var result by remember(epoch) { mutableStateOf<OllamaRecoveryResult?>(null) }
+    AccountRecoveryButton(R.string.ollama_replace_key, enabled && epoch != null) {
+        if (enabled && epoch != null && attempt == null) {
+            attempt = owner.captureOllamaRecovery(entry.storage, epoch, screenCurrent)
+            if (attempt != null) result = null
+        }
+    }
+    LaunchedEffect(enabled) { if (!enabled) attempt = null }
+    val captured = attempt
+    if (captured != null && enabled) key(captured) {
+        OllamaRecoveryDialog(owner, captured) { outcome ->
+            if (attempt === captured) { result = outcome; attempt = null }
+        }
+    }
+    result?.let {
+        val status = when (it) {
+            OllamaRecoveryResult.Replaced -> R.string.ollama_key_replaced
+            OllamaRecoveryResult.Obsolete -> R.string.account_unavailable
+            OllamaRecoveryResult.KeyKept -> R.string.ollama_key_kept
+            OllamaRecoveryResult.OldKeyUnconfirmed -> R.string.ollama_old_key_unconfirmed
+            OllamaRecoveryResult.NewKeyUnconfirmed -> R.string.ollama_new_key_unconfirmed
+            OllamaRecoveryResult.BackgroundUnconfirmed -> R.string.ollama_resume_unconfirmed
+            is OllamaRecoveryResult.Rejected -> ollamaFailure(it.result, saved = false)
+        }
+        Text(stringResource(status), Modifier.testTag("ollama-recovery-result"),
+            color = if (it == OllamaRecoveryResult.Replaced) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+private fun OllamaRecoveryDialog(owner: AccountRuntimeOwner, attempt: OllamaRecoveryAttempt, close: (OllamaRecoveryResult?) -> Unit) {
+    var draft by remember { mutableStateOf("") }
+    var verifying by remember { mutableStateOf(false) }
+    val operations = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    // Dispose on Back, recreation, address/selection change, or retirement. Drafts are never saved.
+    DisposableEffect(attempt) { onDispose { attempt.close() } }
+    val dismiss = { attempt.close(); draft = ""; close(null) }
+    AlertDialog(onDismissRequest = dismiss,
+        title = { Text(stringResource(R.string.ollama_replace_key), Modifier.testTag("ollama-recovery-dialog")) },
+        text = {
+            if (verifying) Text(stringResource(R.string.ollama_key_verifying))
+            else OllamaKeyField(draft) { draft = it }
+        },
+        confirmButton = {
+            if (!verifying) TextButton(onClick = {
+                val key = draft.toOllamaKey()
+                if (!verifying && key != null) {
+                    draft = ""
+                    verifying = true
+                    keyboard?.hide()
+                    operations.launch { close(owner.replaceOllamaKey(attempt, key)) }
+                }
+            }, enabled = draft.isOllamaKey(), modifier = Modifier.testTag("ollama-recovery-submit")) {
+                Text(stringResource(R.string.ollama_replace_key))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = dismiss, modifier = Modifier.testTag("ollama-recovery-cancel")) {
+                Text(stringResource(R.string.account_name_cancel))
+            }
+        })
 }
 
 @Composable

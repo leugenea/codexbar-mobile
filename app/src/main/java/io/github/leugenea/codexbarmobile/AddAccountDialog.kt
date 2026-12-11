@@ -179,18 +179,7 @@ internal fun AddAccountDialog(presentation: AddAccountPresentation, owner: Accou
                             label = { Text(stringResource(R.string.account_name_label)) },
                             supportingText = { Text(stringResource(R.string.account_add_name_limit)) },
                             singleLine = true, modifier = Modifier.fillMaxWidth().testTag("add-account-name"))
-                        if (ollama) OutlinedTextField(value = keyDraft, onValueChange = { keyDraft = it.take(OLLAMA_KEY_LIMIT + 1) },
-                            label = { Text(stringResource(R.string.ollama_key_label)) }, singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                            modifier = Modifier.fillMaxWidth().testTag("ollama-key").semantics {
-                                // The password mask alone does not redact Compose's raw input or Autofill value.
-                                inputText = AnnotatedString("")
-                                contentDataType = ContentDataType.None
-                                FillableData.createFromText("")?.let { fillableData = it }
-                                onFillData { false }
-                                isSensitiveData = true
-                            })
+                        if (ollama) OllamaKeyField(keyDraft) { keyDraft = it }
                         presentation.failure?.let { Text(stringResource(it), Modifier.testTag("add-account-error"), color = MaterialTheme.colorScheme.error) }
                     }
                 }
@@ -222,5 +211,21 @@ internal fun AddAccountDialog(presentation: AddAccountPresentation, owner: Accou
             TextButton(onClick = dismiss, modifier = Modifier.testTag("add-account-cancel")) {
                 Text(stringResource(if (durabilityPending) R.string.account_add_close else R.string.account_name_cancel))
             }
+        })
+}
+
+/** The visual mask does not redact Compose's raw input or Autofill value by itself. */
+@Composable
+internal fun OllamaKeyField(value: String, edit: (String) -> Unit) {
+    OutlinedTextField(value = value, onValueChange = { edit(it.take(OLLAMA_KEY_LIMIT + 1)) },
+        label = { Text(stringResource(R.string.ollama_key_label)) }, singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+        modifier = Modifier.fillMaxWidth().testTag("ollama-key").semantics {
+            inputText = AnnotatedString("")
+            contentDataType = ContentDataType.None
+            FillableData.createFromText("")?.let { fillableData = it }
+            onFillData { false }
+            isSensitiveData = true
         })
 }

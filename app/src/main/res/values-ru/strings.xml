@@ -480,7 +480,14 @@
     <string name="ollama_name_conflict">Это локальное имя уже используется аккаунтом Ollama Cloud.</string>
     <string name="ollama_add_storage_failed">Не удалось сохранить аккаунт. Перед повторной попыткой проверьте список сохранённых аккаунтов.</string>
     <string name="ollama_invalid_key">Ollama отклонил ключ API. Проверьте ключ и повторите попытку.</string>
-    <string name="ollama_saved_unauthorized">Ollama отклонил сохранённый ключ API. Удалите аккаунт и добавьте его заново с действующим ключом.</string>
+    <string name="ollama_saved_unauthorized">Ollama отклонил сохранённый ключ API. Замените его в настройках аккаунта, чтобы сохранить историю.</string>
+    <string name="ollama_replace_key">Заменить ключ API</string>
+    <string name="ollama_key_verifying">Проверяем новый ключ API…</string>
+    <string name="ollama_key_replaced">Ключ API заменён.</string>
+    <string name="ollama_key_kept">Не удалось сохранить новый ключ API. Сохранённый ключ не изменён.</string>
+    <string name="ollama_old_key_unconfirmed">Используется прежний ключ API, но не удалось подтвердить его сохранение.</string>
+    <string name="ollama_new_key_unconfirmed">Используется новый ключ API, но не удалось подтвердить его сохранение.</string>
+    <string name="ollama_resume_unconfirmed">Новый ключ API сохранён. Не удалось подтвердить возобновление фонового обновления. Повторите попытку в настройках аккаунта.</string>
     <string name="ollama_rate_limited">Ollama ограничил число запросов. Повторите попытку позже.</string>
     <string name="ollama_balance_unavailable">Ollama не вернул данные о квотах.</string>
     <string name="ollama_read_failed">Не удалось получить данные о квотах от Ollama.</string>

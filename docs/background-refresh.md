@@ -85,8 +85,8 @@ foreground service, polling timer or exact refresh alarm alive to enforce punctu
   The same 15-minute interval, initial delay and network/battery constraints apply;
   Codex enrollment is unchanged.
 - Ollama work has a separate name and worker class. Its only input is the canonical local
-  account UUID, which names one immutable key lifetime: a removed or re-added key never
-  reuses that ID. The worker resolves the confirmed typed account and reads only its
+  account UUID, which names one continuing local account: a removed and re-added account
+  never reuses that ID. A saved key can be replaced in the same slot. The worker resolves the confirmed typed account and reads only its
   protected slot, even if a different dashboard is selected or no Activity is running.
 - The first STARTED dashboard observer and deliberate selection while STARTED can request
   one read of the confirmed selected Ollama account. A successful live response less than
@@ -101,7 +101,12 @@ foreground service, polling timer or exact refresh alarm alive to enforce punctu
   stores that pause, so it survives a normal process restart after commit. If the pause write
   fails, the current process fences that key and retries the metadata write on a later
   opportunity, without another GET. A process lost before the pause is durable cannot
-  restore an unsaved decision. The entry and history remain; remove and re-add to recover.
+  restore an unsaved decision. Account settings recover in place: the protected balance read
+  validates the replacement without sampling history or changing enrollment or selection.
+  The existing worker resumes after the exact account's pause is cleared. The checked
+  credential rename precedes catalog recovery; if catalog durability cannot be confirmed,
+  or the process is lost between those writes, an old pause may remain and the user can
+  retry recovery in settings. This does not roll back a durably saved new key.
 - An HTTP 429 with a valid Retry-After defers automatic and background admission for
   that key until the existing monotonic boundary. The boundary is process-local, not
   carried into a new process or reboot. Absent or invalid hints and other transient

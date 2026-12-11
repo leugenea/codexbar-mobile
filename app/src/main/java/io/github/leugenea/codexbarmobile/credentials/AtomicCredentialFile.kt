@@ -11,6 +11,9 @@ internal interface CredentialFile {
     fun delete()
 }
 
+/** Old and new describe the readable target, not a promise about recovery after power loss. */
+internal enum class ExistingCredentialWrite { ABANDONED, OLD, OLD_UNSYNCED, NEW, NEW_UNSYNCED }
+
 /** Same-directory rename after checked fsync; unlike AtomicFile, failures are not just logged. */
 internal class AtomicCredentialFile(
     internal val target: File,
@@ -30,7 +33,9 @@ internal class AtomicCredentialFile(
         bytes.copyOf(size)
     }
 
-    override fun stage(bytes: ByteArray): PreparedCredentialWrite {
+    override fun stage(bytes: ByteArray): PreparedCredentialWrite = Replacement(stageFile(bytes))
+
+    private fun stageFile(bytes: ByteArray): File {
         val directory = target.parentFile!!
         if (!directory.isDirectory && !directory.mkdirs()) throw IOException()
         val temporary = File.createTempFile("credential-", ".tmp", directory)
@@ -40,8 +45,40 @@ internal class AtomicCredentialFile(
             temporary.delete()
             throw failure
         }
-        return Replacement(temporary)
+        return temporary
     }
+
+    /** Stage both ciphertexts before admission. Only a successful rename changes the active bytes. */
+    fun replaceExisting(bytes: ByteArray, sync: (File) -> Unit = ::syncDirectory,
+        admit: () -> Boolean): ExistingCredentialWrite {
+        val rollback = stageFile(read())
+        try {
+            val replacement = stageFile(bytes)
+            try {
+                if (!admit()) return ExistingCredentialWrite.ABANDONED
+                if (!install(replacement)) return ExistingCredentialWrite.OLD
+                if (syncReplacement(sync)) return ExistingCredentialWrite.NEW
+                if (!install(rollback)) return ExistingCredentialWrite.NEW_UNSYNCED
+                return if (syncReplacement(sync)) ExistingCredentialWrite.OLD else ExistingCredentialWrite.OLD_UNSYNCED
+            } finally { discardStaged(replacement) }
+        } finally { discardStaged(rollback) }
+    }
+
+    private fun discardStaged(staged: File) {
+        try { staged.delete() } catch (_: SecurityException) { /* Cleanup cannot change the active ciphertext. */ }
+    }
+
+    private fun install(staged: File): Boolean = try {
+        beforeRename()
+        staged.renameTo(target)
+    } catch (_: Exception) { false }
+
+    private fun syncReplacement(sync: (File) -> Unit): Boolean = syncOnce(sync) || syncOnce(sync)
+
+    private fun syncOnce(sync: (File) -> Unit): Boolean = try {
+        sync(target.parentFile!!)
+        true
+    } catch (_: Exception) { false }
 
     private inner class Replacement(private val temporary: File) : PreparedCredentialWrite {
         private var consumed = false

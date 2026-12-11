@@ -207,15 +207,20 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
             address.type == AccountType.OLLAMA_CLOUD && entry(address.id)?.storage == address &&
             state.physicalDeletions.none { it.entry == address.id }
 
-    @Synchronized fun pauseOllamaBackground(address: AccountStorage) {
+    @Synchronized fun pauseOllamaBackground(address: AccountStorage) { setOllamaBackgroundPaused(address, true) }
+
+    @Synchronized fun resumeOllamaBackground(address: AccountStorage): Boolean = setOllamaBackgroundPaused(address, false)
+
+    private fun setOllamaBackgroundPaused(address: AccountStorage, paused: Boolean): Boolean {
         confirmCommit()
-        if (!permitsOllamaHistory(address)) return
+        if (!permitsOllamaHistory(address)) return false
         val entry = requireNotNull(entry(address.id))
-        if (!entry.ollamaBackgroundPaused) {
+        if (entry.ollamaBackgroundPaused != paused) {
             commit(state.copy(entries = state.entries.map {
-                if (it == entry) it.copy(ollamaBackgroundPaused = true) else it
+                if (it == entry) it.copy(ollamaBackgroundPaused = paused) else it
             }), Uncertainty.PEER_SAFE, readback = true)
         }
+        return true
     }
 
     @Synchronized fun beginHistoryFreeDeletion(address: AccountStorage): CatalogDeletion? {

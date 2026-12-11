@@ -42,6 +42,8 @@ internal fun allowedDashboardRoute(requested: DashboardRoute, diagnosticsEnabled
         DashboardRoute.DASHBOARD, DashboardRoute.ACCOUNTS, DashboardRoute.ACCOUNT_SETTINGS -> requested
     }
 
+private class SettingsDestination(val id: UUID)
+
 /** Routes and drafts are transient. Only an in-flight Add reopens its exact handle after recreation. */
 @Composable
 internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRuntimeOwner?, catalog: CatalogSnapshot?, selectionEpoch: Any,
@@ -49,7 +51,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
     openBrowser: (ConnectionController, ConnectionState) -> Unit, openAddBrowser: (CodexAddition, AuthState.AwaitingUser) -> Unit) {
     var selectedRoute by remember { mutableStateOf(if (add.observing) DashboardRoute.ACCOUNTS else DashboardRoute.DASHBOARD) }
     var ollamaHistoryEpoch by remember { mutableStateOf<Any?>(null) }
-    var requestedSettings by remember { mutableStateOf<UUID?>(null) }
+    var requestedSettings by remember { mutableStateOf<SettingsDestination?>(null) }
     var showAdd by remember { mutableStateOf(add.observing) }
     var selecting by remember { mutableStateOf(false) }
     val accountScroll = remember { LazyListState() }
@@ -173,13 +175,14 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
             }
             if (route == DashboardRoute.ACCOUNTS && owner != null) {
                 AccountsScreen(catalog, add.busy, accountScroll, { id ->
-                    requestedSettings = id
+                    requestedSettings = SettingsDestination(id)
                     selectedRoute = DashboardRoute.ACCOUNT_SETTINGS
                 }, { add.open(owner); showAdd = true }, header)
                 if (showAdd) AddAccountDialog(add, owner, openAddBrowser) { showAdd = false }
             }
-            if (route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) key(owner, requestedSettings) {
-                val id = requestedSettings
+            val destination = requestedSettings
+            if (route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) key(owner, destination) {
+                val id = destination?.id
                 val entry = catalog?.entries?.firstOrNull { it.storage.id == id }
                 val settingsOperations = rememberCoroutineScope()
                 var target by remember { mutableStateOf<AccountSettingsHandle?>(null) }
@@ -195,7 +198,9 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     if (entry?.type == AccountType.OLLAMA_CLOUD) key(entry.storage) {
                         Box(Modifier.testTag("settings-address-${entry.storage.id}")) {
                             OllamaAccountSettings(entry, owner, settingsOperations, exporter, importer,
-                                catalog.physicalDeletions.none { it.entry == entry.storage.id }, back)
+                                catalog.physicalDeletions.none { it.entry == entry.storage.id }, back) {
+                                selectedRoute == DashboardRoute.ACCOUNT_SETTINGS && requestedSettings === destination
+                            }
                         }
                     } else if (resolving && entry != null) {
                         Text(stringResource(R.string.account_settings_resolving), Modifier.testTag("account-settings-resolving"))
