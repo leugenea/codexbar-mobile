@@ -24,10 +24,8 @@ import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.Instant
 import java.util.Locale
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 internal fun ollamaFailure(result: OllamaBalanceResult, saved: Boolean): Int = when (result) {
     OllamaBalanceResult.Unauthorized -> if (saved) R.string.ollama_saved_unauthorized else R.string.ollama_invalid_key
@@ -205,32 +203,4 @@ private fun OllamaFactsCard(title: Int, fields: @Composable ColumnScope.() -> Un
 @Composable
 private fun OllamaField(label: Int, value: String) {
     Text(stringResource(R.string.ollama_field, stringResource(label), value), style = MaterialTheme.typography.bodyMedium)
-}
-
-@Composable
-internal fun OllamaAccountSettings(entry: CatalogEntry, owner: AccountRuntimeOwner, operations: CoroutineScope,
-    exporter: HistoryExporter, importer: HistoryImporter, historyAvailable: Boolean, removed: () -> Unit) {
-    val address = entry.storage
-    var confirming by remember(address) { mutableStateOf(false) }
-    var busy by remember(address) { mutableStateOf(false) }
-    var failed by remember(address) { mutableStateOf(false) }
-    Text(accountLabel(entry), Modifier.testTag("settings-address-${address.id}"), style = MaterialTheme.typography.titleMedium)
-    OutlinedButton(onClick = { confirming = true }, enabled = !busy, modifier = Modifier.testTag("remove-account")) {
-        Text(stringResource(R.string.account_remove))
-    }
-    val history = HistoryTransferAccess.Ollama(owner, address, entry.name)
-    if (!busy && historyAvailable && history.isCurrent()) AccountHistoryTools(exporter, importer, history, historyAvailable = true)
-    if (failed) Text(stringResource(R.string.ollama_remove_failed), color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.testTag("ollama-remove-failed"))
-    if (confirming) AccountRemovalDialog({ confirming = false }, R.string.ollama_remove_scope) {
-        if (confirming) {
-            confirming = false
-            busy = true
-            failed = false
-            operations.launch {
-                try { if (owner.removeHistoryFree(address)) removed() else failed = true }
-                finally { busy = false }
-            }
-        }
-    }
 }

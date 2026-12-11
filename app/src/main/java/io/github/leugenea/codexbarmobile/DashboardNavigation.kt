@@ -180,19 +180,23 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
             }
             if (route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) key(owner, requestedSettings) {
                 val id = requestedSettings
+                val entry = catalog?.entries?.firstOrNull { it.storage.id == id }
                 val settingsOperations = rememberCoroutineScope()
                 var target by remember { mutableStateOf<AccountSettingsHandle?>(null) }
                 var resolving by remember { mutableStateOf(true) }
-                LaunchedEffect(id) {
-                    target = id?.let { owner.settings(it) }
-                    resolving = false
+                if (entry?.type != AccountType.OLLAMA_CLOUD) {
+                    LaunchedEffect(id) {
+                        target = id?.let { owner.settings(it) }
+                        resolving = false
+                    }
                 }
                 val bound = target
-                val entry = catalog?.entries?.firstOrNull { it.storage.id == id }
                 DetailPage(route, header) {
-                    if (entry?.type == AccountType.OLLAMA_CLOUD) {
-                        OllamaAccountSettings(entry, owner, settingsOperations, exporter, importer,
-                            catalog?.physicalDeletions?.none { it.entry == entry.storage.id } == true, back)
+                    if (entry?.type == AccountType.OLLAMA_CLOUD) key(entry.storage) {
+                        Box(Modifier.testTag("settings-address-${entry.storage.id}")) {
+                            OllamaAccountSettings(entry, owner, settingsOperations, exporter, importer,
+                                catalog.physicalDeletions.none { it.entry == entry.storage.id }, back)
+                        }
                     } else if (resolving && entry != null) {
                         Text(stringResource(R.string.account_settings_resolving), Modifier.testTag("account-settings-resolving"))
                     } else if (bound == null || entry == null || !bound.isCurrent()) {

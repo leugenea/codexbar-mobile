@@ -343,6 +343,7 @@
     <string name="account_name_edit">Изменить локальное имя</string>
     <string name="account_name_label">Локальное имя аккаунта</string>
     <string name="account_name_limit">До 80 символов. Чтобы удалить имя, оставьте поле пустым.</string>
+    <string name="account_name_required_limit">Введите имя длиной до 80 символов.</string>
     <string name="account_name_save">Сохранить имя</string>
     <string name="account_name_clear">Удалить имя</string>
     <string name="account_name_cancel">Отмена</string>

@@ -156,8 +156,8 @@ Browser clicks retain the exact displayed `AwaitingUser` and controller. The own
 copy identity/generation/poll-deadline gate to return only the fixed verification URL. Activity
 launch runs on Main and rechecks state/retirement after admission suspends; platform failure
 returns only to that captured auth operation. Neither path looks up dashboard selection. Copy
-and live rename retain their existing exact code/editor fences; there is no credentialless
-catalog-only rename. No user-provided browser URL is accepted.
+and live Codex rename retain their existing exact code/editor fences; there is no credentialless
+catalog-only Codex rename. No user-provided browser URL is accepted.
 
 Removal confirmation also remains on its captured controller/permission. A saved retained
 REAUTH_REQUIRED entry is removable without a usable credential, unlike an empty anonymous
@@ -175,7 +175,19 @@ without retaining a framework click wrapper that can detach or change its callba
 
 ## Rename transaction
 
-The existing history storage lane also owns catalog/name settlement. It first persists a
+Both saved-account providers use the same local-name editor, catalog target/duplicate
+admission and settings layout. An Ollama label remains required, as on Add; Codex
+retains blank/Clear for an unnamed account. Rename is addressed from settings, does not
+select its target, and does not request, enroll or change quota/history or credentials.
+
+For Ollama, the displayed callback checks its exact continuing catalog address, and
+the process mutation lane and catalog check it again before the write. A pending removal
+denies renaming even when settings is still open for removal retry. There is no Codex
+session, partition, or name sidecar for Ollama. A single atomic catalog replacement with
+directory sync and readback changes only the label. An unconfirmed write reports failure
+and does not publish the new label; retry uses the catalog's existing confirmation barrier.
+
+For Codex, the existing history storage lane owns catalog/name settlement. It first persists a
 rename intent, reserving both the old and intended keys, then writes and syncs the existing
 partition-bound name sidecar, then commits the new catalog key and clears the intent.
 Restart replays an outstanding intent against that same partition before publishing its

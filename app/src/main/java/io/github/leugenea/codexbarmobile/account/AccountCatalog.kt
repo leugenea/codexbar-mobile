@@ -157,13 +157,32 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     @Synchronized fun legacyEntry() = state.entries.singleOrNull { it.storage.legacy }
 
     @Synchronized fun reserveRename(id: UUID, name: AccountDisplayName?): Boolean {
-        confirmCommit()
-        if (state.physicalDeletions.any { it.entry == id }) return false
-        val entry = state.entries.singleOrNull { it.storage.id == id } ?: return false
-        if (entry.type != AccountType.CODEX) return false
-        if (state.rename != null || conflicts(id, entry.type, name?.text)) return false
+        val entry = renameTarget(id, name) ?: return false
+        if (entry.type != AccountType.CODEX || state.rename != null) return false
         commit(state.copy(rename = CatalogRename(id, name?.text)))
         return true
+    }
+
+    /** Ollama has no name sidecar. Settle the same admitted metadata change in one replacement. */
+    @Synchronized fun renameOllama(address: AccountStorage, name: AccountDisplayName): Boolean {
+        if (address.type != AccountType.OLLAMA_CLOUD) return false
+        val entry = renameTarget(address.id, name) ?: return false
+        if (entry.storage != address) return false
+        if (entry.name != name.text) {
+            commit(state.copy(entries = renamedEntries(address.id, name.text)), Uncertainty.OPTIONAL_METADATA,
+                readback = true)
+        }
+        return true
+    }
+
+    private fun renameTarget(id: UUID, name: AccountDisplayName?): CatalogEntry? {
+        confirmCommit()
+        val entry = entry(id) ?: return null
+        return entry.takeUnless { state.physicalDeletions.any { it.entry == id } || conflicts(id, it.type, name?.text) }
+    }
+
+    private fun renamedEntries(id: UUID, name: String?) = state.entries.map {
+        if (it.storage.id == id) it.copy(name = name, nameAvailable = true) else it
     }
 
     @Synchronized fun finishRename(id: UUID) {
@@ -172,8 +191,7 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         confirmCommit()
         if (state.rename == null) { check(entry(id)?.name == pending.name); return }
         check(state.rename == pending)
-        val entries = state.entries.map { if (it.storage.id == id) it.copy(name = pending.name, nameAvailable = true) else it }
-        commit(state.copy(entries = entries, rename = null), Uncertainty.OPTIONAL_METADATA)
+        commit(state.copy(entries = renamedEntries(id, pending.name), rename = null), Uncertainty.OPTIONAL_METADATA)
     }
 
     @Synchronized fun beginDeletion(id: UUID? = legacyEntry()?.storage?.id,
