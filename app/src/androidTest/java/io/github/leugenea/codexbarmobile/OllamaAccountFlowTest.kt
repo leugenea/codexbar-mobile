@@ -62,14 +62,16 @@ class OllamaAccountFlowTest {
     private val fixture = AccountSelectionFixture()
     private val requests = CopyOnWriteArrayList<Int>()
     @Volatile private var reply = Reply(200, LEGACY)
+    @Volatile private var accountReplies = emptyMap<Int, Reply>()
     private val client = OllamaBalanceClient("0.1.0") { http, request ->
         check(request.url.toString() == "https://ollama.com/api/balance" && request.method == "GET")
-        requests += when (request.header("Authorization")) {
+        val account = when (request.header("Authorization")) {
             "Bearer $FIRST" -> 1
             "Bearer $SECOND" -> 2
             else -> error("Unexpected synthetic authorization")
         }
-        val scripted = reply
+        requests += account
+        val scripted = accountReplies[account] ?: reply
         object : Call by http.newCall(request) {
             override fun enqueue(responseCallback: Callback) {
                 responseCallback.onResponse(this, Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
@@ -79,6 +81,34 @@ class OllamaAccountFlowTest {
     }
 
     @After fun cleanup() = fixture.cleanup()
+
+    @Test fun coldActivityReadsOnlySelectedSavedOllamaAndPublishesLiveBalance() {
+        fixture.prepare(entries = 1)
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        val first = fixture.receipt("save two keys and durably select the first") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+            val selected = currentOllama()
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic peer", key(SECOND)))
+            assertTrue(owner.select(selected.storage.id))
+            selected
+        }
+        reopen()
+        val peer = fixture.catalog.snapshot().entries.single { it.type == AccountType.OLLAMA_CLOUD && it != first }
+        assertEquals("Before START, restoration and display are dormant", listOf(1, 2), requests.toList())
+        accountReplies = mapOf(1 to Reply(200, MONTHLY), 2 to Reply(503))
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitUi("selected cold balance is rendered") {
+                compose.onAllNodesWithText("Balance: 7.25 USD").fetchSemanticsNodes().size == 1
+            }
+            assertEquals("Cold START must fetch only the selected account's endpoint", listOf(1, 2, 1), requests.toList())
+            assertEquals(first.storage.id, fixture.catalog.snapshot().selected)
+            assertEquals(OllamaHistoryWrite.STORED, fixture.owner.ollamaUsage.value[first.storage]?.read?.success?.historyWrite)
+            assertEquals(1, history(first.storage).size)
+            assertTrue(history(peer.storage).isEmpty())
+            assertEquals("The mixed-account launch must not activate Codex", emptyMap<String, Long>(), fixture.aTransport.counts())
+        }
+    }
 
     @Test fun failedVerificationPreservesCodexThenExplicitConnectSwitchRelaunchRefreshAndRemove() {
         fixture.prepare(entries = 1)
@@ -167,7 +197,7 @@ class OllamaAccountFlowTest {
             compose.onNodeWithText("Period ends (exclusive): Unavailable").assertExists()
             pick(first)
             compose.onNodeWithText("37.5% used").assertExists()
-            assertEquals(6, requests.size) // Selecting an Ollama account doesn't enqueue a read.
+            assertEquals(6, requests.size) // A fresh Add verification suppresses the selection read.
             assertTrue(history(first.storage).isEmpty())
             assertTrue(history(second.storage).isEmpty())
             assertEncrypted(second, SECOND)
@@ -177,16 +207,14 @@ class OllamaAccountFlowTest {
         val second = fixture.catalog.snapshot().entries.single { it.type == AccountType.OLLAMA_CLOUD && it != first }
         reopen()
         val codexBeforeRefresh = fixture.bytes(fixture.a)
+        reply = Reply(429)
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitTag("ollama-usage")
             assertEquals(first.storage.id, fixture.catalog.snapshot().selected)
-            assertEquals(6, requests.size)
-            status(R.string.ollama_refresh_prompt)
+            status(R.string.ollama_rate_limited)
+            assertEquals(listOf(1, 1, 1, 1, 1, 2, 1), requests.toList())
             compose.onNodeWithTag("ollama-observed-at").assertDoesNotExist()
             compose.onNodeWithTag("ollama-purchased-credits").assertDoesNotExist()
-            reply = Reply(429)
-            refreshFromAccessibility()
-            status(R.string.ollama_rate_limited)
             assertDashboardRefreshAction(compose, enabled = true)
             compose.onNodeWithTag("dashboard-refresh-indicator").assertDoesNotExist()
             assertTrue(history(first.storage).isEmpty())
@@ -614,8 +642,9 @@ class OllamaAccountFlowTest {
             currentOllama().also { assertTrue(owner.select(first.storage.id)) }
         }
         reopen()
+        reply = Reply(503)
         ActivityScenario.launch(MainActivity::class.java).use {
-            status(R.string.ollama_refresh_prompt)
+            status(R.string.ollama_read_failed)
             val saved = "ollama-current-SESSION"
             awaitTag("$saved-plot")
             assertUsageCharts(saved)
@@ -642,15 +671,17 @@ class OllamaAccountFlowTest {
             compose.onNodeWithTag("ollama-history-position").assertTextEquals(firstPosition)
             closeHistory()
             pick(second)
+            status(R.string.ollama_read_failed)
             openHistory()
             awaitTag("ollama-history-empty")
             compose.onNodeWithTag("ollama-history-details-toggle").assertDoesNotExist()
             closeHistory()
             pick(first)
+            status(R.string.ollama_read_failed)
             openHistory()
             awaitTag("ollama-history-details-toggle")
             compose.onNodeWithTag("ollama-history-detail").assertDoesNotExist()
-            assertEquals(listOf(1, 1, 1, 2), requests.toList())
+            assertEquals(listOf(1, 1, 1, 2, 1, 2, 1), requests.toList())
             fixture.receipt("revoke selection while Ollama History is still open") {
                 assertTrue(fixture.owner.select(fixture.a.storage.id))
             }
@@ -659,14 +690,17 @@ class OllamaAccountFlowTest {
             compose.onNodeWithTag("ollama-history-SESSION-title").assertDoesNotExist()
             pick(first)
             awaitTag("ollama-usage")
+            status(R.string.ollama_read_failed)
             compose.onNodeWithTag("ollama-history").assertDoesNotExist()
-            assertEquals(listOf(1, 1, 1, 2), requests.toList())
+            assertEquals(listOf(1, 1, 1, 2, 1, 2, 1, 1), requests.toList())
         }
     }
 
     @Test fun importedColdMonthlyRowIsLocalOnlyAndSuccessfulNoDataSupersedesIt() {
         fixture.prepare(entries = 0)
-        fixture.ollamaRead = client::await
+        val held = AtomicBoolean(false)
+        val release = CompletableDeferred<Unit>()
+        fixture.ollamaRead = { token -> client.await(token).also { if (held.compareAndSet(true, false)) release.await() } }
         val owner = fixture.start()
         val observed = fixture.aTransport.clock.now().wall.minusSeconds(3_600)
         val imported = OllamaObservation(observed, OllamaBalance.Monthly(BigDecimal("8.125"), null,
@@ -681,23 +715,26 @@ class OllamaAccountFlowTest {
             first
         }
         reopen()
+        reply = Reply(503)
+        held.set(true)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            awaitTag("ollama-from-local-history")
-            compose.onNodeWithTag("ollama-from-local-history").assertTextEquals("From local history")
             val originalLabel = observedLabel(scenario, observed)
-            compose.onNodeWithTag("ollama-observed-at").assertTextEquals(originalLabel)
-            compose.onNodeWithText("Included monthly quota").assertExists()
-            compose.onNodeWithText("Balance: 8.125 USD").assertExists()
-            compose.onNodeWithText("Allowance: Unavailable").assertExists()
-            compose.onNodeWithText("Period ends (exclusive): Unavailable").assertExists()
-            compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 3.5 USD")
-            compose.onNodeWithText("Balance: 44 USD").assertDoesNotExist()
-            assertUsageCharts()
-            assertEquals(listOf(1), requests.toList())
-            assertTrue(fixture.owner.ollamaUsage.value.isEmpty())
+            try {
+                status(R.string.ollama_refreshing)
+                awaitTag("ollama-from-local-history")
+                compose.onNodeWithTag("ollama-from-local-history").assertTextEquals("From local history")
+                compose.onNodeWithTag("ollama-observed-at").assertTextEquals(originalLabel)
+                compose.onNodeWithText("Included monthly quota").assertExists()
+                compose.onNodeWithText("Balance: 8.125 USD").assertExists()
+                compose.onNodeWithText("Allowance: Unavailable").assertExists()
+                compose.onNodeWithText("Period ends (exclusive): Unavailable").assertExists()
+                compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 3.5 USD")
+                compose.onNodeWithText("Balance: 44 USD").assertDoesNotExist()
+                assertUsageCharts()
+                assertEquals("Only the selected cold account reads", listOf(1, 1), requests.toList())
+                assertNull(fixture.owner.ollamaUsage.value[first.storage]?.read?.success)
+            } finally { release.complete(Unit) }
 
-            reply = Reply(503)
-            refreshFromAccessibility()
             status(R.string.ollama_read_failed)
             compose.onNodeWithTag("ollama-observed-at").assertTextEquals(originalLabel)
             compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 3.5 USD")
@@ -732,6 +769,7 @@ class OllamaAccountFlowTest {
             val first = currentOllama()
             val display = requireNotNull(owner.dashboard().value)
             owner.refreshOllama(display)
+            fixture.aTransport.advance(1L) // Keep the peer just inside freshness when A reaches its boundary.
             reply = Reply(200, LEGACY)
             assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic peer", key(SECOND)))
             val peer = currentOllama()
@@ -753,17 +791,14 @@ class OllamaAccountFlowTest {
             }
             assertRetained()
             scenario.moveToState(Lifecycle.State.CREATED)
-            fixture.aTransport.advance(UsageRefresh.STALE_MILLIS)
-            scenario.moveToState(Lifecycle.State.RESUMED)
-            status(R.string.dashboard_stale)
-            assertRetained()
+            fixture.aTransport.advance(UsageRefresh.STALE_MILLIS - 1L)
 
             reply = Reply(503)
             held.set(true)
             try {
-                refreshFromAccessibility()
+                scenario.moveToState(Lifecycle.State.RESUMED)
                 status(R.string.ollama_refreshing)
-                compose.onNodeWithTag("ollama-stale").assertExists()
+                awaitTag("ollama-stale")
                 assertRetained()
                 pick(peer)
                 awaitTag("ollama-current-SESSION-percent")
@@ -777,6 +812,7 @@ class OllamaAccountFlowTest {
                 compose.onNodeWithText(fixture.context.getString(R.string.ollama_read_failed)).assertDoesNotExist()
             } finally { release.complete(Unit) }
             pick(first)
+            awaitUi("deliberate return retries stale A without touching the fresh peer") { requests.toList() == listOf(1, 1, 2, 1, 1) }
             status(R.string.ollama_read_failed)
             assertRetained()
             assertEquals(1, history(first.storage).size)
@@ -790,7 +826,7 @@ class OllamaAccountFlowTest {
             compose.onNodeWithText("Allowance: Unavailable").assertExists()
             compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: Unavailable")
             compose.onNodeWithText(fixture.context.getString(R.string.dashboard_stale)).assertDoesNotExist()
-            assertEquals(listOf(1, 1, 2, 1, 1), requests.toList())
+            assertEquals(listOf(1, 1, 2, 1, 1, 1), requests.toList())
             assertEquals(2, history(first.storage).size)
             assertTrue(history(peer.storage).isEmpty())
         }
@@ -805,6 +841,7 @@ class OllamaAccountFlowTest {
             currentOllama().storage
         }
         val original = requireNotNull(owner.ollamaUsage.value[address]?.read?.success)
+        fixture.observer() // Keep this test in one STARTED interval while advancing the display clock.
         fixture.installActivity()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val countdown = "ollama-current-SESSION-reset-relative"
@@ -854,8 +891,9 @@ class OllamaAccountFlowTest {
         assertEquals(reset, OllamaMetric.WEEKLY.window(saved.balance)?.resetsAt)
 
         reopen()
+        reply = Reply(503)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            status(R.string.ollama_refresh_prompt)
+            status(R.string.ollama_read_failed)
             val weekly = "ollama-current-WEEKLY"
             awaitTag("$weekly-plot")
             assertUsageCharts(weekly)
@@ -868,7 +906,7 @@ class OllamaAccountFlowTest {
             compose.onNodeWithTag("ollama-current-SESSION-no-info").assertExists()
             compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: Unavailable")
             assertQuotaPixels(scenario, weekly, 0.5, 0.75, reference = false)
-            assertEquals(listOf(1, 1, 1), requests.toList())
+            assertEquals(listOf(1, 1, 1, 1), requests.toList())
         }
     }
 
@@ -1120,7 +1158,9 @@ class OllamaAccountFlowTest {
             compose.onNodeWithTag("$session-card").performScrollTo()
             assertPlatformScreenshot(compose, "ollama-usage-session-without-reset", "$session-percent")
             compose.onNodeWithTag("account-picker").performScrollTo()
+            accountReplies = mapOf(2 to Reply(503)) // A stale peer reads, but failure must keep its monthly data.
             pick(peer)
+            status(R.string.ollama_read_failed)
             compose.onNodeWithText("Included monthly quota").assertExists()
             compose.onNodeWithText("Balance: 7.25 USD").assertExists()
             assertUsageCharts()
@@ -1128,7 +1168,7 @@ class OllamaAccountFlowTest {
             awaitTag("ollama-history-empty")
             assertTrue(history(peer.storage).isEmpty())
             assertEquals(5, history(first.storage).size)
-            assertEquals(listOf(1, 1, 2, 1, 1), requests.toList())
+            assertEquals(listOf(1, 1, 2, 1, 1, 2), requests.toList())
         }
     }
 
@@ -1247,7 +1287,15 @@ class OllamaAccountFlowTest {
     private fun submit(value: String) { enterKey(value); click("add-account-submit") }
     private fun click(tag: String) { compose.onNodeWithTag(tag).performClick() }
     private fun scrollToClick(tag: String) { compose.onNodeWithTag(tag).performScrollTo().performClick() }
-    private fun awaitTag(tag: String) { compose.waitUntil(8_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1 } }
+    private fun awaitUi(step: String, condition: () -> Boolean) {
+        try { compose.waitUntil(8_000, condition = condition) }
+        catch (error: ComposeTimeoutException) {
+            throw AssertionError("$step: selected=${fixture.owner.dashboard().value?.id}, " +
+                "Ollama=${fixture.owner.ollamaUsage.value}, requests=$requests", error)
+        }
+    }
+
+    private fun awaitTag(tag: String) = awaitUi("exactly one $tag") { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1 }
     private fun openHistory() {
         awaitTag("ollama-open-history")
         scrollToClick("ollama-open-history")
@@ -1259,7 +1307,9 @@ class OllamaAccountFlowTest {
     }
     private fun status(id: Int) {
         val expected = fixture.context.getString(id)
-        compose.waitUntil(8_000) { compose.onAllNodesWithText(expected).fetchSemanticsNodes().size == 1 }
+        awaitUi("render Ollama status $expected") {
+            compose.onAllNodes(hasTestTag("ollama-status") and hasText(expected)).fetchSemanticsNodes().size == 1
+        }
         compose.onNodeWithTag("ollama-status").assertTextEquals(expected)
     }
 
@@ -1276,7 +1326,11 @@ class OllamaAccountFlowTest {
     private fun pick(entry: CatalogEntry) {
         click("account-picker")
         click("account-pick-${entry.storage.id}")
-        compose.waitUntil(8_000) { fixture.owner.dashboard().value?.id == entry.storage.id }
+        awaitUi("display selected ${entry.name}") {
+            fixture.owner.dashboard().value?.id == entry.storage.id && (entry.type != AccountType.OLLAMA_CLOUD ||
+                compose.onAllNodesWithText(fixture.context.getString(R.string.ollama_account_label, entry.name))
+                    .fetchSemanticsNodes().size == 1)
+        }
     }
 
     private data class Reply(val status: Int, val body: String = "")

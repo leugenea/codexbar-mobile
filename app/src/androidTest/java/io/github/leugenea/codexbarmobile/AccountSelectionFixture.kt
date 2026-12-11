@@ -157,7 +157,8 @@ internal class AccountSelectionFixture {
     fun <T> receipt(label: String, controller: ConnectionController? = null, block: suspend () -> T): T = runBlocking {
         try { withTimeout(8_000) { block() } }
         catch (error: TimeoutCancellationException) {
-            throw AssertionError("$label: last state=${controller?.state?.value}, selected=${catalog.snapshot().selected}", error)
+            val ollama = if (::owner.isInitialized) owner.ollamaUsage.value else null
+            throw AssertionError("$label: last state=${controller?.state?.value}, selected=${catalog.snapshot().selected}, Ollama=$ollama", error)
         }
     }
     fun await(label: String, predicate: () -> Boolean) = receipt(label) { while (!predicate()) yield() }

@@ -8,6 +8,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.ViewModelProvider
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -63,8 +65,7 @@ class MainActivity : ComponentActivity() {
                     management?.catalogMetadata?.value?.selectionEpoch?.value ?: dashboardFlow.value
                 }, transfers, pickerOwner)
                 // Launch and recreation attach the same identity-tagged STARTED observer.
-                // Fresh restored owners remain dormant; already activated owners may resume reads.
-                ObserveUsageLifecycle(lifecycle) { NativeConnection.observeDashboard(applicationContext) }
+                ObserveUsageLifecycle(lifecycle) { lifetime -> NativeConnection.observeDashboard(applicationContext, lifetime) }
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background,
                     contentColor = MaterialTheme.colorScheme.onBackground) {
                     Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -130,10 +131,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ObserveUsageLifecycle(lifecycle: Lifecycle, register: suspend () -> DashboardObserver) {
+private fun ObserveUsageLifecycle(lifecycle: Lifecycle, register: suspend (Job) -> DashboardObserver) {
     LaunchedEffect(lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val observer = register()
+            val observer = register(coroutineContext.job)
             try { awaitCancellation() } finally { withContext(NonCancellable) { observer.stop() } }
         }
     }

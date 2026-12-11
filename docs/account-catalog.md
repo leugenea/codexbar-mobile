@@ -46,7 +46,7 @@ entry does not itself fetch data. Verification on Add, explicit Usage **Refresh*
 that key. A saved key rejected with HTTP 401 keeps its entry and selection but is paused
 for background work; recovery is local removal and re-add, not editing or automatic retries.
 
-Successful manual and background refreshes append [local Ollama history](../ARCHITECTURE.md#ollama-cloud-quota-history).
+Successful foreground, manual and background refreshes append [local Ollama history](../ARCHITECTURE.md#ollama-cloud-quota-history).
 Verification, errors, passive selection and restoration never sample. An admitted
 refresh stays with its original account across dashboard switches. A durable physical
 cleanup receipt denies new reads and appends even before erasure completes. An uncertain

@@ -72,7 +72,8 @@ internal class AccountRuntimeOwner(
     private val catalog get() = catalogs.value
     @Volatile private var closing = false
     private val selected = kotlinx.coroutines.flow.MutableStateFlow<DashboardSelection?>(null)
-    private val observers = mutableSetOf<Any>()
+    private val observers = mutableMapOf<Any, () -> Boolean>()
+    private val hasOllamaForeground get() = observers.values.any { it() }
     private var selectionWatch: Job? = null
     private val artifacts = AdditionArtifacts(applicationContext, root)
     private val ollamaBalance by lazy {
@@ -307,15 +308,26 @@ internal class AccountRuntimeOwner(
     suspend fun select(id: UUID): Boolean = scope.async(mutations) {
         if (closing || addition?.address?.id == id) return@async false
         dashboard()
+        val metadata = catalog ?: return@async false
         val committed = scope.async {
-            val saved = catalog?.select(id) == true
-            if (saved) afterSelectionCommit(id)
-            saved
+            // Return the epoch committed by this command, not a later A -> B -> A selection.
+            val epoch = synchronized(metadata) { if (metadata.select(id)) metadata.selectionEpoch.value else null }
+            if (epoch != null) afterSelectionCommit(id)
+            epoch
         }
-        if (!try { committed.await() } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { false }) return@async false
+        val epoch = try {
+            committed.await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        if (epoch == null) return@async false
         val activation = display(catalog?.snapshots?.value)
-        selected.value?.takeIf { it.id == id }?.let { (activation ?: activate(it))?.join() }
+        selected.value?.takeIf { it.id == id }?.let {
+            (activation ?: activate(it))?.join()
+            refreshForegroundOllama(metadata, it, epoch)
+        }
         true
     }.await()
 
@@ -417,9 +429,17 @@ internal class AccountRuntimeOwner(
         }
     }
 
-    private class OllamaFlight(var manual: Boolean) {
+    private class OllamaFlight {
+        var manual = false
+        var foreground = false
         lateinit var job: Job
         val workers = mutableSetOf<Job>()
+    }
+
+    private fun refreshForegroundOllama(metadata: AccountCatalog, target: DashboardSelection, epoch: Any) {
+        if (target.controller != null) return
+        val address = target.id?.let(::historyFreeSettings) ?: return
+        startOllamaRead(metadata, address, target, foregroundEpoch = epoch)
     }
 
     suspend fun refreshOllama(target: DashboardSelection) {
@@ -453,7 +473,7 @@ internal class AccountRuntimeOwner(
             flight.job.join()
         } finally {
             flight.workers.remove(worker)
-            if (flight.workers.isEmpty() && !flight.manual) flight.job.cancel()
+            if (!hasOllamaInterest(flight)) flight.job.cancel()
         }
     }
 
@@ -462,59 +482,80 @@ internal class AccountRuntimeOwner(
     }
 
     private fun startOllamaRead(metadata: AccountCatalog, address: AccountStorage, target: DashboardSelection?,
-        worker: Job? = null): OllamaFlight? {
-        val manual = target != null
-        if (manual && ollamaStates.value[address]?.unauthorized == true) return null
+        worker: Job? = null, foregroundEpoch: Any? = null): OllamaFlight? {
+        val manual = target != null && foregroundEpoch == null
+        if (target != null && ollamaStates.value[address]?.unauthorized == true) return null
         worker?.ensureActive()
         if (!manual && !admitsOllamaBackground(metadata, address)) return null
-        if (!canAdmitOllama(metadata, address, target)) return null
-        ollamaReads[address]?.let { existing ->
-            // A cancelled, still-draining provider flight must not be joined or replaced yet.
-            if (!existing.job.isActive) return null
-            if (manual) existing.manual = true
-            if (worker != null) existing.workers += worker
-            return existing
-        }
-        val key = ollamaKeyRead(artifacts.ollamaSlot(address))
+        if (!canAdmitOllama(metadata, address, target, foregroundEpoch)) return null
+        val existing = ollamaReads[address]
+        if (existing == null && !needsOllamaRead(address, foregroundEpoch)) return null
+        val key = if (existing == null) ollamaKeyRead(artifacts.ollamaSlot(address)) else null
         // Off-lane selection commits use this monitor. Only order the check and enqueue with them.
         return synchronized(metadata) {
             worker?.ensureActive()
-            if (!canAdmitOllama(metadata, address, target)) return@synchronized null
-            val previous = ollamaStates.value[address]
-            if (key == null) {
-                ollamaStates.value += address to (previous ?: OllamaUsage()).failed(OllamaReadProblem.StorageFailure)
-                return@synchronized null
-            }
-            val flight = OllamaFlight(manual)
-            if (worker != null) flight.workers += worker
-            ollamaReads[address] = flight
-            val reading = (previous ?: OllamaUsage()).copy(refreshing = true)
-            ollamaStates.value += address to reading
-            flight.job = scope.async(mutations, start = CoroutineStart.UNDISPATCHED) {
-                try {
-                    val result = ollamaBalance(key)
-                    synchronized(metadata) settle@{
-                        ensureActive()
-                        if (!flight.manual && flight.workers.none { it.isActive }) return@settle
-                        settleOllamaRead(metadata, address, result)
-                    }
-                } finally {
-                    ollamaReads.remove(address)
-                    // Cancellation restores only this flight's pending state, never a removed lifetime.
-                    if (ollamaStates.value[address] === reading) {
-                        ollamaStates.value = if (previous == null) ollamaStates.value - address
-                            else ollamaStates.value + (address to previous)
-                    }
-                }
-            }
-            flight
+            // A cancelled, still-draining provider flight must not be joined or replaced yet.
+            if (existing?.job?.isActive == false) return@synchronized null
+            if (existing == null && !needsOllamaRead(address, foregroundEpoch)) return@synchronized null
+            if (!canAdmitOllama(metadata, address, target, foregroundEpoch)) return@synchronized null
+            val flight = existing ?: OllamaFlight()
+            flight.manual = flight.manual || manual
+            flight.foreground = flight.foreground || foregroundEpoch != null
+            worker?.let { flight.workers += it }
+            if (existing == null) enqueueOllamaRead(metadata, address, flight, key)
+            else existing
         }
     }
 
-    private fun canAdmitOllama(metadata: AccountCatalog, address: AccountStorage, target: DashboardSelection?): Boolean =
-        if (target != null) canRefreshOllama(target, address, metadata.snapshots.value)
-        else ollamaCommit != address && canReadOllama(address) && metadata.permitsOllamaHistory(address) &&
-            metadata.entry(address.id)?.ollamaBackgroundPaused == false
+    private fun enqueueOllamaRead(metadata: AccountCatalog, address: AccountStorage, flight: OllamaFlight,
+        key: SensitiveValue?): OllamaFlight? {
+        val previous = ollamaStates.value[address]
+        if (key == null) {
+            ollamaStates.value += address to (previous ?: OllamaUsage()).failed(OllamaReadProblem.StorageFailure)
+            return null
+        }
+        ollamaReads[address] = flight
+        val reading = (previous ?: OllamaUsage()).copy(refreshing = true)
+        ollamaStates.value += address to reading
+        flight.job = scope.async(mutations, start = CoroutineStart.UNDISPATCHED) {
+            try {
+                val result = ollamaBalance(key)
+                synchronized(metadata) {
+                    ensureActive()
+                    if (hasOllamaInterest(flight)) settleOllamaRead(metadata, address, result)
+                }
+            } finally {
+                ollamaReads.remove(address)
+                // Cancellation restores only this flight's pending state, never a removed lifetime.
+                if (ollamaStates.value[address] === reading) {
+                    ollamaStates.value = if (previous == null) ollamaStates.value - address
+                        else ollamaStates.value + (address to previous)
+                }
+            }
+        }
+        return flight
+    }
+
+    private fun hasOllamaInterest(flight: OllamaFlight) =
+        flight.manual || (flight.foreground && hasOllamaForeground) || flight.workers.any { it.isActive }
+
+    private fun canAdmitOllama(metadata: AccountCatalog, address: AccountStorage, target: DashboardSelection?,
+        foregroundEpoch: Any?): Boolean {
+        if (target != null && !canRefreshOllama(target, address, metadata.snapshots.value)) return false
+        if (target != null && foregroundEpoch == null) return true // Explicit manual policy is unchanged.
+        return ollamaCommit != address && canReadOllama(address) && metadata.permitsOllamaHistory(address) &&
+            metadata.entry(address.id)?.ollamaBackgroundPaused == false &&
+            (foregroundEpoch == null || (metadata.selectionEpoch.value === foregroundEpoch && hasOllamaForeground))
+    }
+
+    private fun needsOllamaRead(address: AccountStorage, foregroundEpoch: Any?): Boolean {
+        if (foregroundEpoch == null) return true
+        // Only a live provider success is fresh. Never infer freshness from local SQLite rows.
+        val read = ollamaStates.value[address]?.read ?: return true
+        val at = read.successfulAtMillis ?: return true
+        val now = clock.now().monotonicMillis
+        return read.attempt != null || now < at || read.isStaleAt(now)
+    }
 
     private fun admitsOllamaBackground(metadata: AccountCatalog, address: AccountStorage): Boolean {
         if (address in pendingOllamaPauses) {
@@ -669,23 +710,50 @@ internal class AccountRuntimeOwner(
             clipboard.copy(expected.userCode)
         }
 
-    suspend fun registerForeground(): DashboardObserver = withContext(mutations) {
+    suspend fun registerForeground(lifetime: Job? = null): DashboardObserver {
+        val token = Any()
+        try {
+            withContext(mutations) { acquireForeground(token, lifetime) }
+        } catch (cancelled: CancellationException) {
+            // STOP may win the return dispatch after the owner already installed the token.
+            withContext(NonCancellable) { releaseForeground(token) }
+            throw cancelled
+        }
+        return DashboardObserver { releaseForeground(token) }
+    }
+
+    private fun acquireForeground(token: Any, lifetime: Job?) {
         check(!closing)
         dashboard()
         catalog?.let { metadata ->
             recoverCancellations(metadata)
-            // Upgrade enrollment (including dormant saved accounts); no provider reads or selection changes.
+            // Preserve upgrade enrollment of eligible saved accounts, independent of dashboard admission.
             if (enrollOllama != null) {
                 metadata.snapshots.value.entries.filter { it.type == AccountType.OLLAMA_CLOUD }
                     .forEach { enrollOllama(metadata, it.storage) }
             }
         }
-        val token = Any()
-        observers.add(token)
+        val wasForeground = hasOllamaForeground
+        observers[token] = { lifetime?.isActive != false }
         selected.value?.controller?.usageForeground(token, true)
-        DashboardObserver { withContext(mutations) {
-            if (observers.remove(token)) selected.value?.controller?.usageForeground(token, false)
-        } }
+        if (!wasForeground) catalog?.let(::refreshOllamaOnStart)
+    }
+
+    private fun refreshOllamaOnStart(metadata: AccountCatalog) {
+        val (snapshot, epoch) = synchronized(metadata) { metadata.snapshots.value to metadata.selectionEpoch.value }
+        if (snapshot.entries.none { it.storage.id == snapshot.selected && it.type == AccountType.OLLAMA_CLOUD }) return
+        // START can beat the watcher to the confirmed selection. Display alone never triggers this read.
+        display(snapshot)
+        selected.value?.let { refreshForegroundOllama(metadata, it, epoch) }
+    }
+
+    private suspend fun releaseForeground(token: Any): Unit = withContext(mutations) {
+        if (observers.remove(token) == null) return@withContext
+        selected.value?.controller?.usageForeground(token, false)
+        if (!hasOllamaForeground) ollamaReads.values.forEach { flight ->
+            flight.foreground = false
+            if (!hasOllamaInterest(flight)) flight.job.cancel()
+        }
     }
 
     @Synchronized private fun display(snapshot: CatalogSnapshot?): Job? {
@@ -741,14 +809,14 @@ internal class AccountRuntimeOwner(
     private fun transferDisplay(previous: ConnectionController?, next: DashboardSelection) {
         val changed = previous !== next.controller
         if (changed) previous?.let { old ->
-            observers.forEach { old.usageForeground(it, false, retainStorage = true) }
+            observers.keys.forEach { old.usageForeground(it, false, retainStorage = true) }
             old.dashboardHidden()
         }
         next.controller?.dashboardDisplay(next::isCurrent)
         // Selection, Add and removal fallback own quota admission; moving an existing
         // STARTED lease only transfers observation, even when the catalog watcher wins.
         if (changed) next.controller?.let { controller ->
-            observers.forEach { controller.usageForeground(it, true, refreshOnGain = false) }
+            observers.keys.forEach { controller.usageForeground(it, true, refreshOnGain = false) }
         }
     }
 

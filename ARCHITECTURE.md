@@ -274,7 +274,7 @@ A8 sign-in alone does not close parent #4.
 
 ## Ollama Cloud quota history
 
-A successful manual or [periodic Ollama refresh](docs/background-refresh.md#ollama-cloud-issue-298)
+A successful [foreground, manual or periodic Ollama refresh](docs/background-refresh.md#ollama-cloud-issue-298)
 writes one sample on the process owner's existing mutation lane after rechecking the
 captured catalog address and removal fence. Overlapping reads share one flight and
 append. A same-address

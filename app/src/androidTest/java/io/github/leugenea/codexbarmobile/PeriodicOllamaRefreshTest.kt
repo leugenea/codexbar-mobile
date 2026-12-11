@@ -76,6 +76,7 @@ class PeriodicOllamaRefreshTest {
         val peer = seed("Synthetic peer", SECOND)
         assertEquals(peer.id, f.catalog.snapshot().selected)
         assertTrue(unique(first).isEmpty())
+        reply = OllamaBalanceResult.Unavailable
         val observer = f.observer()
         f.stop(observer)
         val work = active(first)
@@ -90,7 +91,9 @@ class PeriodicOllamaRefreshTest {
         val request = PeriodicOllamaRefresh.request(first.id)
         assertEquals(mapOf(PeriodicUsageRefresh.LIFETIME to first.id.toString()),
             TestListenableWorkerBuilder.from(app, request).build().inputData.keyValueMap)
-        assertTrue(requests.isEmpty())
+        assertEquals("Only the selected account starts during upgrade enrollment", listOf(SECOND), requests.toList())
+        requests.clear()
+        reply = available
         val constructed = CopyOnWriteArrayList<UUID>()
         f.decorateCredential = { slot, store -> store.also { constructed += slot } }
         reopen()
@@ -126,6 +129,9 @@ class PeriodicOllamaRefreshTest {
         assertEquals(listOf(FIRST, SECOND), requests.toList())
         assertTrue(history(first).isEmpty())
         assertEquals(1, history(peer).size)
+        f.receipt("select rate-limited key with no observer") { assertTrue(f.owner.select(first.id)) }
+        f.stop(f.observer())
+        assertEquals("Automatic START obeys the existing Retry-After", listOf(FIRST, SECOND), requests.toList())
         // Manual reads don't impersonate another background period or obey its gate.
         f.receipt("manual remains available under Retry-After") {
             assertTrue(f.owner.select(first.id))
@@ -142,6 +148,7 @@ class PeriodicOllamaRefreshTest {
         assertEquals(1, history(first).size)
         reopen()
         reply = available
+        f.stop(f.observer())
         run(first, work.id)
         assertEquals(listOf(FIRST, SECOND, FIRST, FIRST), requests.toList())
         assertEquals(first.id, f.catalog.snapshot().selected)
@@ -157,6 +164,141 @@ class PeriodicOllamaRefreshTest {
         assertEquals(1, history(successor).size)
         assertEquals(listOf(FIRST, SECOND, FIRST, FIRST, FIRST, FIRST), requests.toList())
         assertEquals(peerWork.id, active(peer).id)
+    }
+
+    @Test fun foregroundReturnUsesTheExactMonotonicFreshnessBoundary() {
+        val first = add("Synthetic first", FIRST)
+        val work = active(first)
+        val original = f.owner.ollamaUsage.value[first]?.read?.success
+        f.stop(f.observer())
+        f.aTransport.advance(UsageRefresh.STALE_MILLIS - 1L)
+        f.stop(f.observer())
+        assertSame("Fresh START preserves the live observation", original, f.owner.ollamaUsage.value[first]?.read?.success)
+        assertEquals("Fresh START does not issue another GET", listOf(FIRST), requests.toList())
+        assertTrue("Add verification never samples", history(first).isEmpty())
+
+        f.aTransport.advance(1L)
+        val stale = f.observer()
+        val overlap = f.observer()
+        try {
+            assertEquals("Exactly one read at the staleness boundary", listOf(FIRST, FIRST), requests.toList())
+            assertEquals(first.id, f.catalog.snapshot().selected)
+            assertEquals(f.aTransport.clock.now().wall, history(first).single().observedAt)
+            assertEquals(work.id, active(first).id)
+        } finally { f.stop(overlap); f.stop(stale) }
+    }
+
+    @Test fun supersededASelectionCannotReadAfterAbaEvenWhenNewAReadFailed() {
+        val first = add("Synthetic first", FIRST)
+        val peer = add("Synthetic peer", SECOND)
+        val committed = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val arm = AtomicBoolean(true)
+        f.afterSelectionCommit = { id ->
+            if (id == first.id && arm.compareAndSet(true, false)) {
+                committed.complete(Unit)
+                release.await()
+            }
+        }
+        reopen()
+        f.receipt("populate only B live state through worker") { f.owner.refreshOllamaInBackground(peer.id) }
+        assertEquals(listOf(FIRST, SECOND, SECOND), requests.toList())
+        requests.clear()
+        reply = OllamaBalanceResult.HttpFailure(503)
+        val observer = f.observer()
+        f.receipt("superseded A commit, passive watcher, B and current A") {
+            coroutineScope {
+                val old = async { f.owner.select(first.id) }
+                try {
+                    committed.await()
+                    while (f.owner.dashboard().value?.id != first.id) yield()
+                    assertEquals("Watcher must not activate A", emptyList<String>(), requests.toList())
+                    assertTrue(f.owner.select(peer.id))
+                    assertTrue(f.owner.select(first.id))
+                    assertEquals("Only the checked deliberate A selection reads", listOf(FIRST), requests.toList())
+                    assertNotNull("A remains eligible for a real subsequent opportunity", f.owner.ollamaUsage.value[first]?.read?.attempt)
+                    release.complete(Unit)
+                    assertTrue(old.await())
+                    assertEquals("Old A epoch must not issue a second GET", listOf(FIRST), requests.toList())
+                    assertEquals(first.id, f.catalog.snapshot().selected)
+                    assertEquals(first.id, f.owner.dashboard().value?.id)
+                } finally { release.complete(Unit); withContext(NonCancellable) { observer.stop() } }
+            }
+        }
+        assertTrue(history(first).isEmpty())
+        assertEquals(1, history(peer).size)
+    }
+
+    @Test fun aStoppedLifecycleCannotEnqueueAfterAProtectedKeyLookup() {
+        val first = add("Synthetic first", FIRST)
+        val gate = f.gate()
+        f.ollamaKeyRead = { slot -> slot.read().also { gate.pause("selected protected key read") } }
+        // Avoid the independent first-registration upgrade scan calling the held key reader.
+        f.enrollOllama = null
+        reopen()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val registration = scope.launch { f.owner.registerForeground(coroutineContext.job) }
+            gate.await("admission reached the protected key before STOP")
+            registration.cancel()
+            gate.release()
+            f.receipt("cancelled registration released its token after STOP") { registration.join() }
+            assertEquals("No automatic request escaped STOP", listOf(FIRST), requests.toList())
+            assertTrue(history(first).isEmpty())
+            f.stop(f.observer())
+            assertEquals("A subsequent START can read the same account", listOf(FIRST, FIRST), requests.toList())
+            assertEquals(1, history(first).size)
+        } finally { gate.release(); scope.cancel() }
+    }
+
+    @Test fun workerFirstIsRetainedByForegroundAfterItsWaiterAndOneObserverStop() {
+        val first = add("Synthetic first", FIRST)
+        val held = Held().also { hold = it }
+        val worker = start(first.id, active(first).id)
+        f.receipt("worker-first GET entered") { held.entered.await() }
+        val observer = f.observer()
+        val overlap = f.observer()
+        try {
+            assertTrue("worker waiter was running", worker.cancel(true))
+            f.receipt("worker detaches without cancelling joined foreground") { awaitInterests(first, false to 0) }
+            f.stop(observer)
+            assertFalse("Another STARTED observer retains the original GET", held.cancelled.isCompleted)
+            assertEquals("Foreground joined the incumbent worker without a second GET", listOf(FIRST, FIRST), requests.toList())
+            held.release.complete(available)
+            f.receipt("the remaining observer settles the worker-first flight") { awaitInterests(first, null) }
+            assertEquals("A foreground observer, not the cancelled worker, retained the append", 1, history(first).size)
+        } finally { held.release.complete(available); f.stop(overlap); f.stop(observer) }
+    }
+
+    @Test fun foregroundFirstIsRetainedByWorkerAfterStop() {
+        val first = add("Synthetic first", FIRST)
+        val work = active(first)
+        f.aTransport.advance(UsageRefresh.STALE_MILLIS)
+        val held = Held().also { hold = it }
+        val observer = f.observer()
+        try {
+            f.receipt("foreground-first GET entered") { held.entered.await() }
+            val worker = start(first.id, work.id)
+            f.receipt("worker joins foreground GET") { awaitInterests(first, false to 1) }
+            f.stop(observer)
+            assertFalse("STOP cannot cancel an interested worker's GET", held.cancelled.isCompleted)
+            held.release.complete(available)
+            assertEquals(ListenableWorker.Result.success(), awaitWorker("worker completion after foreground STOP", worker))
+            assertEquals(listOf(FIRST, FIRST), requests.toList())
+            assertEquals(1, history(first).size)
+        } finally { held.release.complete(available); f.stop(observer) }
+
+        f.aTransport.advance(UsageRefresh.STALE_MILLIS)
+        val abandoned = Held().also { hold = it }
+        try {
+            f.stop(f.observer())
+            f.receipt("without a worker the last STOP cancels and drains the GET") {
+                abandoned.cancelled.await()
+                awaitInterests(first, null)
+            }
+            assertEquals("The cancelled automatic GET cannot append", 1, history(first).size)
+            assertEquals(listOf(FIRST, FIRST, FIRST), requests.toList())
+        } finally { abandoned.release.complete(available) }
     }
 
     @Test fun workerCancellationKeepsJoinedManualFlightButCancelsSoleInterestWithoutSampling() {
@@ -198,20 +340,21 @@ class PeriodicOllamaRefreshTest {
         val first = add("Synthetic first", FIRST)
         val peer = add("Synthetic peer", SECOND)
         val work = active(first)
+        f.aTransport.advance(UsageRefresh.STALE_MILLIS)
         requests.clear()
         val held = Held().also { hold = it }
-        val observer = f.observer()
         lateinit var worker: ListenableFuture<ListenableWorker.Result>
-        f.receipt("manual and worker share the same exact flight") {
+        f.receipt("manual opens the exact flight before START or worker") {
             assertTrue(f.owner.select(first.id))
             coroutineScope {
                 val manual = async { f.owner.refreshOllama(requireNotNull(f.owner.dashboard().value)) }
                 try {
                     held.entered.await()
+                    val observer = f.owner.registerForeground()
                     worker = withContext(Dispatchers.IO) { start(first.id, work.id) }
-                    while (f.owner.ollamaReadInterests(first) != (true to 1)) yield()
-                    assertTrue(f.owner.select(peer.id))
+                    awaitInterests(first, true to 1)
                     observer.stop()
+                    assertTrue(f.owner.select(peer.id))
                     assertEquals(listOf(FIRST), requests.toList())
                     assertFalse(worker.isDone)
                     held.release.complete(available)
@@ -219,11 +362,47 @@ class PeriodicOllamaRefreshTest {
                 } finally { held.release.complete(available) }
             }
         }
-        assertEquals(ListenableWorker.Result.success(), worker.get(8, TimeUnit.SECONDS))
+        assertEquals(ListenableWorker.Result.success(), awaitWorker("shared worker completion after selection and STOP", worker))
         assertEquals(1, history(first).size)
         assertTrue(history(peer).isEmpty())
         assertEquals(listOf(FIRST), requests.toList())
     }
+
+    @Test fun manualJoinsAutomaticFlightAndSurvivesItsLastObserverStop() {
+        val first = add("Synthetic first", FIRST)
+        f.aTransport.advance(UsageRefresh.STALE_MILLIS)
+        val held = Held().also { hold = it }
+        val observer = f.observer()
+        f.receipt("manual joins the held automatic GET and retains it after STOP") {
+            coroutineScope {
+                try {
+                    held.entered.await()
+                    val manual = async { f.owner.refreshOllama(requireNotNull(f.owner.dashboard().value)) }
+                    awaitInterests(first, true to 0)
+                    observer.stop()
+                    assertFalse("manual interest retains transport", held.cancelled.isCompleted)
+                    held.release.complete(available)
+                    manual.await()
+                } finally { held.release.complete(available); withContext(NonCancellable) { observer.stop() } }
+            }
+        }
+        assertEquals(listOf(FIRST, FIRST), requests.toList())
+        assertEquals(1, history(first).size)
+    }
+
+    private suspend fun awaitInterests(address: AccountStorage, expected: Pair<Boolean, Int>?) {
+        var observed: Pair<Boolean, Int>? = null
+        try { withTimeout(5_000) {
+            do { observed = f.owner.ollamaReadInterests(address); yield() } while (observed != expected)
+        } } catch (error: TimeoutCancellationException) {
+            throw AssertionError("Ollama flight interests: expected=$expected last=$observed requests=$requests", error)
+        }
+    }
+
+    private fun awaitWorker(step: String, worker: ListenableFuture<ListenableWorker.Result>): ListenableWorker.Result =
+        try { worker.get(8, TimeUnit.SECONDS) } catch (error: java.util.concurrent.TimeoutException) {
+            throw AssertionError("$step: done=${worker.isDone} requests=$requests Ollama=${f.owner.ollamaUsage.value}", error)
+        }
 
     @Test fun coldWorkerRecoversOnlyItsInterruptedTypedRemovalAndAcknowledgesCancellation() {
         val first = add("Synthetic first", FIRST)
@@ -254,7 +433,9 @@ class PeriodicOllamaRefreshTest {
         val peer = seed("Synthetic peer", SECOND)
         val first = seed("Synthetic selected", FIRST)
         val roots = f.owner.dashboard()
+        val held = Held().also { hold = it }
         val observer = f.observer()
+        f.receipt("selected automatic GET entered before retirement") { held.entered.await() }
         val fallback = f.runtime(codex)
         f.phase(fallback, ConnectionPhase.RESTORED)
         assertEquals(first.id, roots.value?.id)
@@ -265,6 +446,10 @@ class PeriodicOllamaRefreshTest {
         val obstruction = File(history, "synthetic-obstruction")
         assertTrue(obstruction.mkdirs())
         assertFalse(f.receipt("hold the selected account's physical cleanup") { f.owner.removeHistoryFree(first) })
+        f.receipt("physical retirement cancels the automatic GET while still STARTED") {
+            held.cancelled.await()
+            awaitInterests(first, null)
+        }
         val pending = f.catalog.snapshot().physicalDeletions.single()
         assertEquals(first.id, pending.entry)
         assertEquals(AccountType.OLLAMA_CLOUD, pending.type)
@@ -286,7 +471,7 @@ class PeriodicOllamaRefreshTest {
         assertNull(keySlot(first).read())
         assertEquals(peerWork.id, active(peer).id)
         assertEquals(0L, codexTransport.requests.get())
-        assertTrue(requests.isEmpty())
+        assertEquals("Only the selected Ollama START read, no fallback account read", listOf(FIRST), requests.toList())
     }
 
     @Test fun confirmedRemovalReplaysItsCancellationAfterOwnerLossWithoutNeedingTheWorker() {

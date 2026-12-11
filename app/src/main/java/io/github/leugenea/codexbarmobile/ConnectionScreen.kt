@@ -65,8 +65,8 @@ internal object NativeConnection {
         }
     }
 
-    internal suspend fun observeDashboard(context: Context): DashboardObserver {
-        if (factory === productionFactory) return processOwner(context.applicationContext).registerForeground()
+    internal suspend fun observeDashboard(context: Context, lifetime: kotlinx.coroutines.Job? = null): DashboardObserver {
+        if (factory === productionFactory) return processOwner(context.applicationContext).registerForeground(lifetime)
         val captured = get(context)
         val token = Any()
         captured.usageForeground(token, true)
