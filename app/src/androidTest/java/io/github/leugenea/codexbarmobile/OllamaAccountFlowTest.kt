@@ -82,6 +82,51 @@ class OllamaAccountFlowTest {
 
     @After fun cleanup() = fixture.cleanup()
 
+    @Test fun pickerAppearsAfterFirstOllamaSaveAndDisappearsAfterLastRemoval() {
+        fixture.prepare(entries = 0)
+        fixture.ollamaRead = client::await
+        fixture.start()
+        fixture.installActivity()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            awaitEmptyDashboardPicker("pristine dashboard")
+            openAccounts(compose)
+            click("accounts-add")
+            click("add-type-ollama")
+            compose.onNodeWithTag("add-account-name").performTextReplacement("Synthetic first")
+            submit(FIRST)
+            awaitTag("ollama-usage")
+            val saved = currentOllama()
+            assertEquals("First successful save commits exactly one account", listOf(saved), fixture.catalog.snapshots.value.entries)
+            compose.onNodeWithTag("account-picker").assertIsDisplayed().assertIsEnabled().performClick()
+            awaitTag("account-picker-menu")
+            compose.onNodeWithTag("account-pick-${saved.storage.id}").assertIsDisplayed().assertIsSelected().performClick()
+            awaitUi("close the sole-account picker menu") {
+                compose.onAllNodesWithTag("account-picker-menu").fetchSemanticsNodes().isEmpty()
+            }
+
+            openAddressedSettings(compose, saved.storage.id)
+            click("remove-account")
+            click("remove-account-confirm")
+            awaitUi("last removal publishes an empty catalog and returns to Accounts") {
+                fixture.catalog.snapshots.value.entries.isEmpty() &&
+                    compose.onAllNodesWithText(fixture.context.getString(R.string.accounts_empty)).fetchSemanticsNodes().size == 1
+            }
+            click("details-back")
+            awaitEmptyDashboardPicker("dashboard after last removal")
+            openAccounts(compose)
+            compose.onNodeWithTag("accounts-add").assertIsDisplayed().assertIsEnabled().performClick()
+            awaitTag("add-account-dialog")
+        }
+    }
+
+    private fun awaitEmptyDashboardPicker(step: String) {
+        val title = fixture.context.getString(R.string.dashboard_title)
+        awaitUi(step) {
+            compose.onAllNodes(hasTestTag("route-title") and hasText(title)).fetchSemanticsNodes().size == 1
+        }
+        assertAccountPickerAbsent(compose)
+    }
+
     @Test fun coldActivityReadsOnlySelectedSavedOllamaAndPublishesLiveBalance() {
         fixture.prepare(entries = 1)
         fixture.ollamaRead = client::await
@@ -1291,6 +1336,7 @@ class OllamaAccountFlowTest {
         try { compose.waitUntil(8_000, condition = condition) }
         catch (error: ComposeTimeoutException) {
             throw AssertionError("$step: selected=${fixture.owner.dashboard().value?.id}, " +
+                "saved=${fixture.catalog.snapshots.value.entries.map { it.storage.id }}, " +
                 "Ollama=${fixture.owner.ollamaUsage.value}, requests=$requests", error)
         }
     }

@@ -1,10 +1,21 @@
 package io.github.leugenea.codexbarmobile
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import io.github.leugenea.codexbarmobile.history.*
 import java.util.UUID
 import io.github.leugenea.codexbarmobile.usage.WindowKind
+
+internal fun assertAccountPickerAbsent(compose: ComposeTestRule) {
+    val pickerItem = SemanticsMatcher("account picker item") { node ->
+        node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("account-pick-") == true
+    }
+    val picker = hasTestTag("account-picker") or hasTestTag("account-picker-icon") or
+        hasTestTag("account-picker-menu") or pickerItem
+    compose.onAllNodes(picker, useUnmergedTree = true).assertCountEquals(0)
+}
 
 /** Idempotent route commands based on the live UI, never on asynchronous recorder query state. */
 internal fun openDetailRoute(compose: ComposeTestRule, owner: ConnectionController, route: DashboardRoute) {
