@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797006432887,
+  "lastUpdate": 1797006435555,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -9341,6 +9341,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/d074d01f1681f3f4797500eec84842830962770c"
         },
         "date": 1797000110787,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "fe31b205986dfd89dc297ca074ce8b8ba8fb6aea",
+          "message": "fix: hide the dashboard account picker when empty (#322)",
+          "timestamp": "2026-12-11T19:26:39+03:00",
+          "tree_id": "4a91b5c2a31b698853ada14f40681d7d00e25e2e",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/fe31b205986dfd89dc297ca074ce8b8ba8fb6aea"
+        },
+        "date": 1797006435356,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
