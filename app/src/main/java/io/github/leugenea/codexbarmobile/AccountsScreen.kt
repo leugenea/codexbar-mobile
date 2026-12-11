@@ -54,13 +54,15 @@ internal fun AccountsScreen(catalog: CatalogSnapshot?, busy: Boolean, scroll: La
 
 @Composable
 internal fun AccountDropdown(catalog: CatalogSnapshot?, selectedId: UUID?, busy: Boolean, select: (UUID) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
     val entries = catalog?.entries.orEmpty()
+    if (entries.isEmpty()) return
+
     val current = entries.firstOrNull { it.storage.id == selectedId }
     val description = if (current == null) stringResource(R.string.account_picker)
         else stringResource(R.string.account_picker_current, accountLabel(current))
     Box {
-        IconButton(onClick = { expanded = true }, enabled = entries.isNotEmpty() && !busy,
+        var expanded by remember { mutableStateOf(false) }
+        IconButton(onClick = { expanded = true }, enabled = !busy,
             modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).testTag("account-picker")
                 .semantics { contentDescription = description }) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -68,7 +70,7 @@ internal fun AccountDropdown(catalog: CatalogSnapshot?, selectedId: UUID?, busy:
                 Text("▾", Modifier.clearAndSetSemantics { hideFromAccessibility() })
             }
         }
-        DropdownMenu(expanded = expanded && entries.isNotEmpty(), onDismissRequest = { expanded = false },
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
             modifier = Modifier.widthIn(max = 300.dp).testTag("account-picker-menu")) {
             entries.forEach { entry ->
                 val id = entry.storage.id

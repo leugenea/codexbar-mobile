@@ -239,6 +239,8 @@ class AccountsNavigationTest {
         device.apply(false, 1f)
         launch().use { scenario ->
             device.observe(compose, scenario, landscape = false, dark = false, font = 1f)
+            compose.onNodeWithTag("dashboard").assertExists()
+            assertAccountPickerAbsent(compose)
             click("open-drawer")
             compose.onNodeWithTag("drawer-LOCAL_HISTORY_DETAILS").assertIsDisplayed()
             compose.onNodeWithTag("drawer-CONNECTION_DETAILS").assertIsDisplayed()
@@ -254,7 +256,7 @@ class AccountsNavigationTest {
             compose.onNodeWithTag("accounts-screen").assertIsDisplayed()
             pressBack()
             compose.onNodeWithTag("dashboard").assertExists()
-            compose.onNodeWithTag("account-picker").assertIsNotEnabled()
+            assertAccountPickerAbsent(compose)
             assertNull(fixture.catalog.snapshot().selected)
             assertNull(fixture.catalog.snapshot().candidate)
             assertNoReads()
@@ -284,6 +286,7 @@ class AccountsNavigationTest {
                 val added = connectForBackgroundRefreshTip("Synthetic A")
                 assertEquals(listOf(added), fixture.catalog.snapshot().entries)
                 fixture.await("first quota response held") { fixture.aTransport.liveHeldCall(ReadOperation.USAGE.path) != null }
+                compose.onNodeWithTag("account-picker").assertIsDisplayed().assertIsEnabled().assertHasClickAction()
                 compose.onNodeWithTag("background-refresh-tip").assertIsDisplayed() // Connection, not usage success.
                 fixture.aTransport.releaseHeld()
                 awaitSelected(added)
