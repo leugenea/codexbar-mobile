@@ -230,6 +230,52 @@ class PeriodicOllamaRefreshTest {
         assertEquals(1, history(peer).size)
     }
 
+    @Test fun oldManualCannotReadAfterConflatedAbaDuringProtectedKeyLookup() {
+        val first = add("Synthetic first", FIRST)
+        val peer = add("Synthetic peer", SECOND)
+        val gate = f.gate()
+        val holdFirstKeyRead = AtomicBoolean(true)
+        f.ollamaKeyRead = { slot ->
+            slot.read().also { if (holdFirstKeyRead.compareAndSet(true, false)) gate.pause("old A manual key lookup") }
+        }
+        reopen()
+        assertTrue(f.catalog.select(first.id))
+        val dashboard = f.owner.dashboard()
+        f.await("initial A projection carries its durable epoch") {
+            dashboard.value?.let { it.id == first.id && it.epoch === f.catalog.selectionEpoch.value } == true
+        }
+        val old = requireNotNull(dashboard.value)
+        val before = requests.toList()
+        assertEquals(listOf(FIRST, SECOND), before)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val manual = scope.async { f.owner.refreshOllama(old) }
+            gate.await("old A manual passed preflight and reached protected key lookup")
+            // Both writes run off the owner lane, which is still held in the synchronous lookup.
+            assertTrue(f.catalog.select(peer.id))
+            val peerEpoch = f.catalog.selectionEpoch.value
+            assertTrue(f.catalog.select(first.id))
+            val currentEpoch = f.catalog.selectionEpoch.value
+            assertNotSame(old.epoch, peerEpoch)
+            assertNotSame(peerEpoch, currentEpoch)
+            assertNotSame(old.epoch, currentEpoch)
+            assertSame("Watcher cannot replace old A before the lookup releases", old, dashboard.value)
+            gate.release()
+            f.receipt("old A manual completes without a GET, requests=$requests") { manual.await() }
+            assertEquals("Old A cannot send a GET after A returns", before, requests.toList())
+            assertTrue("Old A cannot append", history(first).isEmpty())
+            f.await("watcher publishes new A even though selected ID returned to A") {
+                dashboard.value?.let { it !== old && it.id == first.id && it.epoch === currentEpoch } == true
+            }
+            f.receipt("new A manual reads at the current epoch") {
+                f.owner.refreshOllama(requireNotNull(dashboard.value))
+            }
+            assertEquals(before + FIRST, requests.toList())
+            assertEquals(1, history(first).size)
+            assertTrue(history(peer).isEmpty())
+        } finally { gate.release(); scope.cancel() }
+    }
+
     @Test fun aStoppedLifecycleCannotEnqueueAfterAProtectedKeyLookup() {
         val first = add("Synthetic first", FIRST)
         val gate = f.gate()

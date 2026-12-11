@@ -60,7 +60,7 @@ internal object NativeConnection {
     @Synchronized internal fun dashboard(context: Context): kotlinx.coroutines.flow.StateFlow<DashboardSelection?> {
         if (factory === productionFactory) return processOwner(context.applicationContext).dashboard()
         return injectedDashboard ?: kotlinx.coroutines.flow.MutableStateFlow<DashboardSelection?>(null).also { flow ->
-            flow.value = DashboardSelection(null, get(context)) { flow.value }
+            flow.value = DashboardSelection(null, get(context), Any()) { flow.value }
             injectedDashboard = flow
         }
     }

@@ -31,6 +31,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
@@ -296,9 +297,10 @@ internal class AccountRuntimeOwner(
     }
 
     private suspend fun watchSelection(metadata: AccountCatalog) {
-        metadata.snapshots.collect {
+        // After conflation A -> B -> A can replay an equal snapshot but never an equal epoch.
+        metadata.snapshots.combine(metadata.selectionEpoch) { _, _ -> Unit }.collect {
             val pending = addition
-            if (pending?.commit != null && it.candidate != pending.address) recoverAddition()
+            if (pending?.commit != null && metadata.snapshots.value.candidate != pending.address) recoverAddition()
             display(metadata.snapshots.value)
         }
     }
@@ -441,17 +443,19 @@ internal class AccountRuntimeOwner(
         }
     }
 
+    private class SelectedOllamaRead(val target: DashboardSelection, val epoch: Any, val foreground: Boolean)
+
     private fun refreshForegroundOllama(metadata: AccountCatalog, target: DashboardSelection, epoch: Any) {
         if (target.controller != null) return
         val address = target.id?.let(::historyFreeSettings) ?: return
-        startOllamaRead(metadata, address, target, foregroundEpoch = epoch)
+        startOllamaRead(metadata, address, SelectedOllamaRead(target, epoch, foreground = true))
     }
 
     suspend fun refreshOllama(target: DashboardSelection) {
         scope.async(mutations) {
             val metadata = catalog ?: return@async
             val address = target.id?.let(::historyFreeSettings) ?: return@async
-            startOllamaRead(metadata, address, target)?.job?.join()
+            startOllamaRead(metadata, address, SelectedOllamaRead(target, target.epoch, foreground = false))?.job?.join()
         }.await()
     }
 
@@ -472,7 +476,7 @@ internal class AccountRuntimeOwner(
             return@withContext
         }
         val worker = coroutineContext.job
-        val flight = startOllamaRead(metadata, address, target = null, worker = worker) ?: return@withContext
+        val flight = startOllamaRead(metadata, address, selection = null, worker = worker) ?: return@withContext
         try {
             // join propagates cancellation of this waiter, not cancellation of the owner flight by removal.
             flight.job.join()
@@ -486,27 +490,28 @@ internal class AccountRuntimeOwner(
         ollamaReads[address]?.let { it.manual to it.workers.size }
     }
 
-    private fun startOllamaRead(metadata: AccountCatalog, address: AccountStorage, target: DashboardSelection?,
-        worker: Job? = null, foregroundEpoch: Any? = null): OllamaFlight? {
-        val manual = target != null && foregroundEpoch == null
-        if (target != null && ollamaStates.value[address]?.unauthorized == true) return null
+    private fun startOllamaRead(metadata: AccountCatalog, address: AccountStorage, selection: SelectedOllamaRead?,
+        worker: Job? = null): OllamaFlight? {
+        val manual = selection?.foreground == false
+        val foreground = selection?.foreground == true
+        if (selection != null && ollamaStates.value[address]?.unauthorized == true) return null
         worker?.ensureActive()
         if (!manual && !admitsOllamaBackground(metadata, address)) return null
-        if (!canAdmitOllama(metadata, address, target, foregroundEpoch)) return null
+        if (!canAdmitOllama(metadata, address, selection)) return null
         val existing = ollamaReads[address]
         val slot = refreshSlot(existing?.job)
         if (slot == RefreshSlot.DRAIN) return null // Ollama never queues or replaces a draining read.
-        if (slot == RefreshSlot.START && !needsOllamaRead(address, foregroundEpoch)) return null
+        if (slot == RefreshSlot.START && !needsOllamaRead(address, foreground)) return null
         val key = if (slot == RefreshSlot.START) ollamaKeyRead(artifacts.ollamaSlot(address)) else null
         var admitted: OllamaFlight? = null
-        RefreshAuthority(metadata) { canAdmitOllama(metadata, address, target, foregroundEpoch) }.admit {
+        RefreshAuthority(metadata) { canAdmitOllama(metadata, address, selection) }.admit {
             worker?.ensureActive()
             when (refreshSlot(existing?.job)) {
                 RefreshSlot.DRAIN -> Unit
-                RefreshSlot.JOIN -> admitted = requireNotNull(existing).also { it.retain(manual, foregroundEpoch != null, worker) }
+                RefreshSlot.JOIN -> admitted = requireNotNull(existing).also { it.retain(manual, foreground, worker) }
                 RefreshSlot.START -> {
-                    if (!needsOllamaRead(address, foregroundEpoch)) return@admit
-                    val flight = OllamaFlight().also { it.retain(manual, foregroundEpoch != null, worker) }
+                    if (!needsOllamaRead(address, foreground)) return@admit
+                    val flight = OllamaFlight().also { it.retain(manual, foreground, worker) }
                     admitted = enqueueOllamaRead(metadata, address, flight, key)
                 }
             }
@@ -546,17 +551,18 @@ internal class AccountRuntimeOwner(
     private fun hasOllamaInterest(flight: OllamaFlight) =
         flight.manual || (flight.foreground && observers.active) || flight.workers.any { it.isActive }
 
-    private fun canAdmitOllama(metadata: AccountCatalog, address: AccountStorage, target: DashboardSelection?,
-        foregroundEpoch: Any?): Boolean {
-        if (target != null && (!selectedRefreshAllowed(metadata, target, foregroundEpoch, foregroundEpoch != null) ||
-            !canReadOllama(address, metadata.snapshots.value))) return false
-        if (target != null && foregroundEpoch == null) return true // Explicit manual policy is unchanged.
+    private fun canAdmitOllama(metadata: AccountCatalog, address: AccountStorage, selection: SelectedOllamaRead?): Boolean {
+        if (selection != null) {
+            if (!selectedRefreshAllowed(metadata, selection.target, selection.epoch, selection.foreground) ||
+                !canReadOllama(address, metadata.snapshots.value)) return false
+            if (!selection.foreground) return true // Explicit manual policy is unchanged.
+        }
         return ollamaCommit != address && canReadOllama(address) && metadata.permitsOllamaHistory(address) &&
             metadata.entry(address.id)?.ollamaBackgroundPaused == false
     }
 
-    private fun needsOllamaRead(address: AccountStorage, foregroundEpoch: Any?): Boolean {
-        if (foregroundEpoch == null) return true
+    private fun needsOllamaRead(address: AccountStorage, foreground: Boolean): Boolean {
+        if (!foreground) return true
         // Only a live provider success is fresh. Never infer freshness from local SQLite rows.
         val read = ollamaStates.value[address]?.read ?: return true
         return !read.recentSuccess(clock.now().monotonicMillis, UsageRefresh.STALE_MILLIS, failed = read.attempt != null)
@@ -606,13 +612,10 @@ internal class AccountRuntimeOwner(
 
     fun ollamaDisplayTime() = clock.now()
 
-    private fun canRefreshOllama(target: DashboardSelection, address: AccountStorage, snapshot: CatalogSnapshot) =
-        target.isCurrent() && snapshot.selected == address.id && canReadOllama(address, snapshot)
-
     /** A local read may outlive the displayed address, but its result cannot follow a switch or retirement. */
     fun canDisplayOllamaHistory(target: DashboardSelection, address: AccountStorage, selectionEpoch: Any): Boolean =
-        catalog?.let { target.id == address.id && canRefreshOllama(target, address, it.snapshots.value) &&
-            it.selectionEpoch.value === selectionEpoch } == true
+        catalog?.let { target.id == address.id && selectedRefreshAllowed(it, target, selectionEpoch) &&
+            canReadOllama(address, it.snapshots.value) } == true
 
     private fun canReadOllama(address: AccountStorage, snapshot: CatalogSnapshot? = catalog?.snapshots?.value) =
         !closing && snapshot != null && snapshot.entries.any { it.storage == address } &&
@@ -743,12 +746,12 @@ internal class AccountRuntimeOwner(
         // START can beat the watcher to the confirmed selection. Display alone never triggers a read.
         val displayed = selected.value
         if (confirmed != null && (confirmed.first.selected != displayed?.id ||
-            (displayed?.controller != null && displayed.codexEpoch !== confirmed.second))) display(confirmed.first)
+            displayed?.epoch !== confirmed.second)) display(confirmed.first)
         val first = observers.acquire(token, lifetime)
         val target = selected.value ?: return
         val controller = target.controller
         if (controller != null) {
-            val authority = selectedAuthority(metadata, target, target.codexEpoch, foregroundOnly = true)
+            val authority = selectedAuthority(metadata, target, target.epoch, foregroundOnly = true)
             controller.usageForeground(token, true, lifetime = lifetime, authority = authority)
         } else if (first && metadata != null && confirmed != null) {
             refreshForegroundOllama(metadata, target, confirmed.second)
@@ -779,11 +782,10 @@ internal class AccountRuntimeOwner(
         val epoch = if (metadata != null) synchronized(metadata) {
             if (snapshot !== metadata.snapshots.value) return null
             metadata.selectionEpoch.value
-        } else null
-        val codexEpoch = epoch.takeIf { controller != null }
-        if (previous != null && previous.id == id && previous.controller === controller && previous.codexEpoch === codexEpoch)
+        } else this // Stable authority only for the no-catalog legacy display.
+        if (previous != null && previous.id == id && previous.controller === controller && previous.epoch === epoch)
             return activateAddition(snapshot, previous)
-        val next = DashboardSelection(id, controller, codexEpoch, ::currentProjection)
+        val next = DashboardSelection(id, controller, epoch, ::currentProjection)
         selected.value = next
         transferDisplay(previous?.controller, next)
         return activateAddition(snapshot, next) ?: activateAfterRemoval(snapshot, next, previous)
@@ -806,7 +808,7 @@ internal class AccountRuntimeOwner(
         return scope.launch(mutations) {
             val metadata = catalog ?: return@launch
             val authority = RefreshAuthority(metadata) {
-                selectedRefreshAllowed(metadata, next, next.codexEpoch) && pending.matches(metadata.snapshots.value) &&
+                selectedRefreshAllowed(metadata, next, next.epoch) && pending.matches(metadata.snapshots.value) &&
                     (controller.session.snapshot() as? SessionResult.Ready)?.envelope?.generation === pending.generation
             }
             controller.requestSelectedUsage(enroll = false, authority = authority)
@@ -828,7 +830,7 @@ internal class AccountRuntimeOwner(
             old.dashboardHidden()
         }
         val metadata = catalog
-        val authority = selectedAuthority(metadata, next, next.codexEpoch, foregroundOnly = true)
+        val authority = selectedAuthority(metadata, next, next.epoch, foregroundOnly = true)
         next.controller?.dashboardDisplay(next::isCurrent, authority)
         // Selection, Add and removal fallback own quota admission; moving an existing
         // STARTED lease only transfers observation, even when the catalog watcher wins.
@@ -842,24 +844,25 @@ internal class AccountRuntimeOwner(
     private fun currentProjection() = selected.value.takeUnless { closing }
 
     /** The same durable selection and projection authorize either provider on the final owner lane. */
-    private fun selectedRefreshAllowed(metadata: AccountCatalog?, target: DashboardSelection, epoch: Any?,
+    private fun selectedRefreshAllowed(metadata: AccountCatalog?, target: DashboardSelection, epoch: Any,
         foregroundOnly: Boolean = false): Boolean {
         if (!target.isCurrent() || catalog !== metadata || (foregroundOnly && !observers.active)) return false
         val snapshot = metadata?.snapshots?.value
-        return snapshot?.selected == target.id && (epoch == null || metadata?.selectionEpoch?.value === epoch) &&
+        val currentEpoch = metadata?.selectionEpoch?.value ?: this
+        return epoch === target.epoch && epoch === currentEpoch && snapshot?.selected == target.id &&
             snapshot?.physicalDeletions?.none { it.entry == target.id } != false
     }
 
-    private fun selectedAuthority(metadata: AccountCatalog?, target: DashboardSelection, epoch: Any?, foregroundOnly: Boolean) =
+    private fun selectedAuthority(metadata: AccountCatalog?, target: DashboardSelection, epoch: Any, foregroundOnly: Boolean) =
         RefreshAuthority(metadata ?: this) { selectedRefreshAllowed(metadata, target, epoch, foregroundOnly) }
 
     fun refreshCodex(target: DashboardSelection, refreshSession: Boolean) {
-        val authority = selectedAuthority(catalog, target, target.codexEpoch, foregroundOnly = false)
+        val authority = selectedAuthority(catalog, target, target.epoch, foregroundOnly = false)
         target.controller?.readUsage(target::isCurrent, authority, refreshSession)
     }
 
     private fun activate(target: DashboardSelection, enroll: Boolean = true, foregroundOnly: Boolean = false,
-        epoch: Any? = target.codexEpoch): Job? = target.controller?.let { controller ->
+        epoch: Any = target.epoch): Job? = target.controller?.let { controller ->
         val authority = selectedAuthority(catalog, target, epoch, foregroundOnly)
         scope.launch(mutations) { controller.requestSelectedUsage(enroll, foregroundOnly, authority) }
     }
