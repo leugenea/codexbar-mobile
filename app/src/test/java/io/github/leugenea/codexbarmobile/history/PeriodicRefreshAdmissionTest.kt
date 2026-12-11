@@ -20,7 +20,7 @@ class PeriodicRefreshAdmissionTest {
             f.settle(); f.visible(true)
             assertTrue(enrolled.isEmpty()); assertTrue(f.gets.isEmpty())
             val expected = f.target()
-            f.owner.requestSelectedUsage(enroll = true) { true }
+            f.owner.requestSelectedUsage(enroll = true, authority = RefreshAuthority(f.owner) { true })
             f.settle(); f.read()
             assertEquals(listOf(expected, expected), enrolled)
             f.owner.cancel(); f.settle()
@@ -41,6 +41,39 @@ class PeriodicRefreshAdmissionTest {
             assertEquals(listOf(f.target()), enrolled)
             assertEquals(2, f.gets.size)
         } finally { f.finish() }
+    }
+
+    @Test fun deferredCodexSelectionChecksItsExactAuthorityAgainAtDrain() = runTest {
+        val attempts = mutableListOf<Boolean>()
+        val clock = TransportClock { TransportTime(java.time.Instant.EPOCH, testScheduler.currentTime) }
+        val monitor = Any()
+        var epoch = Any()
+        fun ticket(): RefreshAuthority {
+            val expected = epoch
+            return RefreshAuthority(monitor) { epoch === expected }
+        }
+        val scheduler = UsageRefresh(backgroundScope, clock, { _, explicit, _, defer ->
+            attempts += explicit
+            if (attempts.size == 1) defer(120_000L)
+            null
+        }, {})
+        try {
+            val observer = Any()
+            scheduler.foreground(observer, true)
+            scheduler.foreground(observer, false)
+            scheduler.request(selection = true, explicit = true, authority = ticket())
+            runCurrent()
+            assertEquals("Initial explicit selection admits while stopped", listOf(true), attempts)
+            scheduler.request(selection = true, explicit = true, authority = ticket())
+            assertEquals("Retry-After holds the second selection", 120_000L, scheduler.deferredUntilMillis)
+            synchronized(monitor) { epoch = Any() }
+            advanceTimeBy(120_000L); runCurrent()
+            assertEquals("A replaced epoch cannot admit at the retry boundary", listOf(true), attempts)
+            assertFalse(scheduler.state.refreshing)
+            scheduler.request(selection = true, explicit = true, authority = ticket())
+            runCurrent()
+            assertEquals("The new epoch is eligible at the same clock time", listOf(true, true), attempts)
+        } finally { scheduler.close() }
     }
 
     @Test fun periodicRecentSuccessSkipsBothEndpointsAndExactFifteenMinuteBoundaryRuns() = runTest { fixture {

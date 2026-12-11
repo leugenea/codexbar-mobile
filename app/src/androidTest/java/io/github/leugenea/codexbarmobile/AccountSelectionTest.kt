@@ -65,6 +65,59 @@ class AccountSelectionTest {
         assertCounts(fixture.bTransport, usage = 2, inventory = 2) // Explicit selection is immediate even without a visible host.
     }
 
+    @Test fun supersededCodexPickerCannotReadAfterAbaAndCurrentPickerJoinsLiveFlight() {
+        val holdFirstA = AtomicBoolean(true)
+        val committed = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        fixture.afterSelectionCommit = { id ->
+            if (id == fixture.a.storage.id && holdFirstA.compareAndSet(true, false)) {
+                committed.complete(Unit)
+                release.await()
+            }
+        }
+        val root = fixture.start()
+        val a = fixture.runtime(fixture.a)
+        val b = fixture.runtime(fixture.b)
+        fixture.phase(a, ConnectionPhase.RESTORED)
+        fixture.phase(b, ConnectionPhase.RESTORED)
+        val observer = fixture.observer()
+        try {
+            fixture.select(fixture.b)
+            fixture.phase(b, ConnectionPhase.OBSERVED)
+            fixture.receipt("old A commit, B, then the current A epoch", a) {
+                coroutineScope {
+                    val old = async { root.select(fixture.a.storage.id) }
+                    try {
+                        committed.await()
+                        val staleEpoch = fixture.catalog.selectionEpoch.value
+                        while (root.dashboard().value?.id != fixture.a.storage.id) yield()
+                        assertCounts(fixture.aTransport, usage = 0, inventory = 0)
+                        assertTrue(root.select(fixture.b.storage.id))
+                        while (b.state.value.refresh.refreshing) yield()
+                        fixture.aTransport.heldPath = ReadOperation.USAGE.path
+                        assertTrue(root.select(fixture.a.storage.id))
+                        val currentEpoch = fixture.catalog.selectionEpoch.value
+                        assertNotSame("The second A is a distinct durable selection", staleEpoch, currentEpoch)
+                        while (fixture.aTransport.liveHeldCall(ReadOperation.USAGE.path) == null) yield()
+                        val held = requireNotNull(fixture.aTransport.liveHeldCall(ReadOperation.USAGE.path))
+                        assertTrue(root.select(fixture.a.storage.id))
+                        assertSame("Idempotent picker retains the current epoch", currentEpoch, fixture.catalog.selectionEpoch.value)
+                        assertCounts(fixture.aTransport, usage = 1, inventory = 0)
+                        fixture.aTransport.heldPath = null
+                        held.reply()
+                        while (a.state.value.phase != ConnectionPhase.OBSERVED || a.state.value.refresh.refreshing) yield()
+                        release.complete(Unit)
+                        assertTrue(old.await())
+                        a.commandsSettled()
+                        assertSame(currentEpoch, fixture.catalog.selectionEpoch.value)
+                        assertCounts(fixture.aTransport, usage = 1, inventory = 1)
+                        assertCounts(fixture.bTransport, usage = 2, inventory = 2)
+                    } finally { release.complete(Unit) }
+                }
+            }
+        } finally { fixture.stop(observer) }
+    }
+
     @Test fun heldOldUsageCannotDispatchInventoryOrPublishAfterEqualQueryABAReturn() {
         val returning = AtomicBoolean(false)
         val committed = CompletableDeferred<Unit>()

@@ -53,6 +53,7 @@ class PeriodicOllamaRefreshTest {
                 held.entered.complete(Unit)
                 try { held.release.await() } catch (cancelled: CancellationException) {
                     held.cancelled.complete(Unit)
+                    held.drainGate?.let { withContext(NonCancellable) { it.await() } }
                     throw cancelled
                 }
             }
@@ -299,6 +300,33 @@ class PeriodicOllamaRefreshTest {
             assertEquals("The cancelled automatic GET cannot append", 1, history(first).size)
             assertEquals(listOf(FIRST, FIRST, FIRST), requests.toList())
         } finally { abandoned.release.complete(available) }
+    }
+
+    @Test fun freshStartCannotJoinOrReplaceAnOllamaFlightStillDrainingAfterStop() {
+        val first = add("Synthetic first", FIRST)
+        val epoch = f.catalog.selectionEpoch.value
+        f.aTransport.advance(UsageRefresh.STALE_MILLIS)
+        val drain = CompletableDeferred<Unit>()
+        val held = Held(drain).also { hold = it }
+        val original = f.observer()
+        try {
+            f.receipt("original START entered its GET") { held.entered.await() }
+            f.stop(original)
+            f.receipt("STOP cancelled the incumbent but its drain is held") { held.cancelled.await() }
+            val resumed = f.observer()
+            try {
+                assertEquals("A fresh START cannot replace the draining GET", listOf(FIRST, FIRST), requests.toList())
+                assertSame("No selection occurred across STOP and START", epoch, f.catalog.selectionEpoch.value)
+                hold = null
+                drain.complete(Unit)
+                f.receipt("cancelled flight removed without replay of the START") { awaitInterests(first, null) }
+                assertEquals(listOf(FIRST, FIRST), requests.toList())
+                assertTrue("Only Add has succeeded, and arrival after cancellation cannot sample", history(first).isEmpty())
+            } finally { f.stop(resumed) }
+        } finally { drain.complete(Unit); held.release.complete(available); f.stop(original) }
+        f.stop(f.observer())
+        assertEquals("The next START after drain may admit the stale account", listOf(FIRST, FIRST, FIRST), requests.toList())
+        assertEquals(1, history(first).size)
     }
 
     @Test fun workerCancellationKeepsJoinedManualFlightButCancelsSoleInterestWithoutSampling() {
@@ -612,7 +640,7 @@ class PeriodicOllamaRefreshTest {
         return future
     }
 
-    private class Held {
+    private class Held(val drainGate: CompletableDeferred<Unit>? = null) {
         val entered = CompletableDeferred<Unit>()
         val release = CompletableDeferred<OllamaBalanceResult>()
         val cancelled = CompletableDeferred<Unit>()

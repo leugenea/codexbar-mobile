@@ -286,10 +286,11 @@ internal class ConnectionController(
         if (current()) requestUsage(false)
     }
 
-    private fun requestUsage(refreshSession: Boolean, selection: Boolean = false, enroll: Boolean = true) {
+    private fun requestUsage(refreshSession: Boolean, selection: Boolean = false, enroll: Boolean = true,
+        authority: RefreshAuthority? = null) {
         if (cleanupPending() || session.snapshot() !is SessionResult.Ready) return
         if (enroll) generation?.let(::enrollBackground)
-        usageRefresh.request(refreshSession, explicit = true, selection = selection)
+        usageRefresh.request(refreshSession, explicit = true, selection = selection, authority = authority)
     }
 
     private fun enrollBackground(active: SessionGeneration) {
@@ -485,16 +486,18 @@ internal class ConnectionController(
     }
 
     /** Recheck dashboard authority after restoration; foreground-only fallback cannot bypass STOP when deferred. */
-    internal suspend fun requestSelectedUsage(enroll: Boolean, foregroundOnly: Boolean = false, current: () -> Boolean) =
+    internal suspend fun requestSelectedUsage(enroll: Boolean, foregroundOnly: Boolean = false, authority: RefreshAuthority) {
         withContext(mutationDispatcher) {
             if (mutableState.value.phase == ConnectionPhase.RESTORING) work?.join()
-            if (current()) requestUsage(false, selection = !foregroundOnly, enroll = enroll)
+            authority.admit { requestUsage(false, selection = !foregroundOnly, enroll = enroll, authority = authority) }
         }
+    }
 
     /** Observer identities keep one Activity from cancelling another visible Activity. */
     fun usageForeground(observer: Any, foreground: Boolean, retainStorage: Boolean = false,
-        refreshOnGain: Boolean = true) = command(UsageForegroundCommand(observer, foreground)) {
-        usageRefresh.foreground(observer, foreground, refreshOnGain)
+        refreshOnGain: Boolean = true, lifetime: Job? = null, authority: RefreshAuthority? = null) =
+        command(UsageForegroundCommand(observer, foreground)) {
+        usageRefresh.foreground(observer, foreground, refreshOnGain, lifetime, authority)
         historyRecorder.foreground(usageRefresh.hasForegroundObservers, retainStorage)
         if (!retainStorage) pauseHistoryIfUnobserved()
         if (foreground) resumeHistory()
