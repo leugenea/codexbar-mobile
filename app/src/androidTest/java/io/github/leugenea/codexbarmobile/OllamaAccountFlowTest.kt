@@ -60,6 +60,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
@@ -1314,6 +1315,110 @@ class OllamaAccountFlowTest {
         assertEquals(peer.storage.id, fixture.catalog.snapshots.value.selected)
         assertSame(peerBefore, owner.ollamaUsage.value[peer.storage])
         assertHistoryRows(rows, history(target.storage))
+    }
+
+    @Test fun unconfirmedPauseClearDoesNotInterruptContinuingPeerReadsOrPublishPeerPause() {
+        fixture.prepare(entries = 0)
+        val failCatalogSync = AtomicBoolean()
+        val failedSyncs = AtomicInteger()
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") }, beforeDirectorySync = {
+            if (failCatalogSync.get()) {
+                failedSyncs.incrementAndGet()
+                throw IOException()
+            }
+        })
+        val gate = RecoveryGate()
+        val holdPeer = AtomicBoolean()
+        fixture.ollamaRead = { token ->
+            val result = client.await(token)
+            if (token.matches(SECOND) && holdPeer.compareAndSet(true, false)) gate.hold()
+            result
+        }
+        val owner = fixture.start()
+        val (target, peer) = fixture.receipt("seed paused recovery target and unpaused selected peer") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+            val target = currentOllama()
+            accountReplies = mapOf(1 to Reply(401))
+            owner.refreshOllamaInBackground(target.storage.id)
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic peer", key(SECOND)))
+            val peer = currentOllama()
+            owner.refreshOllamaInBackground(peer.storage.id)
+            target.storage to peer.storage
+        }
+        val rows = history(peer)
+        val original = fixture.catalog.snapshots.value
+        val epoch = fixture.catalog.selectionEpoch.value
+        val disk = CatalogFile(File(fixture.directory.canonicalFile, "account-catalog"))
+        assertTrue(requireNotNull(fixture.catalog.entry(target.id)).ollamaBackgroundPaused)
+        assertFalse(requireNotNull(fixture.catalog.entry(peer.id)).ollamaBackgroundPaused)
+        assertTrue("Seed actual peer history", rows.isNotEmpty())
+        try {
+            fixture.receipt("hold successful peer response over target pause-clear fault") {
+                coroutineScope {
+                    gate.arm()
+                    holdPeer.set(true)
+                    val oldPeer = async { owner.refreshOllamaInBackground(peer.id) }
+                    try {
+                        gate.entered.await()
+                        failCatalogSync.set(true)
+                        assertEquals(OllamaRecoveryResult.BackgroundUnconfirmed,
+                            owner.replaceOllamaKey(captureRecovery(owner, target), key(REPLACEMENT)))
+                        assertTrue("Target rename and its retry both hit the imposed fault", failedSyncs.get() >= 2)
+                        assertFalse(requireNotNull(disk.read().entries.singleOrNull { it.storage == target }).ollamaBackgroundPaused)
+                    } finally { gate.release.complete(Unit) }
+                    oldPeer.await()
+                }
+            }
+            val failedAtReplacement = failedSyncs.get()
+            val afterHeld = history(peer)
+            assertEquals("Held peer success persists during the fault", rows.size + 1, afterHeld.size)
+            assertHistoryRows(rows, afterHeld.dropLast(1))
+            val requestsAfterHeld = requests.toList()
+            fixture.receipt("fresh peer worker with target still fenced") {
+                owner.refreshOllamaInBackground(target.id)
+                owner.refreshOllamaInBackground(peer.id)
+                assertEquals(OllamaHistoryRead.Unavailable, owner.readOllamaHistory(target))
+            }
+            assertEquals(requestsAfterHeld + 2, requests.toList())
+            val afterWorker = history(peer)
+            assertEquals("Fresh peer GET persists while the catalog still cannot sync", afterHeld.size + 1, afterWorker.size)
+            assertHistoryRows(afterHeld, afterWorker.dropLast(1))
+
+            accountReplies = accountReplies + (2 to Reply(401))
+            fixture.receipt("defer peer 401 pause without replaying target sync or another GET") {
+                owner.refreshOllamaInBackground(peer.id)
+                owner.refreshOllamaInBackground(peer.id)
+            }
+            assertEquals(requestsAfterHeld + listOf(2, 2), requests.toList())
+            assertTrue(requireNotNull(owner.ollamaUsage.value[peer]).unauthorized)
+            assertHistoryRows(afterWorker, history(peer))
+            assertEquals("Continuing workers and deferred 401 must not attempt a catalog sync", failedAtReplacement, failedSyncs.get())
+            assertSame(original, fixture.catalog.snapshots.value)
+            assertSame(epoch, fixture.catalog.selectionEpoch.value)
+            assertFalse(requireNotNull(disk.read().entries.singleOrNull { it.storage == peer }).ollamaBackgroundPaused)
+
+            failCatalogSync.set(false)
+            fixture.receipt("explicit target retry settles own pause; next peer worker persists deferred pause") {
+                assertEquals(OllamaRecoveryResult.Replaced, owner.replaceOllamaKey(captureRecovery(owner, target), key(REPLACEMENT)))
+                val beforeDeferredWrite = requests.toList()
+                owner.refreshOllamaInBackground(peer.id)
+                assertEquals(beforeDeferredWrite, requests.toList())
+            }
+            assertFalse(requireNotNull(fixture.catalog.entry(target.id)).ollamaBackgroundPaused)
+            assertTrue(requireNotNull(fixture.catalog.entry(peer.id)).ollamaBackgroundPaused)
+
+            val beforeSelectionFault = requests.toList()
+            failCatalogSync.set(true)
+            fixture.receipt("an unrelated uncertain selection grants no worker or history permission") {
+                assertFalse(owner.select(target.id))
+                assertEquals(target.id, disk.read().selected)
+                owner.refreshOllamaInBackground(target.id)
+                assertEquals(OllamaHistoryRead.Unavailable, owner.readOllamaHistory(target))
+            }
+            assertEquals(beforeSelectionFault, requests.toList())
+            assertEquals(peer.id, fixture.catalog.snapshots.value.selected)
+            assertSame(epoch, fixture.catalog.selectionEpoch.value)
+        } finally { failCatalogSync.set(false) }
     }
 
     @Test fun retiredOllamaFlightsCannotRemoveSuccessorFlightOrSetItsBackoffOrPause() {

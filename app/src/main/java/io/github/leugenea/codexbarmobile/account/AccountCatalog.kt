@@ -203,9 +203,19 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         return reserveDeletion(id, disposition, AccountType.CODEX)
     }
 
-    /** No new Ollama history access from an uncertain catalog replacement. */
-    @Synchronized fun permitsOllamaHistory(address: AccountStorage): Boolean =
-        (uncertainty == Uncertainty.NONE || uncertainty == Uncertainty.OPTIONAL_METADATA) && hasOllamaAddress(address)
+    /** An exact pause clear changes neither the selection nor any continuing peer's binding. */
+    @Synchronized fun permitsOllamaHistory(address: AccountStorage, continuingPeer: Boolean = true): Boolean =
+        hasOllamaAddress(address) && (uncertainty == Uncertainty.NONE || uncertainty == Uncertainty.OPTIONAL_METADATA ||
+            (continuingPeer && pendingOllamaResume?.let { it.address != address } == true))
+
+    @Synchronized fun isOllamaResumeUnconfirmed(address: AccountStorage): Boolean = pendingOllamaResume?.address == address
+
+    @Synchronized fun snapshotForOllamaWorker(id: UUID): CatalogSnapshot {
+        // Only a continuing saved lifetime can use this read path. Cleanup keeps its existing barrier.
+        val address = entry(id)?.storage
+        if (pendingOllamaResume != null && address != null && hasOllamaAddress(address)) return state
+        return confirmAddition()
+    }
 
     /** Read-only admission: recovery must not reconcile another operation's catalog write. */
     @Synchronized fun permitsOllamaRecovery(address: AccountStorage): Boolean =
@@ -215,9 +225,12 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         address.type == AccountType.OLLAMA_CLOUD && entry(address.id)?.storage == address &&
             state.physicalDeletions.none { it.entry == address.id }
 
-    @Synchronized fun pauseOllamaBackground(address: AccountStorage) {
+    @Synchronized fun pauseOllamaBackground(address: AccountStorage): Boolean {
+        // The owner retains this exact 401 fence for retry; never write a pause from stale state.
+        if (pendingOllamaResume != null) return false
         confirmCommit()
         if (permitsOllamaHistory(address)) setOllamaBackgroundPaused(address, true)
+        return true
     }
 
     @Synchronized fun resumeOllamaBackground(address: AccountStorage): Boolean {

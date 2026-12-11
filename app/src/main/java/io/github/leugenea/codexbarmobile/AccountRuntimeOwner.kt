@@ -420,7 +420,7 @@ internal class AccountRuntimeOwner(
 
     private fun enrollOllama(metadata: AccountCatalog, address: AccountStorage, keyConfirmed: Boolean = false) {
         val enroll = enrollOllama ?: return
-        if (address in ollamaEnrolled || !canReadOllama(address) || !metadata.permitsOllamaHistory(address) ||
+        if (address in ollamaEnrolled || !canReadOllama(address) || !metadata.permitsOllamaHistory(address, continuingPeer = false) ||
             metadata.entry(address.id)?.ollamaBackgroundPaused == true || ollamaCommit == address) return
         if (!keyConfirmed && ollamaKeyRead(artifacts.ollamaSlot(address)) == null) return
         ollamaEnrolled += address
@@ -469,7 +469,7 @@ internal class AccountRuntimeOwner(
     suspend fun refreshOllamaInBackground(lifetime: UUID) = withContext(mutations) {
         if (closing) return@withContext
         val metadata = catalog ?: recoverCatalog(observeDashboard = false) ?: return@withContext
-        val snapshot = try { metadata.confirmAddition() } catch (_: Exception) { return@withContext }
+        val snapshot = try { metadata.snapshotForOllamaWorker(lifetime) } catch (_: Exception) { return@withContext }
         val address = snapshot.entries.singleOrNull { it.type == AccountType.OLLAMA_CLOUD && it.storage.id == lifetime }?.storage
         if (address == null) {
             // Live ticket covers an installed but unsynced final replacement. Cold replay uses the typed receipt.
@@ -560,7 +560,7 @@ internal class AccountRuntimeOwner(
         if (selection != null) {
             if (!selectedRefreshAllowed(metadata, selection.target, selection.epoch, selection.foreground) ||
                 !canReadOllama(address, metadata.snapshots.value)) return false
-            if (!selection.foreground) return true // Explicit manual policy is unchanged.
+            if (!selection.foreground) return !metadata.isOllamaResumeUnconfirmed(address)
         }
         return ollamaCommit != address && canReadOllama(address) && metadata.permitsOllamaHistory(address) &&
             metadata.entry(address.id)?.ollamaBackgroundPaused == false
@@ -586,13 +586,12 @@ internal class AccountRuntimeOwner(
 
     private fun persistOllamaPause(metadata: AccountCatalog, address: AccountStorage) {
         try {
-            metadata.pauseOllamaBackground(address)
-            pendingOllamaPauses.remove(address)
+            if (metadata.pauseOllamaBackground(address)) pendingOllamaPauses.remove(address)
         } catch (_: Exception) { /* Keep this lifetime fenced in memory until the next opportunity. */ }
     }
 
     private fun settleOllamaRead(metadata: AccountCatalog, address: AccountStorage, result: OllamaBalanceResult) {
-        if (!canReadOllama(address)) return
+        if (!canReadOllama(address) || metadata.isOllamaResumeUnconfirmed(address)) return
         if (result == OllamaBalanceResult.Unauthorized) {
             pendingOllamaPauses += address
             persistOllamaPause(metadata, address)
