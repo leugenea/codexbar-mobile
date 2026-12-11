@@ -100,6 +100,65 @@ class HistoryFreeCatalogTest {
         assertEquals(codex.storage.id, catalog.snapshots.value.selected)
     }
 
+    @Test fun ollamaRenameUsesExactCatalogAddressAndKeepsUnconfirmedReplacementPrivate() {
+        val root = temporary.newFolder()
+        val file = CatalogFile(requireNotNull(target(root).parentFile))
+        var failBeforeReplacement = false
+        var failSync = false
+        var replacements = 0
+        val catalog = AccountCatalog.open(root, { slot },
+            beforeDirectorySync = { if (failSync) throw IOException("held sync") },
+            beforeRename = {
+                if (failBeforeReplacement) throw IOException("held replacement")
+                replacements++
+            })
+        val codex = catalog.adopt(partition, AccountNameRead.Ready(name))
+        val originalName = requireNotNull(AccountDisplayName.from("Synthetic old Ollama name"))
+        val address = requireNotNull(catalog.reserveAddition(originalName, type))
+        val original = CatalogEntry(address, null, originalName.text, true)
+        assertTrue(catalog.admitAddition(original))
+        catalog.pauseOllamaBackground(address)
+        assertTrue(catalog.select(codex.storage.id))
+        val confirmed = catalog.snapshots.value
+        val epoch = catalog.selectionEpoch.value
+        val expected = confirmed.copy(entries = listOf(codex, original.copy(name = name.text, ollamaBackgroundPaused = true)))
+        val writes = replacements
+
+        assertFalse(catalog.renameOllama(address.copy(credentialSlot = codex.storage.credentialSlot), name))
+        assertFalse(catalog.renameOllama(address.copy(type = AccountType.CODEX), name))
+        assertEquals(writes, replacements)
+        failBeforeReplacement = true
+        assertThrows(IOException::class.java) { catalog.renameOllama(address, name) }
+        assertEquals(confirmed, file.read())
+        assertSame(confirmed, catalog.snapshots.value)
+
+        failBeforeReplacement = false
+        // Confirm the prior unchanged file before challenging this write's post-replacement sync.
+        assertEquals(confirmed, catalog.confirmAddition())
+        failSync = true
+        assertThrows(IOException::class.java) { catalog.renameOllama(address, name) }
+        assertEquals(expected, file.read())
+        assertSame(confirmed, catalog.snapshots.value)
+        assertSame(epoch, catalog.selectionEpoch.value)
+        assertTrue(catalog.permitsOllamaHistory(address))
+        assertEquals(codex, catalog.backgroundSnapshot(partition)?.entries?.first())
+        assertThrows(IOException::class.java) { catalog.renameOllama(address, name) }
+        assertEquals(writes + 1, replacements)
+        assertSame(confirmed, catalog.snapshots.value)
+
+        failSync = false
+        assertTrue(catalog.renameOllama(address, name))
+        assertEquals(writes + 1, replacements) // Exact retry confirms the installed bytes without another write.
+        assertSame(epoch, catalog.selectionEpoch.value)
+        assertEquals(expected, catalog.snapshots.value)
+        assertEquals(expected, AccountCatalog.open(root, { slot }).snapshot())
+
+        val deletion = requireNotNull(catalog.beginHistoryFreeDeletion(address))
+        assertFalse(catalog.renameOllama(address, originalName))
+        assertTrue(catalog.deletionSettlement(deletion)())
+        assertFalse(catalog.renameOllama(address, originalName))
+    }
+
     @Test fun unknownOrAbsentTypedCandidateIdentityDoesNotBecomeCodex() {
         val root = temporary.newFolder()
         AccountCatalog.open(root, { slot })

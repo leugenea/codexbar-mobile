@@ -333,6 +333,7 @@
     <string name="account_name_edit">Edit local display name</string>
     <string name="account_name_label">Local display name</string>
     <string name="account_name_limit">Up to 80 characters. Blank input clears the name.</string>
+    <string name="account_name_required_limit">Enter a name of up to 80 characters.</string>
     <string name="account_name_save">Save name</string>
     <string name="account_name_clear">Clear name</string>
     <string name="account_name_cancel">Cancel</string>

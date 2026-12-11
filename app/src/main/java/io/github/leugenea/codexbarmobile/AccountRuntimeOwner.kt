@@ -632,7 +632,7 @@ internal class AccountRuntimeOwner(
     }
 
     fun canTransferOllamaHistory(address: AccountStorage): Boolean =
-        address.type == AccountType.OLLAMA_CLOUD && canReadOllama(address)
+        isOllamaSettingsCurrent(address)
 
     /** Validate the detached file before admission; only the captured lifetime can receive it. */
     suspend fun importOllamaHistory(address: AccountStorage, text: String, canAdmit: () -> Boolean): HistoryImportOutcome {
@@ -667,6 +667,16 @@ internal class AccountRuntimeOwner(
     /** Addressed management grants no Codex capabilities. */
     fun historyFreeSettings(id: UUID): AccountStorage? =
         confirmedEntry(id)?.storage?.takeIf { !closing && it.type == AccountType.OLLAMA_CLOUD }
+
+    fun isOllamaSettingsCurrent(address: AccountStorage): Boolean =
+        address.type == AccountType.OLLAMA_CLOUD && canReadOllama(address)
+
+    /** Only the captured continuing Ollama address may change its catalog label. */
+    suspend fun renameOllama(address: AccountStorage, input: String): Boolean = scope.async(mutations) {
+        if (!isOllamaSettingsCurrent(address)) return@async false
+        val name = AccountDisplayName.from(input) ?: return@async false
+        try { catalog?.renameOllama(address, name) == true } catch (_: Exception) { false }
+    }.await()
 
     /** Remove key and history only after a durable, exact typed receipt. Failed removals can be retried. */
     suspend fun removeHistoryFree(address: AccountStorage): Boolean = scope.async(mutations) {

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.leugenea.codexbarmobile.account.AccountNameFile
 import io.github.leugenea.codexbarmobile.account.AccountType
 import io.github.leugenea.codexbarmobile.account.CatalogEntry
 import io.github.leugenea.codexbarmobile.credentials.CredentialEnvelope
@@ -25,6 +26,7 @@ import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryDocument
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryStore
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
+import io.github.leugenea.codexbarmobile.ollama.OllamaKeySlot
 import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
 import io.github.leugenea.codexbarmobile.ollama.toOllamaKey
 import io.github.leugenea.codexbarmobile.transport.ReadOperation
@@ -54,6 +56,146 @@ class AccountHistoryTransferTest {
 
     @After fun cleanup() {
         try { if (::scenario.isInitialized) scenario.close() } finally { fixture.cleanup() }
+    }
+
+    @Test fun nonselectedCodexRenameKeepsSessionHistoryAndSelectionAndStillExports() {
+        launch(activate = false)
+        settings(b)
+        fixture.settle(b)
+        val selected = fixture.owner.dashboard().value
+        val session = fixture.ready(b)
+        val target = fixture.b
+        val before = fixture.bytes(target)
+        val beforePeer = fixture.bytes(fixture.a)
+        val beforeEpoch = fixture.catalog.selectionEpoch.value
+        val expected = "Synthetic renamed Codex"
+        compose.onNodeWithTag("account-settings").assertExists()
+        editLocalName("  $expected  ")
+        compose.onNodeWithTag("account-name-save").performClick()
+        awaitLocalName(expected)
+        assertEquals(target.copy(name = expected), fixture.catalog.entry(target.storage.id))
+        assertSame(selected, fixture.owner.dashboard().value)
+        assertSame(beforeEpoch, fixture.catalog.selectionEpoch.value)
+        assertSame(session, fixture.ready(b))
+        val sidecar = "usage-history-${target.storage.id}/${AccountNameFile.FILE_NAME}"
+        val after = fixture.bytes(target)
+        assertNotEquals(requireNotNull(before[sidecar]), requireNotNull(after[sidecar]))
+        assertEquals(before - sidecar, after - sidecar)
+        assertEquals(beforePeer, fixture.bytes(fixture.a))
+        assertPeer(session, after, emptyMap())
+        assertTrue(fixture.aTransport.counts().isEmpty())
+        compose.onNodeWithTag("connect").assertDoesNotExist()
+        compose.onNodeWithTag("remove-account").assertIsEnabled()
+        compose.onNodeWithTag("history-import").assertIsEnabled()
+        val request = startPicker("history-export", Intent.ACTION_CREATE_DOCUMENT)
+        val export = requireNotNull(transfers.export.pending)
+        assertEquals(expected, export.label)
+        assertEquals(listOf(1L, 2L, 3L), HistoryExport.decode(export.text, requireNotNull(target.partition)).entries.map { it.id.ordinal })
+        val file = File(fixture.directory, "renamed-codex.json")
+        deliver(request, file)
+        compose.waitUntil(10_000) { !transfers.export.busy.value }
+        assertEquals(export.text, file.readText())
+        assertTrue(fixture.aTransport.counts().isEmpty() && fixture.bTransport.counts().isEmpty())
+    }
+
+    @Test fun nonselectedOllamaRenameKeepsKeyHistoryAndSelectionAndStillExports() {
+        val (selected, target) = prepareOllamaTransfers()
+        fixture.select(selected)
+        val now = fixture.aTransport.clock.now().wall
+        assertEquals(OllamaHistoryWrite.STORED, OllamaHistoryStore(fixture.directory).append(target.storage, now, ollamaBalance))
+        launchOllamaActivity()
+        openAddressedSettings(compose, target.storage.id)
+        val projection = fixture.owner.dashboard().value
+        val beforeEpoch = fixture.catalog.selectionEpoch.value
+        val beforeReads = ollamaReads.get()
+        val beforeEnrollments = ollamaEnrollments.get()
+        val states = fixture.owner.ollamaUsage.value
+        val before = ollamaJson(target)
+        val slot = OllamaKeySlot(fixture.directory, fixture.context.packageName, target.storage.credentialSlot)
+        val keyFile = File(slot.directory, "key.bin")
+        val ciphertext = keyFile.readBytes()
+
+        compose.onNodeWithTag("account-settings").assertExists()
+        editLocalName(" \u00a0 ")
+        compose.onNodeWithTag("account-name-clear").assertDoesNotExist()
+        compose.onNodeWithTag("account-name-save").assertIsNotEnabled()
+        compose.onNodeWithTag("account-name-input").performTextReplacement(requireNotNull(selected.name))
+        compose.onNodeWithTag("account-name-save").performClick()
+        compose.waitUntil(8_000) { compose.onAllNodesWithTag("account-name-error").fetchSemanticsNodes().size == 1 }
+        awaitLocalName(requireNotNull(target.name))
+
+        val expected = requireNotNull(fixture.b.name) // Same label is valid across different account types.
+        editLocalName(" \u00a0$expected ")
+        compose.onNodeWithTag("account-name-save").performClick()
+        awaitLocalName(expected)
+        compose.waitUntil(8_000) { compose.onAllNodesWithTag("account-name-error").fetchSemanticsNodes().isEmpty() }
+        assertEquals(target.copy(name = expected), fixture.catalog.entry(target.storage.id))
+        assertSame(projection, fixture.owner.dashboard().value)
+        assertSame(beforeEpoch, fixture.catalog.selectionEpoch.value)
+        assertEquals(selected.storage.id, fixture.catalog.snapshot().selected)
+        assertEquals(states, fixture.owner.ollamaUsage.value)
+        assertArrayEquals(ciphertext, keyFile.readBytes())
+        assertArrayEquals(OLLAMA_KEY.toByteArray(), requireNotNull(slot.read()).copyBytes())
+        assertEquals(before, ollamaJson(target))
+        compose.onNodeWithTag("remove-account").assertIsEnabled()
+        compose.onNodeWithTag("history-import").assertIsEnabled()
+        compose.onNodeWithTag("connect").assertDoesNotExist()
+        val request = startPicker("history-export", Intent.ACTION_CREATE_DOCUMENT)
+        assertEquals(expected, requireNotNull(transfers.export.pending).label)
+        val file = File(fixture.directory, "renamed-ollama.json")
+        deliver(request, file)
+        compose.waitUntil(10_000) { !transfers.export.busy.value }
+        assertEquals(before, file.readText())
+        assertEquals(beforeReads, ollamaReads.get())
+        assertEquals(beforeEnrollments, ollamaEnrollments.get())
+        assertTrue(fixture.aTransport.counts().isEmpty() && fixture.bTransport.counts().isEmpty())
+    }
+
+    @Test fun retainedOllamaSaveCannotWriteDuringRemovalOrRetargetSameNamedSuccessor() {
+        val (selected, target) = prepareOllamaTransfers()
+        fixture.select(selected)
+        launchOllamaActivity()
+        openAddressedSettings(compose, target.storage.id)
+        editLocalName("Synthetic stale rename")
+        val lateSave = displayedAction("account-name-save")
+        assertFalse(fixture.receipt("same ID with wrong slot cannot rename") {
+            fixture.owner.renameOllama(target.storage.copy(credentialSlot = selected.storage.credentialSlot), "Wrong slot")
+        })
+        assertNotNull(fixture.catalog.beginHistoryFreeDeletion(target.storage))
+        compose.waitUntil(8_000) { compose.onAllNodesWithTag("account-name-save").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("account-name-edit").assertIsNotEnabled()
+        compose.onNodeWithTag("history-export").assertDoesNotExist()
+        compose.runOnIdle { lateSave() }
+        assertFalse(fixture.receipt("retiring exact address cannot rename") {
+            fixture.owner.renameOllama(target.storage, "Retiring target")
+        })
+        assertEquals(target, fixture.catalog.entry(target.storage.id))
+        compose.onNodeWithTag("remove-account").performScrollTo().performClick()
+        compose.onNodeWithTag("remove-account-confirm").performClick()
+        compose.waitUntil(8_000) { fixture.catalog.snapshots.value.entries.none { it.storage == target.storage } }
+        compose.waitUntil(8_000) { compose.onAllNodesWithTag("accounts-screen").fetchSemanticsNodes().size == 1 }
+        assertNull(fixture.catalog.entry(target.storage.id))
+        val successor = addOllama(requireNotNull(target.name))
+        assertNotEquals(target.storage, successor.storage)
+        openAddressedSettings(compose, successor.storage.id)
+        compose.runOnIdle { lateSave() }
+        assertFalse(fixture.receipt("removed address cannot rename its successor") {
+            fixture.owner.renameOllama(target.storage, "Retired target")
+        })
+        awaitLocalName(requireNotNull(target.name))
+        assertEquals(successor, fixture.catalog.entry(successor.storage.id))
+        editLocalName("Synthetic successor rename")
+        compose.onNodeWithTag("account-name-save").performClick()
+        awaitLocalName("Synthetic successor rename")
+    }
+
+    private fun editLocalName(input: String) {
+        compose.onNodeWithTag("account-name-edit").performScrollTo().assertIsEnabled().performClick()
+        compose.onNodeWithTag("account-name-input").performTextReplacement(input)
+    }
+
+    private fun awaitLocalName(expected: String) = compose.waitUntil(8_000) {
+        compose.onAllNodes(hasTestTag("account-name") and hasText(expected)).fetchSemanticsNodes().size == 1
     }
 
     @Test fun ollamaSafRoundTripReplacesOnlyAddressedHistoryWithoutChangingLiveQuotaOrRequestingIt() {
