@@ -282,8 +282,9 @@ internal class ConnectionController(
     fun readUsage(refreshSession: Boolean = false) = command { requestUsage(refreshSession) }
 
     /** A dashboard gesture is valid only on its captured root, before read or enrollment. */
-    internal fun readUsage(current: () -> Boolean) = command {
-        if (current()) requestUsage(false)
+    internal fun readUsage(current: () -> Boolean, authority: RefreshAuthority? = null, refreshSession: Boolean = false) = command {
+        if (authority != null) authority.admit { requestUsage(refreshSession, authority = authority) }
+        else if (current()) requestUsage(refreshSession)
     }
 
     private fun requestUsage(refreshSession: Boolean, selection: Boolean = false, enroll: Boolean = true,
@@ -478,7 +479,10 @@ internal class ConnectionController(
     @androidx.annotation.VisibleForTesting(otherwise = androidx.annotation.VisibleForTesting.NONE)
     internal suspend fun backgroundRefreshNetworkInterests(): Int = withContext(mutationDispatcher) { usageRefresh.backgroundInterests }
 
-    internal fun dashboardDisplay(current: () -> Boolean) = command { historyRecorder.displayHost(current) }
+    internal fun dashboardDisplay(current: () -> Boolean, pollAuthority: RefreshAuthority) = command {
+        historyRecorder.displayHost(current)
+        usageRefresh.bindDashboardPoll(pollAuthority)
+    }
 
     internal fun dashboardHidden() = command {
         usageRefresh.deselect()

@@ -172,7 +172,8 @@ internal object NativeConnection {
 }
 
 @Composable
-internal fun ConnectionContent(state: ConnectionState, controller: ConnectionController, openAccountSettings: () -> Unit, accounts: Boolean = false) {
+internal fun ConnectionContent(state: ConnectionState, controller: ConnectionController, openAccountSettings: () -> Unit,
+    accounts: Boolean, readUsage: (Boolean) -> Unit) {
     LiveUsageScreen(state)
     Text(stringResource(R.string.gate_identity))
     Text(stringResource(R.string.gate_boundary))
@@ -180,9 +181,9 @@ internal fun ConnectionContent(state: ConnectionState, controller: ConnectionCon
     ConnectionStatusText(state, Modifier.testTag("gate-state"))
     if (state.auth is AuthState.Connected) Text(stringResource(R.string.gate_exchange_completed))
     if (DashboardPresentation.loginVisible(state.phase)) AccountSettingsLink(openAccountSettings, accounts)
-    OutlinedButton(onClick = { controller.readUsage() }, enabled = !state.busy && controller.session.snapshot() is SessionResult.Ready,
+    OutlinedButton(onClick = { readUsage(false) }, enabled = !state.busy && controller.session.snapshot() is SessionResult.Ready,
         modifier = Modifier.testTag("read-usage")) { Text(stringResource(R.string.gate_read)) }
-    OutlinedButton(onClick = { controller.readUsage(refreshSession = true) },
+    OutlinedButton(onClick = { readUsage(true) },
         enabled = !state.busy && controller.session.snapshot() is SessionResult.Ready,
         modifier = Modifier.testTag("refresh-session")) { Text(stringResource(R.string.gate_refresh)) }
 }

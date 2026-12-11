@@ -741,12 +741,14 @@ internal class AccountRuntimeOwner(
         val metadata = catalog
         val confirmed = metadata?.let { synchronized(it) { it.snapshots.value to it.selectionEpoch.value } }
         // START can beat the watcher to the confirmed selection. Display alone never triggers a read.
-        if (confirmed != null && confirmed.first.selected != selected.value?.id) display(confirmed.first)
+        val displayed = selected.value
+        if (confirmed != null && (confirmed.first.selected != displayed?.id ||
+            (displayed?.controller != null && displayed.codexEpoch !== confirmed.second))) display(confirmed.first)
         val first = observers.acquire(token, lifetime)
         val target = selected.value ?: return
         val controller = target.controller
         if (controller != null) {
-            val authority = selectedAuthority(metadata, target, confirmed?.second, foregroundOnly = true)
+            val authority = selectedAuthority(metadata, target, target.codexEpoch, foregroundOnly = true)
             controller.usageForeground(token, true, lifetime = lifetime, authority = authority)
         } else if (first && metadata != null && confirmed != null) {
             refreshForegroundOllama(metadata, target, confirmed.second)
@@ -773,10 +775,15 @@ internal class AccountRuntimeOwner(
             entry.type != AccountType.CODEX -> null
             else -> displayController(entry) ?: return null
         }
-        if (snapshot !== catalog?.snapshots?.value) return null
-        if (previous != null && previous.id == id && previous.controller === controller)
+        val metadata = catalog
+        val epoch = if (metadata != null) synchronized(metadata) {
+            if (snapshot !== metadata.snapshots.value) return null
+            metadata.selectionEpoch.value
+        } else null
+        val codexEpoch = epoch.takeIf { controller != null }
+        if (previous != null && previous.id == id && previous.controller === controller && previous.codexEpoch === codexEpoch)
             return activateAddition(snapshot, previous)
-        val next = DashboardSelection(id, controller, ::currentProjection)
+        val next = DashboardSelection(id, controller, codexEpoch, ::currentProjection)
         selected.value = next
         transferDisplay(previous?.controller, next)
         return activateAddition(snapshot, next) ?: activateAfterRemoval(snapshot, next, previous)
@@ -799,7 +806,7 @@ internal class AccountRuntimeOwner(
         return scope.launch(mutations) {
             val metadata = catalog ?: return@launch
             val authority = RefreshAuthority(metadata) {
-                selectedRefreshAllowed(metadata, next, null) && pending.matches(metadata.snapshots.value) &&
+                selectedRefreshAllowed(metadata, next, next.codexEpoch) && pending.matches(metadata.snapshots.value) &&
                     (controller.session.snapshot() as? SessionResult.Ready)?.envelope?.generation === pending.generation
             }
             controller.requestSelectedUsage(enroll = false, authority = authority)
@@ -820,12 +827,12 @@ internal class AccountRuntimeOwner(
             observers.registrations.forEach { (token, _) -> old.usageForeground(token, false, retainStorage = true) }
             old.dashboardHidden()
         }
-        next.controller?.dashboardDisplay(next::isCurrent)
+        val metadata = catalog
+        val authority = selectedAuthority(metadata, next, next.codexEpoch, foregroundOnly = true)
+        next.controller?.dashboardDisplay(next::isCurrent, authority)
         // Selection, Add and removal fallback own quota admission; moving an existing
         // STARTED lease only transfers observation, even when the catalog watcher wins.
         if (changed) next.controller?.let { controller ->
-            val metadata = catalog
-            val authority = selectedAuthority(metadata, next, metadata?.selectionEpoch?.value, foregroundOnly = true)
             observers.registrations.forEach { (token, lifetime) ->
                 controller.usageForeground(token, true, refreshOnGain = false, lifetime = lifetime, authority = authority)
             }
@@ -846,8 +853,13 @@ internal class AccountRuntimeOwner(
     private fun selectedAuthority(metadata: AccountCatalog?, target: DashboardSelection, epoch: Any?, foregroundOnly: Boolean) =
         RefreshAuthority(metadata ?: this) { selectedRefreshAllowed(metadata, target, epoch, foregroundOnly) }
 
+    fun refreshCodex(target: DashboardSelection, refreshSession: Boolean) {
+        val authority = selectedAuthority(catalog, target, target.codexEpoch, foregroundOnly = false)
+        target.controller?.readUsage(target::isCurrent, authority, refreshSession)
+    }
+
     private fun activate(target: DashboardSelection, enroll: Boolean = true, foregroundOnly: Boolean = false,
-        epoch: Any? = catalog?.selectionEpoch?.value): Job? = target.controller?.let { controller ->
+        epoch: Any? = target.codexEpoch): Job? = target.controller?.let { controller ->
         val authority = selectedAuthority(catalog, target, epoch, foregroundOnly)
         scope.launch(mutations) { controller.requestSelectedUsage(enroll, foregroundOnly, authority) }
     }

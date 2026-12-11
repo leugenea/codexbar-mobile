@@ -76,6 +76,63 @@ class PeriodicRefreshAdmissionTest {
         } finally { scheduler.close() }
     }
 
+    @Test fun staleDeferredTicketCannotFallThroughToDuePollWithOldLiveLease() = runTest {
+        val attempts = mutableListOf<Pair<Long, Boolean>>()
+        val forced = mutableListOf<Boolean>()
+        val clock = TransportClock { TransportTime(java.time.Instant.EPOCH, testScheduler.currentTime) }
+        val monitor = Any()
+        var epoch = Any()
+        val lease = Job()
+        fun ticket(): RefreshAuthority {
+            val expected = epoch
+            return RefreshAuthority(monitor) { epoch === expected }
+        }
+        val retryAt = 2 * UsageRefresh.POLL_MILLIS
+        val scheduler = UsageRefresh(backgroundScope, clock, { force, explicit, _, defer ->
+            attempts += clock.now().monotonicMillis to explicit
+            forced += force
+            if (attempts.size == 1) defer(retryAt)
+            null
+        }, {})
+        try {
+            val old = ticket()
+            scheduler.bindDashboardPoll(old)
+            scheduler.foreground(Any(), true, lifetime = lease, authority = old)
+            scheduler.request(selection = true, explicit = true, authority = old)
+            runCurrent()
+            scheduler.request(selection = true, explicit = true, authority = old)
+            scheduler.request(refreshSession = true, explicit = true, authority = old)
+            assertEquals("Second picker deferred past the ordinary poll floor; attempts=$attempts", retryAt,
+                scheduler.deferredUntilMillis)
+            advanceTimeBy(retryAt) // Reach the deadline without dispatching its timer.
+            synchronized(monitor) { epoch = Any() }
+            runCurrent() // Watcher has not withdrawn the old controller's lease.
+            assertTrue("Old controller still has its local lease; attempts=$attempts", scheduler.hasForegroundObservers)
+            assertEquals("Neither the stale picker nor the due old poll may start", listOf(0L to true), attempts)
+            assertFalse("No old flight reserved; attempts=$attempts", scheduler.state.refreshing)
+
+            // A new display epoch is a recurring opportunity, not a replay of the explicit ticket.
+            scheduler.bindDashboardPoll(ticket())
+            runCurrent()
+            assertEquals("Current epoch may poll immediately without replaying the picker",
+                listOf(0L to true, retryAt to false), attempts)
+            advanceTimeBy(UsageRefresh.POLL_MILLIS)
+            // Invalidate an ordinary armed timer, with no pending ticket this time.
+            synchronized(monitor) { epoch = Any() }
+            runCurrent()
+            assertEquals("An ordinary dispatched timer must also revalidate its epoch",
+                listOf(0L to true, retryAt to false), attempts)
+            scheduler.bindDashboardPoll(ticket())
+            runCurrent()
+            assertEquals("Current display can poll again at the unchanged floor",
+                listOf(0L to true, retryAt to false, retryAt + UsageRefresh.POLL_MILLIS to false), attempts)
+            assertEquals("Rejected manual ticket cannot lend its force bit to recurring polls", listOf(false, false, false), forced)
+            scheduler.request(refreshSession = true, explicit = true, authority = ticket())
+            runCurrent()
+            assertEquals("A current manual ticket still forces a session refresh", listOf(false, false, false, true), forced)
+        } finally { lease.cancel(); scheduler.close() }
+    }
+
     @Test fun periodicRecentSuccessSkipsBothEndpointsAndExactFifteenMinuteBoundaryRuns() = runTest { fixture {
         val expected = target()
         assertTrue(periodic(expected) is BackgroundRefreshOutcome.Completed)

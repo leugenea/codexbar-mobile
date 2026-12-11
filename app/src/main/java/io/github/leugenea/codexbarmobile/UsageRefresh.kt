@@ -72,8 +72,10 @@ internal class UsageRefresh(
     private var forceSession = false
     private var explicitRead = false
     private var pendingSelection = false
+    private var dashboardPoll: RefreshAuthority? = null
     private var dashboardSelection: RefreshAuthority? = null
-    private var dashboardResume: Pair<RefreshAuthority, Boolean>? = null
+    private data class DashboardRead(val authority: RefreshAuthority, val explicit: Boolean, val forceSession: Boolean)
+    private var dashboardResume: DashboardRead? = null
     private var nextPollMillis = 0L
     private var notBeforeMillis = 0L
     private val visible get() = observers.active
@@ -120,6 +122,12 @@ internal class UsageRefresh(
         flight?.let { it.foreground = false; cancelUnobserved(it) }
     }
 
+    /** Rebind recurring opportunities, never queued dashboard tickets. Keep the existing poll floor. */
+    fun bindDashboardPoll(authority: RefreshAuthority) {
+        dashboardPoll = authority
+        schedule()
+    }
+
     fun deselect() {
         if (pendingSelection) { pendingSelection = false; pending = false }
         dashboardSelection = null
@@ -144,15 +152,18 @@ internal class UsageRefresh(
             forceSession = forceSession || refreshSession
             explicitRead = explicitRead || explicit
         } else if (selection) dashboardSelection = authority
-        else queueResume(authority, explicit)
+        else queueResume(DashboardRead(authority, explicit, refreshSession))
         drain()
     }
 
-    private fun queueResume(authority: RefreshAuthority, explicit: Boolean) {
+    private fun queueResume(read: DashboardRead) {
         val previous = dashboardResume
-        dashboardResume = authority to explicit
-        // A START must not downgrade an already deferred, still-current explicit fallback.
-        if (!explicit && previous?.second == true) previous.first.admit { dashboardResume = previous }
+        dashboardResume = read
+        // An automatic wake must not downgrade a still-current deferred manual read.
+        previous?.authority?.admit {
+            dashboardResume = read.copy(explicit = read.explicit || previous.explicit,
+                forceSession = read.forceSession || previous.forceSession)
+        }
     }
 
     private fun drain() {
@@ -174,7 +185,10 @@ internal class UsageRefresh(
             poll?.cancel(); poll = null
             schedule(); return
         }
-        val force = forceSession.also { forceSession = false }
+        val force = forceSession || (eligible && dashboardResume?.let {
+            it.forceSession && it.authority.admit {}
+        } == true)
+        forceSession = false
         val explicit = (explicitRead || dashboardExplicit).also { explicitRead = false }
         pending = false
         pendingSelection = false
@@ -252,12 +266,27 @@ internal class UsageRefresh(
 
     private fun schedule() {
         if (!activated || (!eligible && !hasPendingSelection) || (!visible && !hasPending) || flight != null || poll != null) return
+        // A rejected ticket must not spin an already-due poll on an obsolete display.
+        if (!hasPending && dashboardPoll?.admit {} == false) return
         val at = maxOf(if (hasPending) 0L else nextPollMillis, notBeforeMillis)
         poll = scope.launch {
             delay((at - clock.now().monotonicMillis).coerceAtLeast(0))
             poll = null
-            if (hasPending) { drain(); schedule() } else request()
+            if (hasPending) {
+                drain()
+                schedule()
+            } else {
+                pollDue()
+            }
         }
+    }
+
+    private fun pollDue() {
+        if (!visible) return
+        // The timer may have been armed for a ticket rather than the recurring poll floor.
+        if (clock.now().monotonicMillis < maxOf(nextPollMillis, notBeforeMillis)) schedule()
+        // Recheck at admission after the timer's dispatch, not just when arming it.
+        else request(authority = dashboardPoll)
     }
 
     private fun startTicks() {

@@ -123,8 +123,12 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     }
                 } else if (route != DashboardRoute.ACCOUNTS && route != DashboardRoute.ACCOUNT_SETTINGS) {
                     val openAccounts = { selectedRoute = accountsRoute }
+                    val readUsage = { refreshSession: Boolean ->
+                        if (owner == null) controller.readUsage(selection::isCurrent, refreshSession = refreshSession)
+                        else owner.refreshCodex(selection, refreshSession)
+                    }
                     DashboardRefresh(route == DashboardRoute.DASHBOARD, UsagePresentation.refreshEnabled(state),
-                        UsagePresentation.refreshing(state), { controller.readUsage(selection::isCurrent) }) {
+                        UsagePresentation.refreshing(state), { readUsage(false) }) {
                         DetailPage(route, header) {
                             when (route) {
                                 DashboardRoute.DASHBOARD -> DashboardScreen(state, openAccounts, owner != null, source, current, authority, observer, selection)
@@ -134,7 +138,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                                     StoredHistoryContent(navigation, display, state.refresh.evaluatedAt, { kind = it.kind }, { after = it })
                                 }
                                 DashboardRoute.CONNECTION_DETAILS -> Column(Modifier.testTag("connection-details")) {
-                                    ConnectionContent(state, controller, openAccounts, owner != null)
+                                    ConnectionContent(state, controller, openAccounts, owner != null, readUsage)
                                 }
                                 else -> Unit
                             }

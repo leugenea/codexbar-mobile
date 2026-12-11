@@ -4,7 +4,7 @@ import java.util.UUID
 
 /** One root display lifetime, not an entry/session/storage generation. Never saved or reused. */
 internal class DashboardSelection(val id: UUID?, val controller: ConnectionController?,
-    private val current: () -> DashboardSelection?) {
+    val codexEpoch: Any? = null, private val current: () -> DashboardSelection?) {
     fun isCurrent() = current() === this
     fun historyContext() = if (isCurrent()) controller?.currentHistoryDisplayContext() else null
 }
