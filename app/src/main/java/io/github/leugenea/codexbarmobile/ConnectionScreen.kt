@@ -60,13 +60,13 @@ internal object NativeConnection {
     @Synchronized internal fun dashboard(context: Context): kotlinx.coroutines.flow.StateFlow<DashboardSelection?> {
         if (factory === productionFactory) return processOwner(context.applicationContext).dashboard()
         return injectedDashboard ?: kotlinx.coroutines.flow.MutableStateFlow<DashboardSelection?>(null).also { flow ->
-            flow.value = DashboardSelection(null, get(context)) { flow.value }
+            flow.value = DashboardSelection(null, get(context), Any()) { flow.value }
             injectedDashboard = flow
         }
     }
 
-    internal suspend fun observeDashboard(context: Context): DashboardObserver {
-        if (factory === productionFactory) return processOwner(context.applicationContext).registerForeground()
+    internal suspend fun observeDashboard(context: Context, lifetime: kotlinx.coroutines.Job? = null): DashboardObserver {
+        if (factory === productionFactory) return processOwner(context.applicationContext).registerForeground(lifetime)
         val captured = get(context)
         val token = Any()
         captured.usageForeground(token, true)
@@ -172,7 +172,8 @@ internal object NativeConnection {
 }
 
 @Composable
-internal fun ConnectionContent(state: ConnectionState, controller: ConnectionController, openAccountSettings: () -> Unit, accounts: Boolean = false) {
+internal fun ConnectionContent(state: ConnectionState, controller: ConnectionController, openAccountSettings: () -> Unit,
+    accounts: Boolean, readUsage: (Boolean) -> Unit) {
     LiveUsageScreen(state)
     Text(stringResource(R.string.gate_identity))
     Text(stringResource(R.string.gate_boundary))
@@ -180,9 +181,9 @@ internal fun ConnectionContent(state: ConnectionState, controller: ConnectionCon
     ConnectionStatusText(state, Modifier.testTag("gate-state"))
     if (state.auth is AuthState.Connected) Text(stringResource(R.string.gate_exchange_completed))
     if (DashboardPresentation.loginVisible(state.phase)) AccountSettingsLink(openAccountSettings, accounts)
-    OutlinedButton(onClick = { controller.readUsage() }, enabled = !state.busy && controller.session.snapshot() is SessionResult.Ready,
+    OutlinedButton(onClick = { readUsage(false) }, enabled = !state.busy && controller.session.snapshot() is SessionResult.Ready,
         modifier = Modifier.testTag("read-usage")) { Text(stringResource(R.string.gate_read)) }
-    OutlinedButton(onClick = { controller.readUsage(refreshSession = true) },
+    OutlinedButton(onClick = { readUsage(true) },
         enabled = !state.busy && controller.session.snapshot() is SessionResult.Ready,
         modifier = Modifier.testTag("refresh-session")) { Text(stringResource(R.string.gate_refresh)) }
 }

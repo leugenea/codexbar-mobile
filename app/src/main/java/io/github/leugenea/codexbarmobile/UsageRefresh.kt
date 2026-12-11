@@ -21,6 +21,11 @@ internal data class UsageReadState<S, A>(
     val staleAtMillis get() = successfulAtMillis?.let { saturatedAdd(it, UsageRefresh.STALE_MILLIS) }
 
     fun isStaleAt(nowMillis: Long) = staleAtMillis?.let { nowMillis >= it } == true
+
+    fun recentSuccess(now: Long, ageMillis: Long, failed: Boolean): Boolean {
+        val at = successfulAtMillis ?: return false
+        return !failed && ageMillis > 0 && now >= at && now < saturatedAdd(at, ageMillis)
+    }
 }
 
 internal typealias RefreshedEndpoint = UsageReadState<EndpointObservation, EndpointObservation>
@@ -56,7 +61,7 @@ internal class UsageRefresh(
 ) {
     var state = UsageRefreshState()
         private set
-    private val observers = mutableSetOf<Any>()
+    private val observers = RefreshLeases()
     private var lifecycleManaged = false
     private var activated = false
     private var epoch = 0L
@@ -67,9 +72,15 @@ internal class UsageRefresh(
     private var forceSession = false
     private var explicitRead = false
     private var pendingSelection = false
+    private var dashboardPoll: RefreshAuthority? = null
+    private var dashboardSelection: RefreshAuthority? = null
+    private data class DashboardRead(val authority: RefreshAuthority, val explicit: Boolean, val forceSession: Boolean)
+    private var dashboardResume: DashboardRead? = null
     private var nextPollMillis = 0L
     private var notBeforeMillis = 0L
-    private val visible get() = observers.isNotEmpty()
+    private val visible get() = observers.active
+    private val hasPending get() = pending || dashboardSelection != null || dashboardResume != null
+    private val hasPendingSelection get() = pendingSelection || dashboardSelection != null
     private val eligible get() = !lifecycleManaged || visible
     internal val foregroundEligible get() = eligible
     internal val hasForegroundObservers get() = visible
@@ -82,26 +93,27 @@ internal class UsageRefresh(
         if (state.refreshing || ageMillis <= 0) return false
         val now = clock.now().monotonicMillis
         return listOf(state.usage, state.inventory).all { endpoint ->
-            val at = endpoint.successfulAtMillis
-            endpoint.attempt?.error == null && at != null && now >= at && now - at < ageMillis
+            endpoint.recentSuccess(now, ageMillis, failed = endpoint.attempt?.error != null)
         }
     }
 
-    fun foreground(observer: Any, foreground: Boolean, refreshOnGain: Boolean = true) {
-        val wasVisible = visible
+    fun foreground(observer: Any, foreground: Boolean, refreshOnGain: Boolean = true,
+        lifetime: Job? = null, authority: RefreshAuthority? = null) {
         lifecycleManaged = true
-        if (foreground) observers.add(observer) else observers.remove(observer)
-        if (visible == wasVisible) return
-        if (visible) {
-            flight?.foreground = true
-            if (activated) {
-                reevaluate()
-                startTicks()
-                if (refreshOnGain) request()
-            }
-        } else {
+        if (foreground && observers.acquire(observer, lifetime)) {
+            if (authority == null) gainForeground(refreshOnGain, null)
+            else authority.admit { gainForeground(refreshOnGain, authority) }
+        } else if (!foreground && observers.release(observer) == true) {
             stopForeground()
         }
+    }
+
+    private fun gainForeground(refreshOnGain: Boolean, authority: RefreshAuthority?) {
+        if (refreshSlot(flight?.job) == RefreshSlot.JOIN) flight?.foreground = true
+        if (!activated) return
+        reevaluate()
+        if (ticks == null) startTicks()
+        if (refreshOnGain) request(authority = authority)
     }
 
     private fun stopForeground() {
@@ -110,43 +122,88 @@ internal class UsageRefresh(
         flight?.let { it.foreground = false; cancelUnobserved(it) }
     }
 
+    /** Rebind recurring opportunities, never queued dashboard tickets. Keep the existing poll floor. */
+    fun bindDashboardPoll(authority: RefreshAuthority) {
+        dashboardPoll = authority
+        schedule()
+    }
+
     fun deselect() {
         if (pendingSelection) { pendingSelection = false; pending = false }
+        dashboardSelection = null
+        dashboardResume = null
         if (!visible) stopForeground()
     }
 
     /** Duplicate triggers during a healthy flight are consumed, not queued as another read. */
-    fun request(refreshSession: Boolean = false, explicit: Boolean = false, selection: Boolean = false) {
+    fun request(refreshSession: Boolean = false, explicit: Boolean = false, selection: Boolean = false,
+        authority: RefreshAuthority? = null) {
+        if (authority == null) admitRequest(refreshSession, explicit, selection, null)
+        else authority.admit { admitRequest(refreshSession, explicit, selection, authority) }
+    }
+
+    private fun admitRequest(refreshSession: Boolean, explicit: Boolean, selection: Boolean, authority: RefreshAuthority?) {
         activated = true
         if (visible && ticks == null) startTicks()
-        if (flight?.job?.isActive == true) { flight?.foreground = eligible; return }
-        pending = true
-        pendingSelection = pendingSelection || selection
-        forceSession = forceSession || refreshSession
-        explicitRead = explicitRead || explicit
+        if (refreshSlot(flight?.job) == RefreshSlot.JOIN) { flight?.foreground = eligible; return }
+        if (authority == null) {
+            pending = true
+            pendingSelection = pendingSelection || selection
+            forceSession = forceSession || refreshSession
+            explicitRead = explicitRead || explicit
+        } else if (selection) dashboardSelection = authority
+        else queueResume(DashboardRead(authority, explicit, refreshSession))
         drain()
     }
 
+    private fun queueResume(read: DashboardRead) {
+        val previous = dashboardResume
+        dashboardResume = read
+        // An automatic wake must not downgrade a still-current deferred manual read.
+        previous?.authority?.admit {
+            dashboardResume = read.copy(explicit = read.explicit || previous.explicit,
+                forceSession = read.forceSession || previous.forceSession)
+        }
+    }
+
     private fun drain() {
-        if (!pending || (!eligible && !pendingSelection) || flight != null) return
+        if (!hasPending || (!eligible && !hasPendingSelection) || refreshSlot(flight?.job) != RefreshSlot.START) return
+        dashboardSelection?.let { authority ->
+            if (authority.admit { drainReady(dashboardExplicit = true) }) return
+            dashboardSelection = null
+        }
+        if (eligible) dashboardResume?.let { (authority, explicit) ->
+            if (authority.admit { drainReady(dashboardExplicit = explicit) }) return
+            dashboardResume = null
+        }
+        if (pending && (eligible || pendingSelection)) drainReady(dashboardExplicit = false)
+    }
+
+    private fun drainReady(dashboardExplicit: Boolean) {
         if (clock.now().monotonicMillis < notBeforeMillis) {
             // A pending explicit/resume read wakes at the boundary, not an older poll floor.
             poll?.cancel(); poll = null
             schedule(); return
         }
-        val force = forceSession.also { forceSession = false }
-        val explicit = explicitRead.also { explicitRead = false }
+        val force = forceSession || (eligible && dashboardResume?.let {
+            it.forceSession && it.authority.admit {}
+        } == true)
+        forceSession = false
+        val explicit = (explicitRead || dashboardExplicit).also { explicitRead = false }
         pending = false
         pendingSelection = false
+        dashboardSelection = null
+        dashboardResume = null
         startFlight(force, explicit, foreground = true)
     }
 
     /** One bounded trigger; never activates foreground ticks, polling or explicit auth retry. */
-    fun retainBackgroundFlight(): UsageRefreshFlight? = flight?.takeIf { it.job.isActive }?.also { it.background++ }
+    fun retainBackgroundFlight(): UsageRefreshFlight? = flight?.takeIf { refreshSlot(it.job) == RefreshSlot.JOIN }
+        ?.also { it.background++ }
 
     fun background(): UsageRefreshFlight? {
         retainBackgroundFlight()?.let { return it }
-        if (flight != null) return null
+        if (refreshSlot(flight?.job) != RefreshSlot.START) return null
         if (deferredUntilMillis != null) return null
         return startFlight(false, false, foreground = visible).also { it.background++ }
     }
@@ -208,13 +265,28 @@ internal class UsageRefresh(
     }
 
     private fun schedule() {
-        if (!activated || (!eligible && !pendingSelection) || (!visible && !pending) || flight != null || poll != null) return
-        val at = maxOf(if (pending) 0L else nextPollMillis, notBeforeMillis)
+        if (!activated || (!eligible && !hasPendingSelection) || (!visible && !hasPending) || flight != null || poll != null) return
+        // A rejected ticket must not spin an already-due poll on an obsolete display.
+        if (!hasPending && dashboardPoll?.admit {} == false) return
+        val at = maxOf(if (hasPending) 0L else nextPollMillis, notBeforeMillis)
         poll = scope.launch {
             delay((at - clock.now().monotonicMillis).coerceAtLeast(0))
             poll = null
-            request()
+            if (hasPending) {
+                drain()
+                schedule()
+            } else {
+                pollDue()
+            }
         }
+    }
+
+    private fun pollDue() {
+        if (!visible) return
+        // The timer may have been armed for a ticket rather than the recurring poll floor.
+        if (clock.now().monotonicMillis < maxOf(nextPollMillis, notBeforeMillis)) schedule()
+        // Recheck at admission after the timer's dispatch, not just when arming it.
+        else request(authority = dashboardPoll)
     }
 
     private fun startTicks() {
@@ -239,6 +311,8 @@ internal class UsageRefresh(
         forceSession = false
         explicitRead = false
         pendingSelection = false
+        dashboardSelection = null
+        dashboardResume = null
         notBeforeMillis = 0
         nextPollMillis = 0
         ticks?.cancel(); ticks = null

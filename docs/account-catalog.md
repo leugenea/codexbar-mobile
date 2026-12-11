@@ -40,13 +40,15 @@ removal can be retried from that account's settings.
 
 Usage displays the returned legacy session/weekly quota or monthly balance, allowance
 and period, with purchased credits separate. Unavailable data is not treated as zero.
-The live Usage result is kept only in the current process. Selecting or reopening the
-entry does not itself fetch data. Verification on Add, explicit Usage **Refresh** and
-[eligible exact periodic work](background-refresh.md#ollama-cloud-issue-298) can read
-that key. A saved key rejected with HTTP 401 keeps its entry and selection but is paused
-for background work; recovery is local removal and re-add, not editing or automatic retries.
+The live Usage result is kept only in the current process. Passive restoration and
+redisplay do not fetch data. The first STARTED observer or a deliberate selection
+while STARTED can read the selected key when no fresh live result exists. Add
+verification, explicit Usage **Refresh**, and [eligible exact periodic work](background-refresh.md#ollama-cloud-issue-298)
+can also read that key. A saved key rejected with HTTP 401 keeps its entry and selection
+but is paused for automatic reads; recovery is local removal and re-add, not editing
+or automatic retries.
 
-Successful manual and background refreshes append [local Ollama history](../ARCHITECTURE.md#ollama-cloud-quota-history).
+Successful foreground, manual and background refreshes append [local Ollama history](../ARCHITECTURE.md#ollama-cloud-quota-history).
 Verification, errors, passive selection and restoration never sample. An admitted
 refresh stays with its original account across dashboard switches. A durable physical
 cleanup receipt denies new reads and appends even before erasure completes. An uncertain

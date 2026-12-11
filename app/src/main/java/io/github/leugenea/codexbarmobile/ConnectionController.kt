@@ -282,14 +282,16 @@ internal class ConnectionController(
     fun readUsage(refreshSession: Boolean = false) = command { requestUsage(refreshSession) }
 
     /** A dashboard gesture is valid only on its captured root, before read or enrollment. */
-    internal fun readUsage(current: () -> Boolean) = command {
-        if (current()) requestUsage(false)
+    internal fun readUsage(current: () -> Boolean, authority: RefreshAuthority? = null, refreshSession: Boolean = false) = command {
+        if (authority != null) authority.admit { requestUsage(refreshSession, authority = authority) }
+        else if (current()) requestUsage(refreshSession)
     }
 
-    private fun requestUsage(refreshSession: Boolean, selection: Boolean = false, enroll: Boolean = true) {
+    private fun requestUsage(refreshSession: Boolean, selection: Boolean = false, enroll: Boolean = true,
+        authority: RefreshAuthority? = null) {
         if (cleanupPending() || session.snapshot() !is SessionResult.Ready) return
         if (enroll) generation?.let(::enrollBackground)
-        usageRefresh.request(refreshSession, explicit = true, selection = selection)
+        usageRefresh.request(refreshSession, explicit = true, selection = selection, authority = authority)
     }
 
     private fun enrollBackground(active: SessionGeneration) {
@@ -477,7 +479,10 @@ internal class ConnectionController(
     @androidx.annotation.VisibleForTesting(otherwise = androidx.annotation.VisibleForTesting.NONE)
     internal suspend fun backgroundRefreshNetworkInterests(): Int = withContext(mutationDispatcher) { usageRefresh.backgroundInterests }
 
-    internal fun dashboardDisplay(current: () -> Boolean) = command { historyRecorder.displayHost(current) }
+    internal fun dashboardDisplay(current: () -> Boolean, pollAuthority: RefreshAuthority) = command {
+        historyRecorder.displayHost(current)
+        usageRefresh.bindDashboardPoll(pollAuthority)
+    }
 
     internal fun dashboardHidden() = command {
         usageRefresh.deselect()
@@ -485,16 +490,18 @@ internal class ConnectionController(
     }
 
     /** Recheck dashboard authority after restoration; foreground-only fallback cannot bypass STOP when deferred. */
-    internal suspend fun requestSelectedUsage(enroll: Boolean, foregroundOnly: Boolean = false, current: () -> Boolean) =
+    internal suspend fun requestSelectedUsage(enroll: Boolean, foregroundOnly: Boolean = false, authority: RefreshAuthority) {
         withContext(mutationDispatcher) {
             if (mutableState.value.phase == ConnectionPhase.RESTORING) work?.join()
-            if (current()) requestUsage(false, selection = !foregroundOnly, enroll = enroll)
+            authority.admit { requestUsage(false, selection = !foregroundOnly, enroll = enroll, authority = authority) }
         }
+    }
 
     /** Observer identities keep one Activity from cancelling another visible Activity. */
     fun usageForeground(observer: Any, foreground: Boolean, retainStorage: Boolean = false,
-        refreshOnGain: Boolean = true) = command(UsageForegroundCommand(observer, foreground)) {
-        usageRefresh.foreground(observer, foreground, refreshOnGain)
+        refreshOnGain: Boolean = true, lifetime: Job? = null, authority: RefreshAuthority? = null) =
+        command(UsageForegroundCommand(observer, foreground)) {
+        usageRefresh.foreground(observer, foreground, refreshOnGain, lifetime, authority)
         historyRecorder.foreground(usageRefresh.hasForegroundObservers, retainStorage)
         if (!retainStorage) pauseHistoryIfUnobserved()
         if (foreground) resumeHistory()
