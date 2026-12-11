@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796934659790,
+  "lastUpdate": 1797000108806,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4623,6 +4623,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin CCN > 10",
             "value": 23,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d074d01f1681f3f4797500eec84842830962770c",
+          "message": "Refresh selected Ollama usage on foreground entry and account switch (#321)\n\n* feat: refresh selected Ollama usage on foreground entry\n\n* refactor: share equivalent quota refresh admission decisions\n\n* fix: preserve selection authority for deferred dashboard reads\n\n* fix: bind Ollama manual reads to the rendered selection epoch",
+          "timestamp": "2026-12-11T17:41:15+03:00",
+          "tree_id": "1223c1d5341b98ab0851e114cabcd4204d645dd8",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/d074d01f1681f3f4797500eec84842830962770c"
+        },
+        "date": 1797000108390,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 20.7079989855519,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 24,
             "unit": "functions"
           }
         ]
