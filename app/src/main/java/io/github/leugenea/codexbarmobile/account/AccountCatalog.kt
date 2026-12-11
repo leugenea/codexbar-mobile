@@ -44,7 +44,7 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     private enum class Uncertainty { NONE, REQUIRED_IDENTITY, OPTIONAL_METADATA, PEER_SAFE }
     private var uncertainty = Uncertainty.NONE
     private class PendingOllamaResume(val address: AccountStorage, val expected: CatalogSnapshot)
-    private var pendingOllamaResume: PendingOllamaResume? = null
+    @Volatile private var pendingOllamaResume: PendingOllamaResume? = null
     private val published = MutableStateFlow(initial)
     val snapshots: StateFlow<CatalogSnapshot> = published
     private val epochs = MutableStateFlow(Any())
@@ -208,7 +208,9 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         hasOllamaAddress(address) && (uncertainty == Uncertainty.NONE || uncertainty == Uncertainty.OPTIONAL_METADATA ||
             (continuingPeer && pendingOllamaResume?.let { it.address != address } == true))
 
-    @Synchronized fun isOllamaResumeUnconfirmed(address: AccountStorage): Boolean = pendingOllamaResume?.address == address
+    // Manual preflight must not wait on a catalog write before reading the key.
+    // Final admission rechecks this same fence under RefreshAuthority's catalog monitor.
+    fun isOllamaResumeUnconfirmed(address: AccountStorage): Boolean = pendingOllamaResume?.address == address
 
     @Synchronized fun snapshotForOllamaWorker(id: UUID): CatalogSnapshot {
         // Only a continuing saved lifetime can use this read path. Cleanup keeps its existing barrier.
