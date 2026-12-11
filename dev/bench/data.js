@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797000110980,
+  "lastUpdate": 1797006432887,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4652,6 +4652,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 20.7079989855519,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 24,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "fe31b205986dfd89dc297ca074ce8b8ba8fb6aea",
+          "message": "fix: hide the dashboard account picker when empty (#322)",
+          "timestamp": "2026-12-11T19:26:39+03:00",
+          "tree_id": "4a91b5c2a31b698853ada14f40681d7d00e25e2e",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/fe31b205986dfd89dc297ca074ce8b8ba8fb6aea"
+        },
+        "date": 1797006432473,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 20.716098383765765,
             "unit": "%"
           },
           {
