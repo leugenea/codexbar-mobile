@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797006435555,
+  "lastUpdate": 1797014183954,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4691,6 +4691,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin CCN > 10",
             "value": 24,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4c91a93f572d91763b8eb123cca7184993a793a5",
+          "message": "feat: share saved-account settings and rename (#325)",
+          "timestamp": "2026-12-11T21:35:43+03:00",
+          "tree_id": "af26b42bbbc9d2da886c3769a9b4b23930a18dcc",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/4c91a93f572d91763b8eb123cca7184993a793a5"
+        },
+        "date": 1797014183562,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 21.269444098380003,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 25,
             "unit": "functions"
           }
         ]
