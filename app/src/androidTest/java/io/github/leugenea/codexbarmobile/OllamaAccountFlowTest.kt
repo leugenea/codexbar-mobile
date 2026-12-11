@@ -1056,7 +1056,7 @@ class OllamaAccountFlowTest {
             recoveryStatus(R.string.ollama_invalid_key)
             assertEquals(before, fixture.catalog.snapshots.value)
             assertSame("Rejected validation must not publish provider state", beforeUsage, owner.ollamaUsage.value)
-            assertEquals(rows, history(target.storage))
+            assertHistoryRows(rows, history(target.storage))
             assertEncrypted(target, FIRST)
 
             accountReplies = accountReplies + (3 to Reply(200, MONTHLY))
@@ -1068,7 +1068,7 @@ class OllamaAccountFlowTest {
             assertEquals(listOf(target, peer.copy(ollamaBackgroundPaused = true)), after.entries)
             assertEncrypted(target, REPLACEMENT)
             assertEncrypted(peer, SECOND)
-            assertEquals(rows, history(target.storage))
+            assertHistoryRows(rows, history(target.storage))
             assertFalse(requireNotNull(owner.ollamaUsage.value[target.storage]).unauthorized)
             assertSame(beforeUsage[peer.storage], owner.ollamaUsage.value[peer.storage])
             assertEquals(beforeEnrollments, enrollments.toList())
@@ -1078,8 +1078,9 @@ class OllamaAccountFlowTest {
                 owner.refreshOllamaInBackground(target.storage.id)
             }
             assertEquals(beforeRequests + listOf(3, 3, 3, 3), requests.toList())
-            assertEquals(rows, history(target.storage).dropLast(1))
-            assertEquals(rows.size + 1, history(target.storage).size)
+            val refreshedRows = history(target.storage)
+            assertEquals(rows.size + 1, refreshedRows.size)
+            assertHistoryRows(rows, refreshedRows.dropLast(1))
         }
     }
 
@@ -1151,13 +1152,13 @@ class OllamaAccountFlowTest {
         verifyHeldRecovery(owner, target.storage, gate, "caller cancellation") { _, cancel -> cancel() }
         assertSame(state, owner.ollamaUsage.value)
         assertEquals(before, fixture.catalog.snapshots.value)
-        assertEquals(rows, history(target.storage))
+        assertHistoryRows(rows, history(target.storage))
         assertEncrypted(target, FIRST)
 
         verifyHeldRecovery(owner, target.storage, gate, "dismissed settings presentation") { dismiss, _ -> dismiss() }
         assertSame(state, owner.ollamaUsage.value)
         assertEquals(before, fixture.catalog.snapshots.value)
-        assertEquals(rows, history(target.storage))
+        assertHistoryRows(rows, history(target.storage))
         assertEncrypted(target, FIRST)
 
         verifyHeldRecovery(owner, target.storage, gate, "selection A–B–A") { _, _ ->
@@ -1166,7 +1167,7 @@ class OllamaAccountFlowTest {
         }
         assertSame(state, owner.ollamaUsage.value)
         assertEquals(before, fixture.catalog.snapshots.value)
-        assertEquals(rows, history(target.storage))
+        assertHistoryRows(rows, history(target.storage))
         assertEncrypted(target, FIRST)
 
         lateinit var successor: CatalogEntry
@@ -1240,7 +1241,7 @@ class OllamaAccountFlowTest {
         assertEquals(listOf(target, peer.copy(ollamaBackgroundPaused = true)), fixture.catalog.snapshots.value.entries)
         assertEquals(peer.storage.id, fixture.catalog.snapshots.value.selected)
         assertSame(peerBefore, owner.ollamaUsage.value[peer.storage])
-        assertEquals(rows, history(target.storage))
+        assertHistoryRows(rows, history(target.storage))
     }
 
     @Test fun retiredOllamaFlightsCannotRemoveSuccessorFlightOrSetItsBackoffOrPause() {
@@ -1303,8 +1304,9 @@ class OllamaAccountFlowTest {
                 }
             }
             assertFalse(requireNotNull(fixture.catalog.entry(address.id)).ollamaBackgroundPaused)
-            assertEquals("Only the two real successor reads append", rows.size + 2, history(address).size)
-            assertEquals(rows, history(address).dropLast(2))
+            val refreshedRows = history(address)
+            assertEquals("Only the two real successor reads append", rows.size + 2, refreshedRows.size)
+            assertHistoryRows(rows, refreshedRows.dropLast(2))
         }
     }
 
@@ -1601,6 +1603,11 @@ class OllamaAccountFlowTest {
     }
 
     private fun historyDirectory(address: AccountStorage) = OllamaHistoryStore.directory(fixture.directory, address)
+
+    private fun assertHistoryRows(expected: List<OllamaObservation>, actual: List<OllamaObservation>) {
+        // Independent SQLite reads materialize new objects; the document compares every row field in order.
+        assertEquals(OllamaHistoryDocument.encode(expected), OllamaHistoryDocument.encode(actual))
+    }
 
     private fun history(address: AccountStorage): List<OllamaObservation> {
         val result = fixture.receipt("read exact local Ollama history") { fixture.owner.readOllamaHistory(address) }
