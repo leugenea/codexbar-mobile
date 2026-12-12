@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797080563890,
+  "lastUpdate": 1797080567496,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -9545,6 +9545,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/1d3c35fc68b63bf239ebccfb490a1a3467489a7a"
         },
         "date": 1797057099215,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e93ef4e2b75e5f9cd374d291dbb865c10064bc84",
+          "message": "fix: refresh the Ollama successor after selected account removal\n\n* fix: refresh the Ollama successor after selected account removal\n\n* fix: share confirmed removal fallback across providers",
+          "timestamp": "2026-12-12T16:02:12+03:00",
+          "tree_id": "63bf2bf8231305fd46f35b1be80b023d54bbd64e",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/e93ef4e2b75e5f9cd374d291dbb865c10064bc84"
+        },
+        "date": 1797080566897,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
