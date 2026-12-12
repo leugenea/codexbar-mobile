@@ -10,6 +10,7 @@ import io.github.leugenea.codexbarmobile.auth.AuthState
 import io.github.leugenea.codexbarmobile.auth.AuthTransport
 import io.github.leugenea.codexbarmobile.auth.DeviceCodeAuthenticator
 import io.github.leugenea.codexbarmobile.credentials.CredentialStore
+import io.github.leugenea.codexbarmobile.credentials.ExistingCredentialWrite
 import io.github.leugenea.codexbarmobile.credentials.KeystoreCredentialStore
 import io.github.leugenea.codexbarmobile.credentials.SessionGeneration
 import io.github.leugenea.codexbarmobile.credentials.SensitiveValue
@@ -24,6 +25,8 @@ import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
 import io.github.leugenea.codexbarmobile.ollama.OllamaKeySlot
 import io.github.leugenea.codexbarmobile.ollama.OllamaLiveObservation
 import io.github.leugenea.codexbarmobile.ollama.OllamaReadProblem
+import io.github.leugenea.codexbarmobile.ollama.OllamaRecoveryAttempt
+import io.github.leugenea.codexbarmobile.ollama.OllamaRecoveryResult
 import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import io.github.leugenea.codexbarmobile.transport.RetryAfter
 import io.github.leugenea.codexbarmobile.transport.TransportClock
@@ -36,6 +39,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.UUID
+import kotlin.coroutines.coroutineContext
 
 /** Retains concrete Codex stacks; addressing never retires, selects or activates a peer. */
 internal class AccountRuntimeOwner(
@@ -90,6 +94,8 @@ internal class AccountRuntimeOwner(
     val ollamaHistoryReplacements = ollamaReplacementTokens.asStateFlow()
     // Exact Ollama lifetimes, all on the process mutation lane.
     private val ollamaReads = mutableMapOf<AccountStorage, OllamaFlight>()
+    private val ollamaRecoveryOwner = Any()
+    private val ollamaRecoveries = mutableMapOf<AccountStorage, OllamaRecoveryAttempt>()
     private val ollamaRetryAfter = mutableMapOf<AccountStorage, Long>()
     private val pendingOllamaPauses = mutableSetOf<AccountStorage>()
     private val ollamaEnrolled = mutableSetOf<AccountStorage>()
@@ -414,7 +420,7 @@ internal class AccountRuntimeOwner(
 
     private fun enrollOllama(metadata: AccountCatalog, address: AccountStorage, keyConfirmed: Boolean = false) {
         val enroll = enrollOllama ?: return
-        if (address in ollamaEnrolled || !canReadOllama(address) || !metadata.permitsOllamaHistory(address) ||
+        if (address in ollamaEnrolled || !canReadOllama(address) || !metadata.permitsOllamaHistory(address, continuingPeer = false) ||
             metadata.entry(address.id)?.ollamaBackgroundPaused == true || ollamaCommit == address) return
         if (!keyConfirmed && ollamaKeyRead(artifacts.ollamaSlot(address)) == null) return
         ollamaEnrolled += address
@@ -463,7 +469,7 @@ internal class AccountRuntimeOwner(
     suspend fun refreshOllamaInBackground(lifetime: UUID) = withContext(mutations) {
         if (closing) return@withContext
         val metadata = catalog ?: recoverCatalog(observeDashboard = false) ?: return@withContext
-        val snapshot = try { metadata.confirmAddition() } catch (_: Exception) { return@withContext }
+        val snapshot = try { metadata.snapshotForOllamaWorker(lifetime) } catch (_: Exception) { return@withContext }
         val address = snapshot.entries.singleOrNull { it.type == AccountType.OLLAMA_CLOUD && it.storage.id == lifetime }?.storage
         if (address == null) {
             // Live ticket covers an installed but unsynced final replacement. Cold replay uses the typed receipt.
@@ -534,12 +540,11 @@ internal class AccountRuntimeOwner(
                 val result = ollamaBalance(key)
                 synchronized(metadata) {
                     ensureActive()
-                    if (hasOllamaInterest(flight)) settleOllamaRead(metadata, address, result)
+                    if (ollamaReads[address] === flight && hasOllamaInterest(flight)) settleOllamaRead(metadata, address, result)
                 }
             } finally {
-                ollamaReads.remove(address)
                 // Cancellation restores only this flight's pending state, never a removed lifetime.
-                if (ollamaStates.value[address] === reading) {
+                if (ollamaReads.remove(address, flight) && ollamaStates.value[address] === reading) {
                     ollamaStates.value = if (previous == null) ollamaStates.value - address
                         else ollamaStates.value + (address to previous)
                 }
@@ -555,7 +560,7 @@ internal class AccountRuntimeOwner(
         if (selection != null) {
             if (!selectedRefreshAllowed(metadata, selection.target, selection.epoch, selection.foreground) ||
                 !canReadOllama(address, metadata.snapshots.value)) return false
-            if (!selection.foreground) return true // Explicit manual policy is unchanged.
+            if (!selection.foreground) return !metadata.isOllamaResumeUnconfirmed(address)
         }
         return ollamaCommit != address && canReadOllama(address) && metadata.permitsOllamaHistory(address) &&
             metadata.entry(address.id)?.ollamaBackgroundPaused == false
@@ -581,13 +586,12 @@ internal class AccountRuntimeOwner(
 
     private fun persistOllamaPause(metadata: AccountCatalog, address: AccountStorage) {
         try {
-            metadata.pauseOllamaBackground(address)
-            pendingOllamaPauses.remove(address)
+            if (metadata.pauseOllamaBackground(address)) pendingOllamaPauses.remove(address)
         } catch (_: Exception) { /* Keep this lifetime fenced in memory until the next opportunity. */ }
     }
 
     private fun settleOllamaRead(metadata: AccountCatalog, address: AccountStorage, result: OllamaBalanceResult) {
-        if (!canReadOllama(address)) return
+        if (!canReadOllama(address) || metadata.isOllamaResumeUnconfirmed(address)) return
         if (result == OllamaBalanceResult.Unauthorized) {
             pendingOllamaPauses += address
             persistOllamaPause(metadata, address)
@@ -670,6 +674,83 @@ internal class AccountRuntimeOwner(
 
     fun isOllamaSettingsCurrent(address: AccountStorage): Boolean =
         address.type == AccountType.OLLAMA_CLOUD && canReadOllama(address)
+
+    fun captureOllamaRecovery(address: AccountStorage, selectionEpoch: Any, screenCurrent: () -> Boolean): OllamaRecoveryAttempt? {
+        val metadata = catalog ?: return null
+        return OllamaRecoveryAttempt(address, selectionEpoch, ollamaRecoveryOwner, screenCurrent)
+            .takeIf { canRecoverOllama(metadata, it) }
+    }
+
+    private fun canRecoverOllama(metadata: AccountCatalog, attempt: OllamaRecoveryAttempt): Boolean =
+        catalog === metadata && attempt.ownerToken === ollamaRecoveryOwner && attempt.isCurrent() &&
+            metadata.selectionEpoch.value === attempt.selectionEpoch && isOllamaSettingsCurrent(attempt.address)
+
+    suspend fun replaceOllamaKey(attempt: OllamaRecoveryAttempt, key: SensitiveValue): OllamaRecoveryResult {
+        val waiter = coroutineContext.job
+        // Validation still belongs to the caller. After final admission, return the actual
+        // settlement, not prompt cancellation from switching back to the caller dispatcher.
+        return withContext(NonCancellable) {
+            withContext(mutations) { validateOllamaReplacement(attempt, key, waiter) }
+        }
+    }
+
+    private suspend fun validateOllamaReplacement(attempt: OllamaRecoveryAttempt, key: SensitiveValue, waiter: Job): OllamaRecoveryResult {
+        val metadata = catalog ?: return OllamaRecoveryResult.Obsolete
+        val address = attempt.address
+        if (!waiter.isActive || !canRecoverOllama(metadata, attempt) || !attempt.claim() ||
+            ollamaRecoveries[address]?.let { canRecoverOllama(metadata, it) } == true) return OllamaRecoveryResult.Obsolete
+        ollamaRecoveries[address] = attempt
+        try {
+            val result = withContext(waiter) { ollamaBalance(key) }
+            return synchronized(metadata) {
+                if (!waiter.isActive || !canRecoverOllama(metadata, attempt) || ollamaRecoveries[address] !== attempt)
+                    OllamaRecoveryResult.Obsolete
+                else if (result !is OllamaBalanceResult.Available) OllamaRecoveryResult.Rejected(result)
+                else commitOllamaReplacement(metadata, attempt, key, result, waiter)
+            }
+        } finally { ollamaRecoveries.remove(address, attempt) }
+    }
+
+    private fun commitOllamaReplacement(metadata: AccountCatalog, attempt: OllamaRecoveryAttempt, key: SensitiveValue,
+        result: OllamaBalanceResult.Available, waiter: Job): OllamaRecoveryResult {
+        val address = attempt.address
+        if (!metadata.permitsOllamaRecovery(address)) return OllamaRecoveryResult.KeyKept
+        var retired: OllamaFlight? = null
+        val write = artifacts.ollamaSlot(address).replace(key) {
+            if (!canRecoverOllama(metadata, attempt) || !metadata.permitsOllamaRecovery(address) ||
+                !waiter.isActive || ollamaRecoveries[address] !== attempt || !attempt.admitCommit()) false
+            else {
+                // No suspension on the mutation lane between detaching the exact flight and settling the file.
+                retired = ollamaReads.remove(address)
+                true
+            }
+        }
+        return when (write) {
+            ExistingCredentialWrite.ABANDONED -> OllamaRecoveryResult.Obsolete
+            ExistingCredentialWrite.OLD, ExistingCredentialWrite.OLD_UNSYNCED -> {
+                retired?.let { ollamaReads[address] = it }
+                if (write == ExistingCredentialWrite.OLD) OllamaRecoveryResult.KeyKept else OllamaRecoveryResult.OldKeyUnconfirmed
+            }
+            ExistingCredentialWrite.NEW, ExistingCredentialWrite.NEW_UNSYNCED -> {
+                retired?.job?.cancel()
+                ollamaRetryAfter.remove(address)
+                pendingOllamaPauses.remove(address)
+                // Verification updates live facts, but isn't an ordinary sample or enrollment opportunity.
+                ollamaStates.value += address to OllamaUsage().observed(OllamaLiveObservation(result.balance, clock.now()))
+                if (write == ExistingCredentialWrite.NEW_UNSYNCED) OllamaRecoveryResult.NewKeyUnconfirmed
+                else if (resumeOllamaBackground(metadata, address)) OllamaRecoveryResult.Replaced
+                else OllamaRecoveryResult.BackgroundUnconfirmed
+            }
+        }
+    }
+
+    private fun resumeOllamaBackground(metadata: AccountCatalog, address: AccountStorage): Boolean {
+        // Retry only this address's pause clear, never a catalog mutation left by a callback.
+        repeat(2) {
+            try { return metadata.resumeOllamaBackground(address) } catch (_: Exception) { /* Exact address only. */ }
+        }
+        return false
+    }
 
     /** Only the captured continuing Ollama address may change its catalog label. */
     suspend fun renameOllama(address: AccountStorage, input: String): Boolean = scope.async(mutations) {

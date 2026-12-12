@@ -3,6 +3,7 @@ package io.github.leugenea.codexbarmobile.ollama
 import io.github.leugenea.codexbarmobile.UsageReadState
 import io.github.leugenea.codexbarmobile.account.AccountStorage
 import io.github.leugenea.codexbarmobile.transport.TransportTime
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal sealed interface OllamaConnectResult {
     data object Added : OllamaConnectResult
@@ -10,6 +11,28 @@ internal sealed interface OllamaConnectResult {
     data object StorageFailure : OllamaConnectResult
     data class Pending(val address: AccountStorage) : OllamaConnectResult
     data class VerificationFailed(val result: OllamaBalanceResult) : OllamaConnectResult
+}
+
+/** A single submission from one settings presentation; never retains the key. */
+internal class OllamaRecoveryAttempt(val address: AccountStorage, val selectionEpoch: Any, val ownerToken: Any,
+    private val screenCurrent: () -> Boolean) {
+    private val live = AtomicBoolean(true)
+    private val used = AtomicBoolean()
+    fun claim() = used.compareAndSet(false, true)
+    fun isCurrent() = live.get() && screenCurrent()
+    fun admitCommit() = screenCurrent() && live.compareAndSet(true, false)
+    fun revokeBeforeCommit() = live.compareAndSet(true, false)
+    fun close() { revokeBeforeCommit() }
+}
+
+internal sealed interface OllamaRecoveryResult {
+    data object Replaced : OllamaRecoveryResult
+    data object Obsolete : OllamaRecoveryResult
+    data object KeyKept : OllamaRecoveryResult
+    data object OldKeyUnconfirmed : OllamaRecoveryResult
+    data object NewKeyUnconfirmed : OllamaRecoveryResult
+    data object BackgroundUnconfirmed : OllamaRecoveryResult
+    data class Rejected(val result: OllamaBalanceResult) : OllamaRecoveryResult
 }
 
 internal sealed interface OllamaReadProblem {

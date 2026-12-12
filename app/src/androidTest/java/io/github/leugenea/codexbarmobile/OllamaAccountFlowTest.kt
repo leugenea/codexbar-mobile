@@ -1,6 +1,7 @@
 package io.github.leugenea.codexbarmobile
 
 import android.content.Context
+import android.os.Parcel
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -12,9 +13,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.core.os.bundleOf
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import io.github.leugenea.codexbarmobile.account.*
 import io.github.leugenea.codexbarmobile.history.HistoryImportOutcome
 import io.github.leugenea.codexbarmobile.history.PlotPosition
@@ -29,6 +32,8 @@ import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryStore
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
 import io.github.leugenea.codexbarmobile.ollama.OllamaKeySlot
 import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
+import io.github.leugenea.codexbarmobile.ollama.OllamaRecoveryResult
+import io.github.leugenea.codexbarmobile.transport.RetryAfter
 import io.github.leugenea.codexbarmobile.ollama.toOllamaKey
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +59,11 @@ import java.security.KeyStore
 import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class OllamaAccountFlowTest {
@@ -68,6 +77,7 @@ class OllamaAccountFlowTest {
         val account = when (request.header("Authorization")) {
             "Bearer $FIRST" -> 1
             "Bearer $SECOND" -> 2
+            "Bearer $REPLACEMENT" -> 3
             else -> error("Unexpected synthetic authorization")
         }
         requests += account
@@ -989,6 +999,545 @@ class OllamaAccountFlowTest {
         }
     }
 
+    @Test fun addressedRecoveryRejectsThenReplacesOnlyItsSavedKeyAndResumesExistingWork() {
+        fixture.prepare(entries = 0)
+        val verificationEntered = CompletableDeferred<Unit>()
+        val validationReleased = CompletableDeferred<Unit>()
+        val verificationCancelled = CompletableDeferred<Unit>()
+        val holdFirstReplacement = AtomicBoolean(true)
+        fixture.ollamaRead = { token ->
+            val result = client.await(token)
+            if (token.matches(REPLACEMENT) && holdFirstReplacement.compareAndSet(true, false)) {
+                try {
+                    verificationEntered.complete(Unit)
+                    validationReleased.await()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    verificationCancelled.complete(Unit)
+                    throw cancelled
+                }
+            }
+            result
+        }
+        val enrollments = CopyOnWriteArrayList<java.util.UUID>()
+        fixture.enrollOllama = { enrollments.add(it) }
+        val owner = fixture.start()
+        val (target, peer) = addRecoveryAccounts(owner)
+        val rows = history(target.storage)
+        val before = fixture.catalog.snapshots.value
+        val beforeUsage = owner.ollamaUsage.value
+        val beforeRequests = requests.toList()
+        val beforeEnrollments = enrollments.toList()
+        assertTrue("Seed both accounts with an independent durable pause", before.entries.all { it.ollamaBackgroundPaused })
+        assertTrue("Seed actual target history", rows.isNotEmpty())
+        fixture.installActivity()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openAddressedSettings(compose, target.storage.id)
+            openRecovery()
+            enterKey(REPLACEMENT)
+            assertRedactedRecoveryDraft(scenario)
+            scenario.recreate()
+            openAddressedSettings(compose, target.storage.id)
+            compose.onNodeWithTag("ollama-recovery-dialog").assertDoesNotExist()
+            openRecovery()
+            compose.onNodeWithTag("ollama-recovery-submit").assertIsNotEnabled()
+            assertEquals(beforeRequests, requests.toList())
+
+            try {
+                submitRecovery()
+                fixture.receipt("replacement read held before commit") { verificationEntered.await() }
+                click("ollama-recovery-cancel")
+                awaitUi("cancel closes the recovery dialog") {
+                    compose.onAllNodesWithTag("ollama-recovery-dialog").fetchSemanticsNodes().isEmpty()
+                }
+                fixture.receipt("cancel revokes held validation") { verificationCancelled.await() }
+                assertSame(beforeUsage, owner.ollamaUsage.value)
+                assertEncrypted(target, FIRST)
+            } finally { validationReleased.complete(Unit) }
+
+            accountReplies = accountReplies + (3 to Reply(401))
+            openRecovery()
+            submitRecovery()
+            recoveryStatus(R.string.ollama_invalid_key)
+            assertEquals(before, fixture.catalog.snapshots.value)
+            assertSame("Rejected validation must not publish provider state", beforeUsage, owner.ollamaUsage.value)
+            assertHistoryRows(rows, history(target.storage))
+            assertEncrypted(target, FIRST)
+
+            accountReplies = accountReplies + (3 to Reply(200, MONTHLY))
+            openRecovery()
+            submitRecovery()
+            recoveryStatus(R.string.ollama_key_replaced)
+            val after = AccountCatalog.open(fixture.directory, { error("existing catalog") }).snapshot()
+            assertEquals(peer.storage.id, after.selected)
+            assertEquals(listOf(target, peer.copy(ollamaBackgroundPaused = true)), after.entries)
+            assertEncrypted(target, REPLACEMENT)
+            assertEncrypted(peer, SECOND)
+            assertHistoryRows(rows, history(target.storage))
+            assertFalse(requireNotNull(owner.ollamaUsage.value[target.storage]).unauthorized)
+            assertSame(beforeUsage[peer.storage], owner.ollamaUsage.value[peer.storage])
+            assertEquals(beforeEnrollments, enrollments.toList())
+            assertEquals(beforeRequests + listOf(3, 3, 3), requests.toList())
+            fixture.receipt("continuing background opportunity uses only recovered slot") {
+                owner.refreshOllamaInBackground(peer.storage.id)
+                owner.refreshOllamaInBackground(target.storage.id)
+            }
+            assertEquals(beforeRequests + listOf(3, 3, 3, 3), requests.toList())
+            val refreshedRows = history(target.storage)
+            assertEquals(rows.size + 1, refreshedRows.size)
+            assertHistoryRows(rows, refreshedRows.dropLast(1))
+        }
+    }
+
+    @Test fun cancelAfterKeyAdmissionKeepsDialogForPartialSettlement() {
+        fixture.prepare(entries = 0)
+        val holdSync = AtomicBoolean()
+        val syncEntered = CompletableDeferred<Unit>()
+        val releaseSync = CountDownLatch(1)
+        val syncTimedOut = AtomicBoolean()
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") }, beforeDirectorySync = {
+            if (holdSync.get()) {
+                syncEntered.complete(Unit)
+                if (!releaseSync.await(20, TimeUnit.SECONDS)) syncTimedOut.set(true)
+                throw IOException()
+            }
+        })
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        val (target, peer) = addRecoveryAccounts(owner)
+        val snapshot = fixture.catalog.snapshots.value
+        val epoch = fixture.catalog.selectionEpoch.value
+        val requestsBefore = requests.toList()
+        fixture.installActivity()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openAddressedSettings(compose, target.storage.id)
+            openRecovery()
+            try {
+                holdSync.set(true)
+                submitRecovery()
+                fixture.receipt("post-admission pause clear enters directory sync") { syncEntered.await() }
+                assertEncrypted(target, REPLACEMENT)
+                click("ollama-recovery-cancel")
+                compose.onNodeWithTag("ollama-recovery-dialog").assertExists()
+                compose.onNodeWithTag("ollama-key").assertDoesNotExist()
+                compose.onNodeWithTag("ollama-recovery-result").assertDoesNotExist()
+                assertSame("A held sync has not published the pause clear", snapshot, fixture.catalog.snapshots.value)
+                releaseSync.countDown()
+                recoveryStatus(R.string.ollama_resume_unconfirmed)
+                compose.onNodeWithTag("ollama-recovery-dialog").assertDoesNotExist()
+                assertFalse("Post-admission sync was not released by the test", syncTimedOut.get())
+                assertEncrypted(target, REPLACEMENT)
+                assertEncrypted(peer, SECOND)
+                assertSame(snapshot, fixture.catalog.snapshots.value)
+                assertSame(epoch, fixture.catalog.selectionEpoch.value)
+                assertEquals(requestsBefore + 3, requests.toList())
+            } finally {
+                holdSync.set(false)
+                releaseSync.countDown()
+            }
+        }
+    }
+
+    private fun addRecoveryAccounts(owner: AccountRuntimeOwner): Pair<CatalogEntry, CatalogEntry> = fixture.receipt("seed exact Ollama recovery targets") {
+        assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+        val first = currentOllama()
+        owner.refreshOllamaInBackground(first.storage.id)
+        assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic peer", key(SECOND)))
+        val peer = currentOllama()
+        accountReplies = mapOf(1 to Reply(401), 2 to Reply(401))
+        owner.refreshOllamaInBackground(first.storage.id)
+        owner.refreshOllamaInBackground(peer.storage.id)
+        first to peer
+    }
+
+    private fun openRecovery() {
+        scrollToClick("connect")
+        awaitTag("ollama-recovery-dialog")
+    }
+
+    private fun submitRecovery() { enterKey(REPLACEMENT); click("ollama-recovery-submit") }
+
+    private fun recoveryStatus(message: Int) {
+        val text = fixture.context.getString(message)
+        awaitUi("recovery settles: $text") {
+            compose.onAllNodes(hasTestTag("ollama-recovery-result") and hasText(text)).fetchSemanticsNodes().size == 1
+        }
+    }
+
+    private fun assertRedactedRecoveryDraft(scenario: ActivityScenario<MainActivity>) {
+        for (unmerged in listOf(false, true)) {
+            val config = compose.onNodeWithTag("ollama-key", useUnmergedTree = unmerged).fetchSemanticsNode().config
+            assertTrue("Password semantics must remain", config.contains(SemanticsProperties.Password))
+            assertFalse("Editable semantics must not expose the fixture bearer",
+                config[SemanticsProperties.EditableText].text.contains(REPLACEMENT))
+            assertTrue("Raw input semantics must be blank", config[SemanticsProperties.InputText].text.isEmpty())
+            assertTrue("Autofill cannot save the draft", config[SemanticsProperties.FillableData].textValue.isNullOrEmpty())
+        }
+        val saved = bundleOf()
+        try {
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.onActivity { InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(it, saved) }
+            val parcel = Parcel.obtain()
+            try {
+                parcel.writeBundle(saved)
+                val bytes = parcel.marshall().toString(Charsets.ISO_8859_1)
+                for (encoding in listOf(Charsets.UTF_8, Charsets.UTF_16LE, Charsets.UTF_16BE)) {
+                    assertFalse("Saved UI state must not contain the fixture bearer",
+                        bytes.contains(REPLACEMENT.toByteArray(encoding).toString(Charsets.ISO_8859_1)))
+                }
+            } finally { parcel.recycle() }
+        } finally { scenario.moveToState(Lifecycle.State.RESUMED) }
+        awaitTag("connection-screen")
+    }
+
+    @Test fun cancelledRoundTripAndRemovedTargetsCannotCommitHeldValidation() {
+        fixture.prepare(entries = 0)
+        val gate = RecoveryGate()
+        fixture.ollamaRead = { token ->
+            val result = client.await(token)
+            if (token.matches(REPLACEMENT)) gate.hold()
+            result
+        }
+        val owner = fixture.start()
+        val (target, peer) = addRecoveryAccounts(owner)
+        val rows = history(target.storage)
+        val state = owner.ollamaUsage.value
+        val before = fixture.catalog.snapshots.value
+        verifyHeldRecovery(owner, target.storage, gate, "caller cancellation") { _, cancel -> cancel() }
+        assertSame(state, owner.ollamaUsage.value)
+        assertEquals(before, fixture.catalog.snapshots.value)
+        assertHistoryRows(rows, history(target.storage))
+        assertEncrypted(target, FIRST)
+
+        verifyHeldRecovery(owner, target.storage, gate, "dismissed settings presentation") { dismiss, _ -> dismiss() }
+        assertSame(state, owner.ollamaUsage.value)
+        assertEquals(before, fixture.catalog.snapshots.value)
+        assertHistoryRows(rows, history(target.storage))
+        assertEncrypted(target, FIRST)
+
+        verifyHeldRecovery(owner, target.storage, gate, "selection A–B–A") { _, _ ->
+            assertTrue(owner.select(target.storage.id))
+            assertTrue(owner.select(peer.storage.id))
+        }
+        assertSame(state, owner.ollamaUsage.value)
+        assertEquals(before, fixture.catalog.snapshots.value)
+        assertHistoryRows(rows, history(target.storage))
+        assertEncrypted(target, FIRST)
+
+        lateinit var successor: CatalogEntry
+        verifyHeldRecovery(owner, target.storage, gate, "target removal and same-name successor") { _, _ ->
+            assertTrue(owner.removeHistoryFree(target.storage))
+            accountReplies = emptyMap()
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama(requireNotNull(target.name), key(FIRST)))
+            successor = currentOllama()
+        }
+        assertRemoved(target.storage)
+        assertNotEquals(target.storage, successor.storage)
+        assertEncrypted(successor, FIRST)
+        assertEncrypted(peer, SECOND)
+        assertEquals(successor.storage.id, fixture.catalog.snapshots.value.selected)
+    }
+
+    private fun verifyHeldRecovery(owner: AccountRuntimeOwner, address: AccountStorage, gate: RecoveryGate, step: String,
+        during: suspend (() -> Unit, () -> Unit) -> Unit) = fixture.receipt(step) {
+        val attempt = captureRecovery(owner, address)
+        gate.arm()
+        coroutineScope {
+            val call = async { owner.replaceOllamaKey(attempt, key(REPLACEMENT)) }
+            try {
+                gate.entered.await()
+                during({ attempt.close() }, { call.cancel() })
+            } finally { gate.release.complete(Unit) }
+            call.join()
+            if (!call.isCancelled) assertEquals(OllamaRecoveryResult.Obsolete, call.await())
+        }
+    }
+
+    private fun captureRecovery(owner: AccountRuntimeOwner, address: AccountStorage) =
+        requireNotNull(owner.captureOllamaRecovery(address, fixture.catalog.selectionEpoch.value) { true })
+
+    private fun io.github.leugenea.codexbarmobile.credentials.SensitiveValue.matches(fixtureKey: String): Boolean {
+        val bytes = copyBytes()
+        return try { bytes.contentEquals(fixtureKey.toByteArray()) } finally { bytes.fill(0) }
+    }
+
+    private class RecoveryGate {
+        lateinit var entered: CompletableDeferred<Unit>
+        lateinit var release: CompletableDeferred<Unit>
+        fun arm() { entered = CompletableDeferred(); release = CompletableDeferred() }
+        suspend fun hold() = withContext(NonCancellable) {
+            entered.complete(Unit)
+            release.await()
+        }
+    }
+
+    @Test fun heldKeyRecoveryCannotReconcileUnconfirmedSelectionWhenRevoked() {
+        fixture.prepare(entries = 0)
+        val failSelectionSync = AtomicBoolean()
+        val duringUnexpectedSync = AtomicReference<(() -> Unit)?>()
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") }, beforeDirectorySync = {
+            if (failSelectionSync.compareAndSet(true, false)) throw IOException()
+            duringUnexpectedSync.getAndSet(null)?.invoke()
+        })
+        val gate = RecoveryGate()
+        fixture.ollamaRead = { token ->
+            val result = client.await(token)
+            if (token.matches(REPLACEMENT)) gate.hold()
+            result
+        }
+        val owner = fixture.start()
+        val (target, selected) = addRecoveryAccounts(owner)
+        val original = fixture.catalog.snapshots.value
+        val epoch = fixture.catalog.selectionEpoch.value
+        val usage = owner.ollamaUsage.value
+        val keyFile = File(slot(target.storage).directory, "key.bin")
+        val ciphertext = keyFile.readBytes()
+        val disk = CatalogFile(File(fixture.directory.canonicalFile, "account-catalog"))
+        val pending = original.copy(selected = target.storage.id)
+
+        fixture.receipt("held key validation encounters an installed, unconfirmed selection") {
+            coroutineScope {
+                val attempt = captureRecovery(owner, target.storage)
+                gate.arm()
+                val recovery = async { owner.replaceOllamaKey(attempt, key(REPLACEMENT)) }
+                try {
+                    gate.entered.await()
+                    failSelectionSync.set(true)
+                    assertFalse("Selection's own directory sync must fail after rename", owner.select(target.storage.id))
+                    assertEquals(pending, disk.read()) // A raw read cannot supply the missing sync.
+                    assertEquals(selected.storage.id, fixture.catalog.snapshots.value.selected)
+                    assertSame(epoch, fixture.catalog.selectionEpoch.value)
+                    // The old path reaches this cutpoint before its final guard. Revoke in the hook
+                    // before fsync returns, without waiting for a call the corrected path must not make.
+                    duringUnexpectedSync.set { attempt.close(); recovery.cancel() }
+                    gate.release.complete(Unit)
+                    recovery.join()
+                    assertSame("Recovery must not publish the unrelated selection", original, fixture.catalog.snapshots.value)
+                    assertSame(epoch, fixture.catalog.selectionEpoch.value)
+                    assertNotNull("Recovery must not attempt unrelated catalog sync", duringUnexpectedSync.get())
+                    assertEquals(OllamaRecoveryResult.KeyKept, recovery.await())
+                } finally {
+                    duringUnexpectedSync.set(null)
+                    failSelectionSync.set(false)
+                    attempt.close()
+                    gate.release.complete(Unit)
+                }
+            }
+        }
+        verifyHeldRecovery(owner, target.storage, gate, "revoked caller with unrelated selection still uncertain") { dismiss, cancel ->
+            dismiss(); cancel()
+        }
+        assertSame(original, fixture.catalog.snapshots.value)
+        assertSame(epoch, fixture.catalog.selectionEpoch.value)
+        assertSame(usage, owner.ollamaUsage.value)
+        assertEquals(pending, disk.read())
+        assertTrue("The exact old ciphertext is unchanged", keyFile.readBytes().contentEquals(ciphertext))
+        assertEncrypted(target, FIRST)
+
+        fixture.receipt("explicit selection owner can settle the installed selection") {
+            assertTrue(owner.select(target.storage.id))
+        }
+        assertEquals(pending, fixture.catalog.snapshots.value)
+        assertNotSame(epoch, fixture.catalog.selectionEpoch.value)
+        assertTrue("Selection settles without replacing the credential", keyFile.readBytes().contentEquals(ciphertext))
+    }
+
+    @Test fun checkedReplacementSurvivesCatalogUncertaintyAndRetrySettlesOnlyItsPause() {
+        fixture.prepare(entries = 0)
+        var failCatalogSync = false
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") },
+            beforeDirectorySync = { if (failCatalogSync) throw IOException() })
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        val (target, peer) = addRecoveryAccounts(owner)
+        val rows = history(target.storage)
+        val peerBefore = owner.ollamaUsage.value[peer.storage]
+        failCatalogSync = true
+        try {
+            assertEquals(OllamaRecoveryResult.BackgroundUnconfirmed, fixture.receipt("catalog rename wins but its sync is unconfirmed") {
+                owner.replaceOllamaKey(captureRecovery(owner, target.storage), key(REPLACEMENT))
+            })
+            assertEncrypted(target, REPLACEMENT)
+            assertTrue("Unconfirmed catalog replacement is not published", fixture.catalog.snapshots.value.entries.all { it.ollamaBackgroundPaused })
+        } finally { failCatalogSync = false }
+        assertEquals(OllamaRecoveryResult.Replaced, fixture.receipt("next explicit verification settles catalog durability") {
+            owner.replaceOllamaKey(captureRecovery(owner, target.storage), key(REPLACEMENT))
+        })
+        assertEquals(listOf(target, peer.copy(ollamaBackgroundPaused = true)), fixture.catalog.snapshots.value.entries)
+        assertEquals(peer.storage.id, fixture.catalog.snapshots.value.selected)
+        assertSame(peerBefore, owner.ollamaUsage.value[peer.storage])
+        assertHistoryRows(rows, history(target.storage))
+    }
+
+    @Test fun unconfirmedPauseClearDoesNotInterruptContinuingPeerReadsOrPublishPeerPause() {
+        fixture.prepare(entries = 0)
+        val failCatalogSync = AtomicBoolean()
+        val failedSyncs = AtomicInteger()
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") }, beforeDirectorySync = {
+            if (failCatalogSync.get()) {
+                failedSyncs.incrementAndGet()
+                throw IOException()
+            }
+        })
+        val gate = RecoveryGate()
+        val holdPeer = AtomicBoolean()
+        fixture.ollamaRead = { token ->
+            val result = client.await(token)
+            if (token.matches(SECOND) && holdPeer.compareAndSet(true, false)) gate.hold()
+            result
+        }
+        val owner = fixture.start()
+        val (target, peer) = fixture.receipt("seed paused recovery target and unpaused selected peer") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+            val target = currentOllama()
+            accountReplies = mapOf(1 to Reply(401))
+            owner.refreshOllamaInBackground(target.storage.id)
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic peer", key(SECOND)))
+            val peer = currentOllama()
+            owner.refreshOllamaInBackground(peer.storage.id)
+            target.storage to peer.storage
+        }
+        val rows = history(peer)
+        val original = fixture.catalog.snapshots.value
+        val epoch = fixture.catalog.selectionEpoch.value
+        val disk = CatalogFile(File(fixture.directory.canonicalFile, "account-catalog"))
+        assertTrue(requireNotNull(fixture.catalog.entry(target.id)).ollamaBackgroundPaused)
+        assertFalse(requireNotNull(fixture.catalog.entry(peer.id)).ollamaBackgroundPaused)
+        assertTrue("Seed actual peer history", rows.isNotEmpty())
+        try {
+            fixture.receipt("hold successful peer response over target pause-clear fault") {
+                coroutineScope {
+                    gate.arm()
+                    holdPeer.set(true)
+                    val oldPeer = async { owner.refreshOllamaInBackground(peer.id) }
+                    try {
+                        gate.entered.await()
+                        failCatalogSync.set(true)
+                        assertEquals(OllamaRecoveryResult.BackgroundUnconfirmed,
+                            owner.replaceOllamaKey(captureRecovery(owner, target), key(REPLACEMENT)))
+                        assertTrue("Target rename and its retry both hit the imposed fault", failedSyncs.get() >= 2)
+                        assertFalse(requireNotNull(disk.read().entries.singleOrNull { it.storage == target }).ollamaBackgroundPaused)
+                    } finally { gate.release.complete(Unit) }
+                    oldPeer.await()
+                }
+            }
+            val failedAtReplacement = failedSyncs.get()
+            val afterHeld = history(peer)
+            assertEquals("Held peer success persists during the fault", rows.size + 1, afterHeld.size)
+            assertHistoryRows(rows, afterHeld.dropLast(1))
+            val requestsAfterHeld = requests.toList()
+            fixture.receipt("fresh peer worker with target still fenced") {
+                owner.refreshOllamaInBackground(target.id)
+                owner.refreshOllamaInBackground(peer.id)
+                assertEquals(OllamaHistoryRead.Unavailable, owner.readOllamaHistory(target))
+            }
+            assertEquals(requestsAfterHeld + 2, requests.toList())
+            val afterWorker = history(peer)
+            assertEquals("Fresh peer GET persists while the catalog still cannot sync", afterHeld.size + 1, afterWorker.size)
+            assertHistoryRows(afterHeld, afterWorker.dropLast(1))
+
+            accountReplies = accountReplies + (2 to Reply(401))
+            fixture.receipt("defer peer 401 pause without replaying target sync or another GET") {
+                owner.refreshOllamaInBackground(peer.id)
+                owner.refreshOllamaInBackground(peer.id)
+            }
+            assertEquals(requestsAfterHeld + listOf(2, 2), requests.toList())
+            assertTrue(requireNotNull(owner.ollamaUsage.value[peer]).unauthorized)
+            assertHistoryRows(afterWorker, history(peer))
+            assertEquals("Continuing workers and deferred 401 must not attempt a catalog sync", failedAtReplacement, failedSyncs.get())
+            assertSame(original, fixture.catalog.snapshots.value)
+            assertSame(epoch, fixture.catalog.selectionEpoch.value)
+            assertFalse(requireNotNull(disk.read().entries.singleOrNull { it.storage == peer }).ollamaBackgroundPaused)
+
+            failCatalogSync.set(false)
+            fixture.receipt("explicit target retry settles own pause; next peer worker persists deferred pause") {
+                assertEquals(OllamaRecoveryResult.Replaced, owner.replaceOllamaKey(captureRecovery(owner, target), key(REPLACEMENT)))
+                val beforeDeferredWrite = requests.toList()
+                owner.refreshOllamaInBackground(peer.id)
+                assertEquals(beforeDeferredWrite, requests.toList())
+            }
+            assertFalse(requireNotNull(fixture.catalog.entry(target.id)).ollamaBackgroundPaused)
+            assertTrue(requireNotNull(fixture.catalog.entry(peer.id)).ollamaBackgroundPaused)
+
+            val beforeSelectionFault = requests.toList()
+            failCatalogSync.set(true)
+            fixture.receipt("an unrelated uncertain selection grants no worker or history permission") {
+                assertFalse(owner.select(target.id))
+                assertEquals(target.id, disk.read().selected)
+                owner.refreshOllamaInBackground(target.id)
+                assertEquals(OllamaHistoryRead.Unavailable, owner.readOllamaHistory(target))
+            }
+            assertEquals(beforeSelectionFault, requests.toList())
+            assertEquals(peer.id, fixture.catalog.snapshots.value.selected)
+            assertSame(epoch, fixture.catalog.selectionEpoch.value)
+        } finally { failCatalogSync.set(false) }
+    }
+
+    @Test fun retiredOllamaFlightsCannotRemoveSuccessorFlightOrSetItsBackoffOrPause() {
+        fixture.prepare(entries = 0)
+        val oldGate = RecoveryGate()
+        val newGate = RecoveryGate()
+        var holdOld = false
+        var holdNew = false
+        var oldOutcome: OllamaBalanceResult = OllamaBalanceResult.Unauthorized
+        fixture.ollamaRead = { token -> when {
+            holdOld && (token.matches(FIRST) || token.matches(REPLACEMENT)) -> {
+                val outcome = oldOutcome
+                holdOld = false
+                oldGate.hold()
+                outcome
+            }
+            holdNew && (token.matches(FIRST) || token.matches(REPLACEMENT)) -> { newGate.hold(); client.await(token) }
+            else -> client.await(token)
+        } }
+        val owner = fixture.start()
+        val address = fixture.receipt("create continuing Ollama slot") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
+            currentOllama().storage
+        }
+        val lateSuccess = fixture.receipt("prepare a valid synthetic late reply") { client.await(key(FIRST)) }
+        assertTrue(lateSuccess is OllamaBalanceResult.Available)
+        val outcomes = listOf(OllamaBalanceResult.Unauthorized, OllamaBalanceResult.RateLimited(RetryAfter.NotBefore(Long.MAX_VALUE)),
+            lateSuccess)
+        for ((index, outcome) in outcomes.withIndex()) {
+            val rows = history(address)
+            val nextKey = if (index % 2 == 0) REPLACEMENT else FIRST
+            fixture.receipt("retire held old flight and let successor finish; iteration $index") {
+                coroutineScope {
+                    oldGate.arm(); newGate.arm()
+                    oldOutcome = outcome
+                    holdOld = true
+                    val selected = requireNotNull(owner.dashboard().value)
+                    val oldManual = async { owner.refreshOllama(selected) }
+                    try {
+                        oldGate.entered.await()
+                        val worker = async { owner.refreshOllamaInBackground(address.id) }
+                        while (owner.ollamaReadInterests(address) != (true to 1)) kotlinx.coroutines.yield()
+                        val foreground = owner.registerForeground()
+                        try {
+                            assertEquals(OllamaRecoveryResult.Replaced, owner.replaceOllamaKey(captureRecovery(owner, address), key(nextKey)))
+                        } finally { foreground.stop() }
+                        holdNew = true
+                        val newManual = async { owner.refreshOllama(selected) }
+                        newGate.entered.await()
+                        oldGate.release.complete(Unit)
+                        oldManual.join(); worker.join()
+                        assertEquals("Old finally cannot remove the successor's read registration", true to 0,
+                            owner.ollamaReadInterests(address))
+                        assertTrue(requireNotNull(owner.ollamaUsage.value[address]).refreshing)
+                        holdNew = false
+                        newGate.release.complete(Unit)
+                        newManual.join()
+                        owner.refreshOllamaInBackground(address.id)
+                    } finally { oldGate.release.complete(Unit); newGate.release.complete(Unit) }
+                }
+            }
+            assertFalse(requireNotNull(fixture.catalog.entry(address.id)).ollamaBackgroundPaused)
+            val refreshedRows = history(address)
+            assertEquals("Only the two real successor reads append", rows.size + 2, refreshedRows.size)
+            assertHistoryRows(rows, refreshedRows.dropLast(2))
+        }
+    }
+
     @Test fun cancellingVerificationWhileResponseIsHeldDoesNotCreateAnAccountOrSlot() {
         fixture.prepare(entries = 0)
         val entered = CompletableDeferred<Unit>()
@@ -1283,6 +1832,11 @@ class OllamaAccountFlowTest {
 
     private fun historyDirectory(address: AccountStorage) = OllamaHistoryStore.directory(fixture.directory, address)
 
+    private fun assertHistoryRows(expected: List<OllamaObservation>, actual: List<OllamaObservation>) {
+        // Independent SQLite reads materialize new objects; the document compares every row field in order.
+        assertEquals(OllamaHistoryDocument.encode(expected), OllamaHistoryDocument.encode(actual))
+    }
+
     private fun history(address: AccountStorage): List<OllamaObservation> {
         val result = fixture.receipt("read exact local Ollama history") { fixture.owner.readOllamaHistory(address) }
         assertTrue("Expected available local history, got $result", result is OllamaHistoryRead.Ready)
@@ -1383,6 +1937,7 @@ class OllamaAccountFlowTest {
 
     private companion object {
         const val FIRST = "synthetic-alpha-key-not-for-network"
+        const val REPLACEMENT = "synthetic-replacement-key-not-for-network"
         const val SECOND = "synthetic-beta-key-not-for-network"
         const val LEGACY = """{"included":{"session":{"remaining_percent":62.5,"resets_at":"2027-01-15T10:10:00Z"}},"purchased":{"balance_usd":0}}"""
         const val MONTHLY = """{"included":{"balance_usd":7.25,"allowance_usd":20,"period":{"from":"2027-01-01T00:00:00Z"}}}"""

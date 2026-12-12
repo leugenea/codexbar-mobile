@@ -3,6 +3,7 @@ package io.github.leugenea.codexbarmobile.ollama
 import io.github.leugenea.codexbarmobile.credentials.AndroidCredentialCipher
 import io.github.leugenea.codexbarmobile.credentials.AtomicCredentialFile
 import io.github.leugenea.codexbarmobile.credentials.CredentialResult
+import io.github.leugenea.codexbarmobile.credentials.ExistingCredentialWrite
 import io.github.leugenea.codexbarmobile.credentials.SealedCredential
 import io.github.leugenea.codexbarmobile.credentials.SensitiveValue
 import java.io.File
@@ -39,6 +40,17 @@ internal class OllamaKeySlot(root: File, packageName: String, slot: UUID) {
             val pending = file.stage(sealed.iv + sealed.ciphertext)
             try { pending.commit() is CredentialResult.Success } finally { pending.discard() }
         } finally { plaintext.fill(0) }
+    }
+
+    fun replace(key: SensitiveValue, admit: () -> Boolean): ExistingCredentialWrite = guarded(ExistingCredentialWrite.OLD) {
+        checkPath()
+        val plaintext = key.copyBytes()
+        val sealed = try {
+            check(valid(plaintext))
+            cipher.encrypt(plaintext, aad, existingFile = true)
+        } finally { plaintext.fill(0) }
+        check(sealed.iv.size == IV_SIZE)
+        file.replaceExisting(sealed.iv + sealed.ciphertext, admit = admit)
     }
 
     fun read(): SensitiveValue? = guarded(null) {
