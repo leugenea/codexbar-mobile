@@ -80,6 +80,38 @@ class AccountSelectionCatalogTest {
         }
     }
 
+    @Test fun removalProvenanceBelongsOnlyToTheDurablyPublishedFallbackEpoch() {
+        val root = temporary.newFolder()
+        var failSync = false
+        val catalog = AccountCatalog.open(root, { slot }, beforeDirectorySync = {
+            if (failSync) throw IOException("removal directory sync")
+        })
+        val name = requireNotNull(AccountDisplayName.from("Synthetic successor"))
+        val successor = requireNotNull(catalog.reserveAddition(name, AccountType.OLLAMA_CLOUD))
+        assertTrue(catalog.admitAddition(CatalogEntry(successor, null, name.text, true)))
+        val (original, peer) = pair(catalog)
+        val predecessor = catalog.selectionEpoch.value
+        val removal = catalog.deletionSettlement(catalog.beginDeletion(original.storage.id))
+
+        failSync = true
+        assertFalse(removal())
+        assertSame(predecessor, catalog.selectionEpoch.value)
+        assertEquals(original.storage.id, catalog.snapshots.value.selected)
+        failSync = false
+        assertTrue(removal())
+        assertEquals(successor.id, catalog.snapshots.value.selected)
+        val fallback = catalog.selectionEpoch.value
+        assertEquals(AccountType.CODEX, fallback.removedType)
+        assertTrue(catalog.select(successor.id))
+        assertSame(fallback, catalog.selectionEpoch.value)
+
+        assertTrue(catalog.select(peer.storage.id))
+        assertTrue(catalog.select(successor.id))
+        assertNotSame(fallback, catalog.selectionEpoch.value)
+        assertNull(catalog.selectionEpoch.value.removedType)
+        assertNull(catalogAt(root).selectionEpoch.value.removedType)
+    }
+
     @Test fun selectionBeforeReplacementFailureCannotPublishAndRetryConfirmsTheOldFile() {
         val root = temporary.newFolder()
         val (a, b) = pair(catalogAt(root))

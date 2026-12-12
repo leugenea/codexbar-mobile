@@ -118,6 +118,74 @@ class AccountSelectionTest {
         } finally { fixture.stop(observer) }
     }
 
+    @Test fun watcherSkippingRemovalSuccessorDoesNotRefreshExplicitCodexSelectionBeforeItsCommand() {
+        val cTransport = NavigationTransport()
+        val cEntry = fixture.seedAddressed("C", cTransport)
+        assertTrue(fixture.catalog.select(fixture.a.storage.id))
+        val watcherEntered = CompletableDeferred<Unit>()
+        val resumeWatcher = CompletableDeferred<Unit>()
+        val pickerCommitted = CompletableDeferred<Unit>()
+        val resumePicker = CompletableDeferred<Unit>()
+        fixture.beforeSelectionWatchDisplay = { watcherEntered.complete(Unit); resumeWatcher.await() }
+        fixture.afterSelectionCommit = {
+            if (it == cEntry.storage.id) { pickerCommitted.complete(Unit); resumePicker.await() }
+        }
+        val root = fixture.start()
+        val displayed = root.dashboard()
+        val a = fixture.runtime(fixture.a)
+        val c = fixture.runtime(cEntry)
+        try {
+            fixture.receipt("watcher paused before reading the projection") { watcherEntered.await() }
+            fixture.phase(a, ConnectionPhase.RESTORED)
+            fixture.phase(c, ConnectionPhase.RESTORED)
+            val initial = requireNotNull(displayed.value)
+            assertSame(a, initial.controller)
+            a.signOut(a.accountRemovalPermissions.value)
+            fixture.phase(a, ConnectionPhase.SIGNED_OUT)
+            assertEquals(fixture.b.storage.id, fixture.catalog.snapshots.value.selected)
+            fixture.assertRemoved(fixture.a)
+
+            fixture.receipt("observe C while its picker command is still held", c) {
+                coroutineScope {
+                    val picker = async { root.select(cEntry.storage.id) }
+                    try {
+                        pickerCommitted.await()
+                        assertEquals(cEntry.storage.id, fixture.catalog.snapshots.value.selected)
+                        assertSame("B was never displayed", initial, displayed.value)
+                        resumeWatcher.complete(Unit)
+                        while (displayed.value?.controller !== c) yield()
+                        // Display publishes before optionally queueing activation on this same lane.
+                        c.commandsSettled()
+                        c.commandsSettled()
+                        assertFalse("The watcher must not admit a fallback flight for C", c.state.value.refresh.refreshing)
+                        assertCounts(cTransport, usage = 0, inventory = 0)
+                        resumePicker.complete(Unit)
+                        assertTrue(picker.await())
+                    } finally { resumePicker.complete(Unit) }
+                }
+            }
+            fixture.phase(c, ConnectionPhase.OBSERVED)
+            assertCounts(cTransport, usage = 1, inventory = 1)
+            assertCounts(fixture.bTransport, usage = 0, inventory = 0)
+        } finally { resumeWatcher.complete(Unit) }
+    }
+
+    @Test fun confirmedCodexRemovalActivatesDormantCodexSuccessorWithoutEnrollment() {
+        val enrolled = java.util.concurrent.CopyOnWriteArrayList<BackgroundRefreshTarget>()
+        fixture.enrollment = { target, enabled -> if (enabled) enrolled += target }
+        val root = fixture.start()
+        val displayed = root.dashboard()
+        val a = fixture.runtime(fixture.a); val b = fixture.runtime(fixture.b)
+        fixture.phase(a, ConnectionPhase.RESTORED); fixture.phase(b, ConnectionPhase.RESTORED)
+        assertSame(a, displayed.value?.controller)
+        a.signOut(a.accountRemovalPermissions.value)
+        fixture.phase(a, ConnectionPhase.SIGNED_OUT)
+        fixture.phase(b, ConnectionPhase.OBSERVED)
+        assertSame(b, displayed.value?.controller)
+        assertCounts(fixture.bTransport, usage = 1, inventory = 1)
+        assertTrue("Dormant removal fallback must not enroll the successor", enrolled.isEmpty())
+    }
+
     @Test fun heldOldUsageCannotDispatchInventoryOrPublishAfterEqualQueryABAReturn() {
         val returning = AtomicBoolean(false)
         val committed = CompletableDeferred<Unit>()

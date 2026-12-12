@@ -542,6 +542,97 @@ class OllamaAccountFlowTest {
         return icon
     }
 
+    @Test fun activeCodexRemovalReadsItsExactOllamaSuccessorWithoutEnrollingIt() {
+        fixture.prepare(entries = 1)
+        val successor = seedOllamaEntry("Synthetic successor")
+        assertTrue(fixture.catalog.select(fixture.a.storage.id))
+        val enrollments = CopyOnWriteArrayList<java.util.UUID>()
+        fixture.enrollOllama = { enrollments += it }
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        val observer = fixture.observer()
+        try {
+            // Make the successor eligible only after STARTED's ordinary upgrade-enrollment pass.
+            assertTrue(slot(successor).write(key(FIRST)))
+            val original = requireNotNull(owner.dashboard().value)
+            val codex = requireNotNull(original.controller)
+            fixture.settle(codex)
+            assertEquals(fixture.a.storage.id, original.id)
+            assertTrue(requests.isEmpty())
+            assertTrue(history(successor).isEmpty())
+
+            codex.signOut(codex.accountRemoval)
+            fixture.phase(codex, ConnectionPhase.SIGNED_OUT)
+            fixture.assertRemoved(fixture.a)
+            assertOllamaSuccessorSample(successor)
+            assertFalse(original.isCurrent())
+            assertTrue("Fallback must not schedule the never-enrolled successor", enrollments.isEmpty())
+        } finally {
+            fixture.stop(observer)
+        }
+    }
+
+    @Test fun stoppedTypedRemovalPublishesFallbackWithoutReadingUntilNormalStart() {
+        fixture.prepare(entries = 0)
+        val successor = seedOllamaEntry("Synthetic successor")
+        val unselected = seedOllamaEntry("Synthetic unselected")
+        val original = seedOllamaEntry("Synthetic selected")
+        assertTrue(slot(successor).write(key(FIRST)))
+        assertTrue(slot(unselected).write(key(REPLACEMENT)))
+        assertTrue(slot(original).write(key(SECOND)))
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        val roots = owner.dashboard()
+        assertEquals(original.id, roots.value?.id)
+        assertTrue(history(successor).isEmpty()) // Passive projection, then a completed local owner-lane read.
+        assertTrue(requests.isEmpty())
+        val observer = fixture.observer()
+        try {
+            assertTrue(fixture.receipt("complete unselected removal while STARTED") { owner.removeHistoryFree(unselected) })
+            assertEquals(original.id, roots.value?.id)
+            assertEquals(listOf(2), requests.toList())
+        } finally {
+            fixture.stop(observer)
+        }
+
+        assertTrue(fixture.receipt("complete selected removal and fallback dispatch while STOPPED") {
+            owner.removeHistoryFree(original)
+        })
+        assertRemoved(original)
+        assertEquals(successor.id, roots.value?.id)
+        assertEquals(successor.id, fixture.catalog.snapshot().selected)
+        assertTrue(history(successor).isEmpty())
+        assertEquals("Only the original STARTED request", listOf(2), requests.toList())
+
+        val resumed = fixture.observer()
+        try {
+            assertOllamaSuccessorSample(successor, expectedRequests = listOf(2, 1))
+        } finally {
+            fixture.stop(resumed)
+        }
+    }
+
+    private fun seedOllamaEntry(label: String): AccountStorage {
+        val catalog = fixture.catalog
+        val address = requireNotNull(catalog.reserveAddition(requireNotNull(AccountDisplayName.from(label)), AccountType.OLLAMA_CLOUD))
+        assertTrue(catalog.admitAddition(CatalogEntry(address, null, label, true)))
+        return address
+    }
+
+    private fun assertOllamaSuccessorSample(successor: AccountStorage, expectedRequests: List<Int> = listOf(1)) {
+        val owner = fixture.owner
+        fixture.receipt("exact Ollama successor completed a live read and stored a sample") {
+            owner.ollamaUsage.first { it[successor]?.read?.success?.historyWrite == OllamaHistoryWrite.STORED }
+        }
+        val root = requireNotNull(owner.dashboard().value)
+        assertEquals(successor.id, root.id)
+        assertEquals(successor.id, fixture.catalog.snapshot().selected)
+        assertSame(fixture.catalog.selectionEpoch.value, root.epoch)
+        val sample = history(successor).single()
+        assertEquals(BigDecimal("62.5"), (sample.balance as OllamaBalance.Legacy).session?.remainingPercent)
+        assertEquals(expectedRequests, requests.toList())
+    }
+
     @Test fun confirmedRemovalAndOrphanCleanupDeleteOnlyExactTypedKeysAfterInterruption() {
         fixture.prepare(entries = 0)
         val failAdmission = AtomicBoolean(true)

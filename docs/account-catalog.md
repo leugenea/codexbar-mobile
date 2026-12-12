@@ -45,8 +45,9 @@ redisplay do not fetch data. The first STARTED observer or a deliberate selectio
 while STARTED can read the selected key when no fresh live result exists. Add
 verification, explicit Usage **Refresh**, and [eligible exact periodic work](background-refresh.md#ollama-cloud-issue-298)
 can also read that key. A saved key rejected with HTTP 401 keeps its entry and selection
-but is paused for automatic reads; recovery is local removal and re-add, not editing
-or automatic retries.
+but is paused for automatic reads. Use **Replace API key** in that account's Settings to
+verify and replace the saved key in place, keeping the account and its local history.
+The app does not automatically retry the rejected key.
 
 Successful foreground, manual and background refreshes append [local Ollama history](../ARCHITECTURE.md#ollama-cloud-quota-history).
 Verification, errors, passive selection and restoration never sample. An admitted
@@ -165,7 +166,7 @@ installation. Dismissal sends no removal command, and the existing modal-open st
 an already captured confirmation after the modal was closed. Confirmation uses the original combined
 protected/history/catalog barriers and RETAIN-then-REMOVE escalation; it does not reinterpret
 an old ticket. Nonselected removal does not activate a peer. Selected removal applies the
-stable immediate-request fallback below, including a dormant peer.
+provider-specific fallback below.
 
 The existing Connect, Cancel, browser and removal-confirm controls expose their exact
 application callback through one internal non-action semantics property. Each control
@@ -235,9 +236,17 @@ without supplying network/recorder authority.
 `AccountCatalog.select` accepts only a saved immutable address. The selected ID is
 replaced and directory-synced before the process owner publishes successor display or
 network authority. Idempotent selection keeps the same `DashboardSelection` identity
-but still requests quotas as an explicit action. Actual selected-entry removal uses the
-same immediate request policy, including a previously dormant remaining entry, but does
-not create its first periodic enrollment. Passive construction, cold restoration and
+but still requests quotas as an explicit action. Actual selected-entry removal selects the
+first remaining entry in catalog order. For both providers, only the epoch published by
+confirmed removal carries the removed account's provider type. If the watcher skips that
+epoch, a later selection of a different account is not treated as removal. A Codex successor
+can refresh while dormant only after a Codex removal; after an Ollama removal it requires
+foreground interest. An Ollama successor uses the ordinary STARTED
+foreground refresh for that exact durably committed selection and epoch. It joins an
+eligible in-flight read or starts one only if the existing guards allow it and there is no
+fresh live result. A stopped dashboard (including when a worker settles removal) does
+not read an Ollama successor; the next normal STARTED interval can do so. Fallback does
+not create a first periodic enrollment. Passive construction, cold restoration and
 settings/history navigation never activate quotas.
 `settings(id)` returns an independent addressed controller handle, without selecting it.
 
@@ -253,8 +262,9 @@ Each actual selection transition creates a fresh root identity in a `StateFlow`,
 A → B → equal-query A. MainActivity collects it and registers one exact STARTED lease per
 lifecycle interval. Transfer removes only those captured foreground tokens and acquires
 them on the selected retained controller. A transferred lease does not request quotas;
-selection owns that request. A new STARTED interval can independently refresh an activated
-controller. A late STOP is idempotent and cannot release a peer or a newer registration.
+the selection or its removal fallback owns that request. A new STARTED interval can
+independently refresh an eligible selection. A late STOP is idempotent and cannot
+release a peer or a newer registration.
 No switch calls connect, session retirement or adoption.
 Accepted rotation, protected writes and admitted recorder work retain their original
 controller, store and native capability. Deselection hides history without pausing or
