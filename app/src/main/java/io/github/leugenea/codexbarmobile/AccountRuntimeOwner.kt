@@ -296,7 +296,7 @@ internal class AccountRuntimeOwner(
     @Synchronized fun dashboard(): kotlinx.coroutines.flow.StateFlow<DashboardSelection?> {
         if (selectionWatch == null) {
             val metadata = catalog
-            display(metadata?.snapshots?.value)
+            display(metadata?.snapshots?.value, passive = true)
             if (metadata != null) selectionWatch = scope.launch(mutations) { watchSelection(metadata) }
         }
         return selected
@@ -858,7 +858,7 @@ internal class AccountRuntimeOwner(
         }
     }
 
-    @Synchronized private fun display(snapshot: CatalogSnapshot?): Job? {
+    @Synchronized private fun display(snapshot: CatalogSnapshot?, passive: Boolean = false): Job? {
         if (closing) return null
         val id = snapshot?.selected
         val entry = if (snapshot == null || id == null) null else snapshot.entries.single { it.storage.id == id }
@@ -879,15 +879,23 @@ internal class AccountRuntimeOwner(
         val next = DashboardSelection(id, controller, epoch, ::currentProjection)
         selected.value = next
         transferDisplay(previous?.controller, next)
-        return activateAddition(snapshot, next) ?: activateAfterRemoval(snapshot, next, previous)
+        return activateAddition(snapshot, next) ?: activateAfterRemoval(metadata, snapshot, next, previous, passive)
     }
 
-    private fun activateAfterRemoval(snapshot: CatalogSnapshot?, next: DashboardSelection, previous: DashboardSelection?): Job? {
-        // Capture actual-removal provenance before any asynchronous activation/restoration.
+    private fun activateAfterRemoval(metadata: AccountCatalog?, snapshot: CatalogSnapshot?, next: DashboardSelection,
+        previous: DashboardSelection?, passive: Boolean): Job? {
+        if (next.id == null) return null
+        if (next.controller == null) {
+            val epoch = next.epoch as? AccountCatalog.SelectionEpoch ?: return null
+            // Initial dashboard construction is passive, including after worker-first catalog recovery.
+            if (passive || metadata == null || !epoch.afterRemoval || !observers.active) return null
+            // Keep the committed display and epoch; never look up a newer selection in this job.
+            return scope.launch(mutations) { refreshForegroundOllama(metadata, next, epoch) }
+        }
+        // Keep the existing Codex fallback, including its dormant-Codex rule.
         val removed = previous?.id != null && snapshot?.entries?.none { it.storage.id == previous.id } == true
         // A worker can settle an Ollama removal while the dashboard watcher is still installed after STOP.
-        return if (removed && next.id != null)
-            activate(next, enroll = false, foregroundOnly = previous?.controller == null) else null
+        return if (removed) activate(next, enroll = false, foregroundOnly = previous?.controller == null) else null
     }
 
     private fun activateAddition(snapshot: CatalogSnapshot?, next: DashboardSelection): Job? {

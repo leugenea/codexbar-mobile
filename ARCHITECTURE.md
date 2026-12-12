@@ -602,15 +602,17 @@ entry-owned stacks. MainActivity collects a fresh identity-bearing selected proj
 Periodic workers address the same retained runtimes independently of that projection.
 Internal selection commits before display/network authority and immediately requests
 quotas for the exact Codex target, even if dormant. Actual removal selects the first
-remaining catalog entry and requests quotas only for a Codex target, without creating
-a first enrollment. A history-free address has no Codex controller, history or worker
-authority and is not exposed by the UI. Reauthorization instead
+remaining catalog entry. It preserves the existing Codex fallback; an Ollama successor
+can refresh only with a live STARTED lease, using the existing foreground admission for
+the committed selection epoch. Neither fallback creates a first enrollment. Ollama
+addresses have no Codex controller and keep their own quota history and exact worker
+authority. Codex reauthorization instead
 retains that saved entry and current selection, with no usable credential or old
 history-partition authority.
 The existing captured cleanup receipt now persists this retain/remove disposition in v3;
 old pending v1/v2 receipts keep removal semantics.
 
-Selection transfers only exact STARTED registrations and root display authority, not
+Display transfers only exact STARTED registrations and root display authority, not
 session ownership. Same-controller initial legacy adoption renews display identity without
 churning foreground leases or cancelling the fresh login's accepted read. Deselection
 hides delivered history while accepted rotation/native storage settles under its original
