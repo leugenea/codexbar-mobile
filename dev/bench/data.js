@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797092682473,
+  "lastUpdate": 1797092684640,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -9613,6 +9613,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/e93ef4e2b75e5f9cd374d291dbb865c10064bc84"
         },
         "date": 1797080566897,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6d494a2ea05c29d2bd3c7c33f1632aa4a05273ee",
+          "message": "refactor: share Codex and Ollama account and refresh rules",
+          "timestamp": "2026-12-12T19:24:15+03:00",
+          "tree_id": "ff9655f03a4d2d5a72e7a0ac08d81e2d429a8293",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/6d494a2ea05c29d2bd3c7c33f1632aa4a05273ee"
+        },
+        "date": 1797092684465,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
