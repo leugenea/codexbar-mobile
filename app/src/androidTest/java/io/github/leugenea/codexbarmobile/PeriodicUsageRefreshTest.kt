@@ -108,8 +108,11 @@ class PeriodicUsageRefreshTest {
         assertFalse(kept.constraints.requiresDeviceIdle())
         assertEquals(1, activeWork().size)
         val request = PeriodicUsageRefresh.request(target)
+        assertEquals("periodic-usage-refresh:${target.partition.value}", PeriodicUsageRefresh.name(target))
+        assertEquals(setOf("periodic-usage-refresh", PeriodicUsageRefreshWorker::class.java.name), request.tags)
+        assertEquals(request.tags, kept.tags)
         val input = TestListenableWorkerBuilder.from(app, request).build().inputData.keyValueMap
-        assertEquals(mapOf(PeriodicUsageRefresh.LIFETIME to target.partition.value.toString()), input)
+        assertEquals(mapOf("credential-lifetime" to target.partition.value.toString()), input)
     }
 
 

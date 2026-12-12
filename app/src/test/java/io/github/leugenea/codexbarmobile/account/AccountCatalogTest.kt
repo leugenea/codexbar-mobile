@@ -18,6 +18,31 @@ class AccountCatalogTest {
     private fun named(text: String) = AccountNameRead.Ready(AccountDisplayName.from(text))
     private fun other(name: String?) = CatalogEntry(AccountStorage.fresh(), HistoryPartition(UUID.randomUUID()), name, true)
 
+    @Test fun addConfirmationRequiresADurableMatchForTheEntireStorageAddress() {
+        val root = temporary.newFolder()
+        var failSync = false
+        val catalog = AccountCatalog.open(root, { slot }, beforeDirectorySync = {
+            if (failSync) throw IOException("synthetic Add directory sync failure")
+        })
+        val name = requireNotNull(AccountDisplayName.from("Synthetic candidate"))
+        val address = requireNotNull(catalog.reserveAddition(name, AccountType.CODEX))
+        val entry = CatalogEntry(address, partition, name.text, true)
+        assertEquals(AdditionConfirmation.ABSENT, catalog.confirmAddedStorage(address))
+
+        failSync = true
+        assertThrows(IOException::class.java) { catalog.admitAddition(entry) }
+        assertEquals(listOf(entry), CatalogFile(File(root, "account-catalog")).read().entries)
+        assertEquals(AdditionConfirmation.UNCONFIRMED, catalog.confirmAddedStorage(address))
+        assertTrue(catalog.snapshots.value.entries.isEmpty())
+
+        failSync = false
+        assertEquals(AdditionConfirmation.PRESENT, catalog.confirmAddedStorage(address))
+        assertEquals(listOf(entry), catalog.snapshots.value.entries)
+        assertEquals(AdditionConfirmation.ABSENT, catalog.confirmAddedStorage(address.copy(credentialSlot = slot)))
+        assertEquals(AdditionConfirmation.ABSENT, catalog.confirmAddedStorage(address.copy(type = AccountType.OLLAMA_CLOUD)))
+        assertEquals(AdditionConfirmation.ABSENT, catalog.confirmAddedStorage(address.copy(legacy = true)))
+    }
+
     @Test fun reservedAddressCannotBeInsertedOrSelectedAndOnlyExactAdmissionConsumesIt() {
         val root = temporary.newFolder()
         val catalog = open(root)

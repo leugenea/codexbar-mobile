@@ -16,6 +16,19 @@ import java.util.Locale
 /** Virtual time drives the actual process owner, A2/A9 reads and cancellable fake transport. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class UsageRefreshTest {
+    @Test fun retainedReadUsesAnExclusiveSaturatedDeadlineAndRejectsMonotonicRollback() {
+        val limit = UsageRefresh.STALE_MILLIS
+        val at = Long.MAX_VALUE - limit + 1
+        val read = UsageReadState<Unit, Unit>().succeeded(Unit, null, at)
+        assertEquals(Long.MAX_VALUE, requireNotNull(read.staleAtMillis))
+        assertFalse(read.recentSuccess(at - 1, limit, failed = false))
+        assertFalse(read.isStaleAt(at - 1))
+        assertTrue(read.recentSuccess(Long.MAX_VALUE - 1, limit, failed = false))
+        assertFalse(read.isStaleAt(Long.MAX_VALUE - 1))
+        assertFalse(read.recentSuccess(Long.MAX_VALUE, limit, failed = false))
+        assertTrue(read.isStaleAt(Long.MAX_VALUE))
+    }
+
     @Test fun restoredOwnerRemainsDormantWithForegroundObserversUntilExplicitRead() = runTest { fixture {
         assertEquals(ConnectionPhase.RESTORED, state.phase)
         visible(true)

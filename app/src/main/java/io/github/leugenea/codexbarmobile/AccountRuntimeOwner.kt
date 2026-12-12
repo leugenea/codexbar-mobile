@@ -180,12 +180,11 @@ internal class AccountRuntimeOwner(
 
     private fun settleAddition(metadata: AccountCatalog, pending: PendingAddition): Rejected? {
         val commit = requireNotNull(pending.commit)
-        val confirmed = try { metadata.confirmAddition() } catch (_: Exception) {
-            pending.handle.awaitingDurability()
-            return null
+        when (metadata.confirmAddedStorage(commit.entry.storage)) {
+            AdditionConfirmation.PRESENT -> acceptAddition(pending, commit.prepared)
+            AdditionConfirmation.ABSENT -> return Rejected.STORAGE
+            AdditionConfirmation.UNCONFIRMED -> pending.handle.awaitingDurability()
         }
-        if (confirmed.entries.none { it.storage == commit.entry.storage }) return Rejected.STORAGE
-        acceptAddition(pending, commit.prepared)
         return null
     }
 
@@ -398,10 +397,12 @@ internal class AccountRuntimeOwner(
         }
     }.await()
 
-    private fun settleOllama(metadata: AccountCatalog, address: AccountStorage): OllamaConnectResult {
-        val confirmed = try { metadata.confirmAddition() } catch (_: Exception) { return OllamaConnectResult.Pending(address) }
-        return if (confirmed.entries.any { it.storage == address }) acceptOllama(metadata, address) else rejectOllama(metadata, address)
-    }
+    private fun settleOllama(metadata: AccountCatalog, address: AccountStorage): OllamaConnectResult =
+        when (metadata.confirmAddedStorage(address)) {
+            AdditionConfirmation.PRESENT -> acceptOllama(metadata, address)
+            AdditionConfirmation.ABSENT -> rejectOllama(metadata, address)
+            AdditionConfirmation.UNCONFIRMED -> OllamaConnectResult.Pending(address)
+        }
 
     private fun acceptOllama(metadata: AccountCatalog, address: AccountStorage): OllamaConnectResult {
         ollamaCommit = null

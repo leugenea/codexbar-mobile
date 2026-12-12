@@ -52,6 +52,18 @@ class OllamaQuotaPaceTest {
         assertEquals(0, BigDecimal("100").compareTo(ollamaUsedPercent(BigDecimal("1E-2147483647"))))
     }
 
+    @Test fun paceUsesAnExclusiveElapsedBoundaryWithoutClippingItToTheMaximumCounter() {
+        val age = UsageRefresh.STALE_MILLIS
+        val balance = OllamaBalance.Legacy(window("50", 9_000), null, null)
+        val max = observed.copy(monotonicMillis = Long.MAX_VALUE)
+        val exact = max.copy(monotonicMillis = max.monotonicMillis - age)
+        val younger = exact.copy(monotonicMillis = exact.monotonicMillis + 1)
+        assertNull(ollamaQuotaPace(OllamaMetric.SESSION, balance, exact, max))
+        assertNotNull(ollamaQuotaPace(OllamaMetric.SESSION, balance, younger, max))
+        assertNotNull(ollamaQuotaPace(OllamaMetric.SESSION, balance, max, max))
+        assertNull(ollamaQuotaPace(OllamaMetric.SESSION, balance, max, younger))
+    }
+
     @Test fun currentReferenceNeverConnectsDifferentResetOrMissingSamplesOrChangesLongHistory() {
         val metric = OllamaMetric.WEEKLY
         fun point(at: Long, remaining: String?, reset: Long) =

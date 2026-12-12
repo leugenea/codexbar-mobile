@@ -24,9 +24,12 @@ internal data class UsageReadState<S, A>(
 
     fun recentSuccess(now: Long, ageMillis: Long, failed: Boolean): Boolean {
         val at = successfulAtMillis ?: return false
-        return !failed && ageMillis > 0 && now >= at && now < saturatedAdd(at, ageMillis)
+        return !failed && isMonotonicFresh(now, at, ageMillis)
     }
 }
+
+internal fun isMonotonicFresh(now: Long, at: Long, ageMillis: Long): Boolean =
+    ageMillis > 0 && now >= at && now < saturatedAdd(at, ageMillis)
 
 internal typealias RefreshedEndpoint = UsageReadState<EndpointObservation, EndpointObservation>
 
