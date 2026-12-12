@@ -27,7 +27,7 @@ internal data class PresentedUsageWindow(
     val labelResource: Int,
     val tag: String,
     val status: UsageWindowStatus,
-    val percent: String? = null,
+    val percent: BigDecimal? = null,
     val progress: Float? = null,
     val reset: PresentedTime? = null,
     val malformed: Boolean = false,
@@ -98,7 +98,7 @@ internal object UsagePresentation {
         val status = if (percent != null) {
             if (percent.compareTo(BigDecimal(100)) == 0) UsageWindowStatus.EXHAUSTED else UsageWindowStatus.AVAILABLE
         } else missingStatus(selection, source?.usedPercent)
-        return PresentedUsageWindow(label, tag, status, percent?.let { decimal(it, locale) },
+        return PresentedUsageWindow(label, tag, status, percent,
             percent?.toFloat()?.div(100f), source?.let { refresh.reset(it, zone, locale) },
             selection?.state == SelectionState.MALFORMED)
     }

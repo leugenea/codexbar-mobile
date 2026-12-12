@@ -36,7 +36,7 @@ internal fun ollamaFailure(result: OllamaBalanceResult, saved: Boolean): Int = w
 
 @Composable
 internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retiring: Boolean,
-    now: TransportTime?, history: OllamaHistoryView?, openHistory: (() -> Unit)?) {
+    now: TransportTime?, history: OllamaHistoryView?) {
     val time = phoneTimeConfiguration()
     val read = state?.read
     val live = read?.success
@@ -51,11 +51,11 @@ internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retirin
     val status = when {
         retiring -> R.string.ollama_removal_pending
         state == null -> R.string.ollama_refresh_prompt
-        state.refreshing -> R.string.ollama_refreshing
         state.storageFailure -> R.string.ollama_key_unavailable
         failure != null -> failure
         live != null && live.balance == null -> R.string.ollama_balance_unavailable
         stale -> DashboardPresentation.status(UsageScreenStatus.STALE)
+        state.refreshing && live == null && shown == null -> UsageScreenStatus.LOADING.labelResource
         else -> null
     }
     Column(Modifier.testTag("ollama-usage"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -65,14 +65,8 @@ internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retirin
             if ((stale || (canShow && liveSample != null && failure != null)) && status != R.string.dashboard_stale) {
                 Text(stringResource(R.string.dashboard_stale), Modifier.testTag("ollama-stale"))
             }
-            if (state?.refreshing == true && failure != null) {
-                Text(stringResource(failure), color = MaterialTheme.colorScheme.error)
-            }
         }
         if (!retiring) BackgroundRefreshTip()
-        if (openHistory != null) TextButton(onClick = openHistory, modifier = Modifier.testTag("ollama-open-history")) {
-            Text(stringResource(R.string.ollama_history_title))
-        }
         if (!retiring) {
             if (shown != null && shown.balance is OllamaBalance.Legacy) {
                 OllamaPercentageCards(shown, if (local == null) live?.observedAt else null, now, saved, time)
@@ -133,10 +127,10 @@ private fun OllamaPercentageCards(sample: OllamaObservation, observed: Transport
             TimePresentation.present(Field(Knowledge.KNOWN, it), TimeKind.PERIODIC_RESET, observed.wall,
                 now?.takeIf { it.monotonicMillis >= observed.monotonicMillis }?.wall, time.zone, time.locale)
         }
-        val used = window?.remainingPercent?.let { UsagePresentation.decimal(ollamaUsedPercent(it), time.locale) }
+        val used = window?.remainingPercent?.let(::ollamaUsedPercent)
         val tag = "ollama-current-${metric.name}"
         val title = if (metric == OllamaMetric.SESSION) R.string.live_five_hour else R.string.live_weekly
-        PercentageQuotaCard(title, used, reset,
+        PercentageQuotaCard(title, used, time.locale, reset,
             pace?.let { compactPaceLabel(it.delta, time) }, "$tag-card", tag, tag) {
             if (chart == null) {
                 Text(stringResource(R.string.dashboard_no_history), Modifier.testTag("$tag-no-info"))
@@ -150,23 +144,6 @@ private fun OllamaPercentageCards(sample: OllamaObservation, observed: Transport
             }
         }
     }
-}
-
-@Composable
-internal fun OllamaSavedBalanceContent(balance: OllamaBalance) {
-    val time = phoneTimeConfiguration()
-    val unknown = stringResource(R.string.ollama_value_unavailable)
-    if (balance is OllamaBalance.Legacy) {
-        listOf(OllamaMetric.SESSION to R.string.ollama_session, OllamaMetric.WEEKLY to R.string.ollama_weekly).forEach { (metric, title) ->
-            val window = metric.window(balance)
-            OllamaFactsCard(title) {
-                val remaining = window?.remainingPercent?.let { stringResource(R.string.ollama_percent, ollamaNumber(it, time.locale)) } ?: unknown
-                OllamaField(R.string.ollama_remaining, remaining)
-                OllamaField(R.string.ollama_resets, TimePresentation.timestamp(window?.resetsAt, time.zone, time.locale) ?: unknown)
-            }
-        }
-    }
-    OllamaMoneyCards(balance, time)
 }
 
 @Composable

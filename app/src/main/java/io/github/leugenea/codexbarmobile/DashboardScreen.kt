@@ -12,7 +12,9 @@ import androidx.compose.ui.unit.dp
 import io.github.leugenea.codexbarmobile.history.*
 import io.github.leugenea.codexbarmobile.usage.WindowKind
 import io.github.leugenea.codexbarmobile.usage.UsageObservation
+import java.math.BigDecimal
 import java.time.Instant
+import java.util.Locale
 
 @Composable
 internal fun DashboardScreen(state: ConnectionState, openAccountSettings: () -> Unit, accounts: Boolean,
@@ -65,7 +67,7 @@ private fun DashboardWindow(window: PresentedUsageWindow, display: HistoryGraphS
     val hasChart = remember(series) { DashboardPresentation.hasChart(series) }
     val chartTag = if (series.kind == WindowKind.FIVE_HOUR) "history-chart-five-hour" else "history-chart-weekly"
     val pace = if (hasChart) compactHistoryPaceLabel(DashboardPresentation.paceComparison(display, observation, series.kind), time) else null
-    PercentageQuotaCard(window.labelResource, window.percent, window.reset, pace, "dashboard-${series.kind.name}", window.tag, chartTag) {
+    PercentageQuotaCard(window.labelResource, window.percent, time.locale, window.reset, pace, "dashboard-${series.kind.name}", window.tag, chartTag) {
         if (hasChart) {
             DashboardPresentation.windowWarning(window.status, window.malformed)?.let {
                 Text(stringResource(it), Modifier.testTag("dashboard-window-warning-${series.kind.name}"), color = MaterialTheme.colorScheme.error)
@@ -76,7 +78,7 @@ private fun DashboardWindow(window: PresentedUsageWindow, display: HistoryGraphS
 }
 
 @Composable
-internal fun PercentageQuotaCard(title: Int, percent: String?, reset: PresentedTime?, pace: String?,
+internal fun PercentageQuotaCard(title: Int, percent: BigDecimal?, locale: Locale, reset: PresentedTime?, pace: String?,
     cardTag: String, valueTag: String, chartTag: String, content: @Composable () -> Unit) {
     Card(Modifier.fillMaxWidth().testTag(cardTag)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -87,7 +89,7 @@ internal fun PercentageQuotaCard(title: Int, percent: String?, reset: PresentedT
                 if (pace != null) Text(pace, Modifier.align(Alignment.CenterVertically).testTag("$chartTag-pace"),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            percent?.let { Text(stringResource(R.string.live_percent, it), style = MaterialTheme.typography.headlineMedium,
+            percent?.let { Text(stringResource(R.string.live_percent, quotaHeadlinePercent(it, locale)), style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.testTag("$valueTag-percent")) }
             DashboardReset(reset, valueTag)
             content()

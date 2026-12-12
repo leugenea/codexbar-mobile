@@ -194,7 +194,7 @@ class DashboardCopyAndTimeTest {
                 val previous = owner.state.value.refresh.usage.attempt
                 owner.readUsage()
                 await("reset case $reset settled") { owner.state.value.refresh.usage.attempt !== previous && !owner.state.value.refresh.refreshing }
-                compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("7.25% used")
+                compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("7% used")
                 compose.onNodeWithTag("live-five-hour-reset-absolute").assertDoesNotExist()
                 val relative = compose.onNodeWithTag("live-five-hour-reset-relative")
                 if (expected == null) relative.assertDoesNotExist() else relative.assertTextEquals(expected)

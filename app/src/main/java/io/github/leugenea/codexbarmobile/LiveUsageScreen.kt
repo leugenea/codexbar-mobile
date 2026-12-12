@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 
 /** Lives in the connection screen's one scroll container; facts come from the process owner. */
 @Composable
@@ -48,7 +49,7 @@ internal fun LiveUsageScreen(state: ConnectionState) {
                     Modifier.testTag("live-allowed").semantics { liveRegion = LiveRegionMode.Polite })
                 Text(stringResource(R.string.live_provider_limit, stringResource(model.limitResource)),
                     Modifier.testTag("live-limit").semantics { liveRegion = LiveRegionMode.Polite })
-                model.windows.forEach { UsageWindowSection(it) }
+                model.windows.forEach { UsageWindowSection(it, time.locale) }
                 Text(stringResource(R.string.live_time_precision), style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.testTag("live-rounding"))
             }
@@ -58,14 +59,14 @@ internal fun LiveUsageScreen(state: ConnectionState) {
 }
 
 @Composable
-private fun UsageWindowSection(window: PresentedUsageWindow) {
+private fun UsageWindowSection(window: PresentedUsageWindow, locale: Locale) {
     val label = stringResource(window.labelResource)
     val status = stringResource(window.status.labelResource)
     Column(Modifier.fillMaxWidth().testTag(window.tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         Text(status, Modifier.testTag("${window.tag}-status").semantics { liveRegion = LiveRegionMode.Polite })
         if (window.percent != null && window.progress != null) {
-            val percent = stringResource(R.string.live_percent, window.percent)
+            val percent = stringResource(R.string.live_percent, UsagePresentation.decimal(window.percent, locale))
             val description = stringResource(R.string.live_progress_description, label, percent)
             Text(percent, Modifier.testTag("${window.tag}-percent")
                 .semantics { hideFromAccessibility() })

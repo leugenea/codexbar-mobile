@@ -81,7 +81,7 @@ assertions and PNG/JSON sidecars remain in the existing instrumented suites. The
 all-outcome native artifact upload retains the complete 31-image history/live/dashboard
 gallery through AGP's additional-test-output directory for independent actual-image
 review. The Ollama parity test also saves platform captures of the two current
-percentage cards, the unknown-reset fallback, and separately opened saved history.
+percentage cards, the unknown-reset fallback, and Usage showing a local-history fallback.
 There is no separate host PNG decoder, gallery/metadata/clipping/accessibility
 audit or aggregate capture receipt; missing, duplicate, corrupt or mismatched saved
 images no longer fail an independent Python gate. Native tests and visual review

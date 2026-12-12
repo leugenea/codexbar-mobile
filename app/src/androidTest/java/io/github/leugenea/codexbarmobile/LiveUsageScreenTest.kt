@@ -210,8 +210,8 @@ class LiveUsageScreenTest {
             compose.onNodeWithTag("live-refreshing").assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
             returnDashboard(compose, owner)
             assertDashboardRefreshAction(compose, enabled = false)
-            assertRefreshIndicator()
-            compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("12.5% used").assertIsDisplayed()
+            assertDashboardRefreshIndicator(compose)
+            compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("13% used").assertIsDisplayed()
             assertPlatformScreenshot(compose, "dashboard-held-refresh", "live-five-hour-percent")
             assertTrue("Screenshot is captured during the held quota GET", owner.state.value.refresh.refreshing)
             repeat(2) { pullDashboardRefresh(compose) }
@@ -220,13 +220,13 @@ class LiveUsageScreenTest {
             openDetailRoute(compose, owner, DashboardRoute.CONNECTION_DETAILS)
             text("live-five-hour-percent", "12.5% used")
             returnDashboard(compose, owner)
-            assertRefreshIndicator()
+            assertDashboardRefreshIndicator(compose)
             fake.held.single()(response("{}", 403))
             waitFor("manual error settles") { !owner.state.value.refresh.refreshing && owner.state.value.refresh.usage.attempt?.error == ReadError.FORBIDDEN }
             compose.onNodeWithTag("dashboard-refresh-indicator").assertDoesNotExist()
             assertDashboardRefreshAction(compose, enabled = true)
             compose.onNodeWithTag("dashboard-status").assertTextEquals("Unable to update usage")
-            compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("12.5% used")
+            compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("13% used")
             openDetailRoute(compose, owner, DashboardRoute.CONNECTION_DETAILS)
             text("live-error", "Usage access forbidden · this does not imply session expiry or zero quota")
             compose.onNodeWithTag("live-error").assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
@@ -246,7 +246,7 @@ class LiveUsageScreenTest {
             pullDashboardRefresh(compose)
             waitFor("dormant pull admits exactly one held usage GET") { fake.held.size == 1 && owner.state.value.refresh.refreshing }
             assertEquals(1, fake.gets.get())
-            assertRefreshIndicator()
+            assertDashboardRefreshIndicator(compose)
             repeat(2) { pullDashboardRefresh(compose) }
             settleConnectionCommands(compose, owner, "held first pull coalesces repeated gestures")
             assertEquals(1, fake.gets.get())
@@ -254,8 +254,8 @@ class LiveUsageScreenTest {
             fake.held.single()(fake.usage)
             waitFor("usage settles while independent inventory remains held") { fake.heldInventory.size == 1 }
             assertEquals(2, fake.gets.get())
-            assertRefreshIndicator()
-            compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("12.5% used")
+            assertDashboardRefreshIndicator(compose)
+            compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("13% used")
             fake.heldInventory.single()(fake.inventory)
             waitFor("whole owner cycle completes and indicator leaves composition") {
                 !owner.state.value.refresh.refreshing && compose.onAllNodes(hasTestTag("dashboard-refresh-indicator")).fetchSemanticsNodes().isEmpty()
@@ -273,17 +273,10 @@ class LiveUsageScreenTest {
                 owner.state.value.refresh.usage.attempt !== previous && !owner.state.value.refresh.refreshing
             }
             compose.onNodeWithTag("dashboard-refresh-indicator").assertDoesNotExist()
-            compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("23.75% used")
+            compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("24% used")
             assertEquals(4, fake.gets.get())
             assertEquals(0, fake.posts.get())
         }
-    }
-
-    private fun assertRefreshIndicator() {
-        compose.onAllNodes(hasText("Refreshing…"), useUnmergedTree = true).assertCountEquals(0)
-        compose.onNodeWithTag("dashboard-refresh-indicator").assertIsDisplayed()
-        compose.onNode(hasAnyAncestor(hasTestTag("dashboard-refresh-indicator")) and
-            SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
     }
 
     @Test fun staleAndPassedResetReevaluateLocallyWithoutZeroOrNetwork() {

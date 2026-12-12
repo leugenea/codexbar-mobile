@@ -30,6 +30,7 @@ import io.github.leugenea.codexbarmobile.ollama.OllamaKeySlot
 import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
 import io.github.leugenea.codexbarmobile.ollama.toOllamaKey
 import io.github.leugenea.codexbarmobile.transport.ReadOperation
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.*
 import org.junit.Assert.*
@@ -265,7 +266,30 @@ class AccountHistoryTransferTest {
         val cutoff = now.minus(Duration.ofDays(30))
         val priorPeer = OllamaBalance.Monthly(null, BigDecimal("20.00"), null, null, null)
         assertEquals(OllamaHistoryWrite.STORED, OllamaHistoryStore(fixture.directory).append(peer.storage, now, priorPeer))
-        launchOllamaActivity()
+        // A live Add result masks cold fallback. Keep one synthetic cold read pending across recreation.
+        fixture.receipt("close the owner with Add verification cached") { fixture.owner.shutdown() }
+        val release = CompletableDeferred<Unit>()
+        fixture.ollamaRead = { ollamaReads.incrementAndGet(); release.await(); OllamaBalanceResult.Unavailable }
+        fixture.start()
+        val expectedHeldReads = ollamaReads.get() + 1
+        val observer = fixture.observer()
+        try {
+            launchOllamaActivity()
+            awaitOllamaTransferUi("initial selected read is held and no fallback exists") {
+                ollamaReads.get() == expectedHeldReads && fixture.owner.ollamaUsage.value[selected.storage]?.refreshing == true &&
+                    compose.onAllNodesWithTag("ollama-from-local-history").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithTag("ollama-status").assertTextEquals("Loading · usage is not yet available")
+            assertOllamaPeerImportIsolation(selected, peer, now, cutoff)
+        } finally {
+            release.complete(Unit)
+            fixture.stop(observer)
+        }
+    }
+
+    private fun assertOllamaPeerImportIsolation(selected: CatalogEntry, peer: CatalogEntry, now: Instant, cutoff: Instant) {
+        val clock = fixture.aTransport
+        val beforeReads = ollamaReads.get()
 
         fun openPicker(entry: CatalogEntry): Int {
             openAddressedSettings(compose, entry.storage.id)
@@ -285,25 +309,30 @@ class AccountHistoryTransferTest {
             return text
         }
 
-        val aChart = "ollama-history-INCLUDED_BALANCE-title"
-        fun awaitSelectedChart(tag: String) = compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        val boundary = OllamaBalance.Legacy(null, OllamaBalance.Window(BigDecimal("61.250"), now), null)
+        val chart = "ollama-current-WEEKLY"
+        fun awaitSelectedFallback(percent: String) = awaitOllamaTransferUi("selected weekly fallback shows $percent") {
+            compose.onAllNodes(hasTestTag("$chart-percent") and hasText(percent)).fetchSemanticsNodes().size == 1 &&
+                compose.onAllNodesWithTag("ollama-from-local-history").fetchSemanticsNodes().size == 1 &&
+                compose.onAllNodesWithTag("$chart-plot").fetchSemanticsNodes().size == 1
         }
         val first = openPicker(selected)
-        openOllamaHistory()
-        awaitSelectedChart("ollama-history-empty")
-        confirm(first, "selected-boundary.json", OllamaObservation(cutoff, ollamaBalance))
-        awaitSelectedChart(aChart) // A's own import must reload the already displayed history.
+        awaitOllamaTransferUi("recreated Usage shows no selected fallback before import") {
+            compose.onAllNodesWithTag("ollama-usage").fetchSemanticsNodes().size == 1 &&
+                compose.onAllNodesWithTag("ollama-from-local-history").fetchSemanticsNodes().isEmpty()
+        }
+        confirm(first, "selected-boundary.json", OllamaObservation(cutoff, boundary))
+        awaitSelectedFallback("39% used") // A's import reloads its visible inline quota.
 
         val peerPicker = openPicker(peer)
-        openOllamaHistory()
-        awaitSelectedChart(aChart) // Recreated A has loaded that sample while still within retention.
+        awaitSelectedFallback("39% used") // Recreated A has loaded that sample while still within retention.
         assertEquals(selected.storage.id, fixture.catalog.snapshot().selected)
         clock.advance(1) // Only a new read of A can now prune its boundary sample.
         val peerBalance = OllamaBalance.Monthly(BigDecimal("93.75"), null, null, null, null)
         val peerText = confirm(peerPicker, "peer-replacement.json", OllamaObservation(now, peerBalance))
         assertEquals(peerText, ollamaJson(peer))
-        compose.onNodeWithTag(aChart).assertExists() // A must neither restart loading nor show an empty result.
+        compose.onNodeWithTag("$chart-percent").assertTextEquals("39% used")
+        compose.onNodeWithTag("$chart-plot").assertExists()
         val selectedDatabase = File(OllamaHistoryStore.directory(fixture.directory, selected.storage), "history.db")
         SQLiteDatabase.openDatabase(selectedDatabase.path, null, SQLiteDatabase.OPEN_READONLY or SQLiteDatabase.NO_LOCALIZED_COLLATORS).use { db ->
             db.rawQuery("SELECT observed_seconds, observed_nanos FROM observations", null).use {
@@ -314,14 +343,14 @@ class AccountHistoryTransferTest {
             }
         }
 
-        val weekly = OllamaBalance.Legacy(null, OllamaBalance.Window(BigDecimal("61.250"), now), null)
+        val weekly = OllamaBalance.Legacy(null, OllamaBalance.Window(BigDecimal("33.250"), now), null)
         val selectedText = OllamaHistoryDocument.encode(listOf(OllamaObservation(now, weekly)))
         assertEquals(HistoryImportOutcome.Imported, fixture.receipt("replace the still-displayed account again") {
             fixture.owner.importOllamaHistory(selected.storage, selectedText) { true }
         })
-        awaitSelectedChart("ollama-history-WEEKLY-title")
-        compose.onNodeWithTag("ollama-history-WEEKLY-title").assertTextEquals("Weekly quota used")
-        compose.onNodeWithTag(aChart).assertDoesNotExist()
+        awaitSelectedFallback("67% used")
+        assertEquals(selectedText, ollamaJson(selected))
+        assertEquals(beforeReads, ollamaReads.get())
         assertEquals(selected.storage.id, fixture.catalog.snapshot().selected)
     }
 
@@ -353,21 +382,26 @@ class AccountHistoryTransferTest {
         val fresh = startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT)
         scenario.recreate()
         assertRestoredWithoutCustomNonConfig(setOf(fresh))
-        openOllamaHistory()
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("ollama-history-empty").fetchSemanticsNodes().isNotEmpty() }
+        awaitOllamaTransferUi("the exact successor remains selected after its picker recreates") {
+            fixture.owner.dashboard().value?.id == successor.storage.id &&
+                compose.onAllNodesWithTag("ollama-usage").fetchSemanticsNodes().size == 1
+        }
+        assertEquals(OllamaHistoryDocument.encode(emptyList()), ollamaJson(successor))
         deliver(fresh, file)
         awaitConfirmation()
         compose.onNodeWithTag("history-import-confirm").performClick()
         awaitImportSlot()
         assertEquals(file.readText(), ollamaJson(successor))
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("ollama-history-INCLUDED_BALANCE-title").fetchSemanticsNodes().isNotEmpty()
-        }
+        assertEquals(OllamaHistoryDocument.encode(emptyList()), ollamaJson(source))
+        assertFalse(OllamaHistoryStore.directory(fixture.directory, destination.storage).exists())
     }
 
-    private fun openOllamaHistory() {
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("ollama-open-history").fetchSemanticsNodes().size == 1 }
-        compose.onNodeWithTag("ollama-open-history").performScrollTo().performClick()
+    private fun awaitOllamaTransferUi(label: String, condition: () -> Boolean) {
+        try { compose.waitUntil(10_000, condition = condition) }
+        catch (failure: ComposeTimeoutException) {
+            throw AssertionError("$label: selected=${fixture.owner.dashboard().value?.id}, " +
+                "Ollama=${fixture.owner.ollamaUsage.value}, reads=${ollamaReads.get()}", failure)
+        }
     }
 
     @Test fun permanentlyFinishedActivityReleasesBothPickerSlotsForSameProcessRelaunch() {
@@ -815,7 +849,9 @@ class AccountHistoryTransferTest {
     private fun launchOllamaActivity() {
         fixture.installActivity()
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("ollama-usage").fetchSemanticsNodes().isNotEmpty() }
+        awaitOllamaTransferUi("Ollama Usage mounted after launch") {
+            compose.onAllNodesWithTag("ollama-usage").fetchSemanticsNodes().size == 1
+        }
     }
 
     private fun addOllama(name: String): CatalogEntry {

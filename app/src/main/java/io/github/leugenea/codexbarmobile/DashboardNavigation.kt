@@ -35,10 +35,9 @@ internal enum class DashboardRoute(val title: Int) {
 }
 
 /** Build-type policy, independent of version channels; also fences stale/internal selections. */
-internal fun allowedDashboardRoute(requested: DashboardRoute, diagnosticsEnabled: Boolean, ollamaHistoryAvailable: Boolean = false): DashboardRoute =
+internal fun allowedDashboardRoute(requested: DashboardRoute, diagnosticsEnabled: Boolean): DashboardRoute =
     when (requested) {
-        DashboardRoute.LOCAL_HISTORY_DETAILS -> if (diagnosticsEnabled || ollamaHistoryAvailable) requested else DashboardRoute.DASHBOARD
-        DashboardRoute.CONNECTION_DETAILS -> if (diagnosticsEnabled) requested else DashboardRoute.DASHBOARD
+        DashboardRoute.LOCAL_HISTORY_DETAILS, DashboardRoute.CONNECTION_DETAILS -> if (diagnosticsEnabled) requested else DashboardRoute.DASHBOARD
         DashboardRoute.DASHBOARD, DashboardRoute.ACCOUNTS, DashboardRoute.ACCOUNT_SETTINGS -> requested
     }
 
@@ -50,7 +49,6 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
     add: AddAccountPresentation, observer: HistoryUiObserver?, exporter: HistoryExporter, importer: HistoryImporter,
     openBrowser: (ConnectionController, ConnectionState) -> Unit, openAddBrowser: (CodexAddition, AuthState.AwaitingUser) -> Unit) {
     var selectedRoute by remember { mutableStateOf(if (add.observing) DashboardRoute.ACCOUNTS else DashboardRoute.DASHBOARD) }
-    var ollamaHistoryEpoch by remember { mutableStateOf<Any?>(null) }
     var requestedSettings by remember { mutableStateOf<SettingsDestination?>(null) }
     var showAdd by remember { mutableStateOf(add.observing) }
     var selecting by remember { mutableStateOf(false) }
@@ -60,15 +58,13 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
     val ollamaRetiring = catalog?.physicalDeletions?.any { it.entry == ollamaEntry?.storage?.id } == true
     val canDisplayOllama = owner != null && ollamaEntry != null && !ollamaRetiring && catalog?.selected == selection.id &&
         owner.canDisplayOllamaHistory(selection, ollamaEntry.storage, selectionEpoch)
-    val ownsHistoryRoute = canDisplayOllama && ollamaHistoryEpoch === selectionEpoch
-    val route = allowedDashboardRoute(selectedRoute, showDiagnostics && ollamaHistoryEpoch == null, ownsHistoryRoute)
+    val route = allowedDashboardRoute(selectedRoute, showDiagnostics)
     val drawer = remember { DrawerState(DrawerValue.Closed) }
     val scope = rememberCoroutineScope()
     val snackbars = remember { SnackbarHostState() }
     val selectFailed = stringResource(R.string.account_picker_failed)
     val accountsRoute = if (owner == null) DashboardRoute.ACCOUNT_SETTINGS else DashboardRoute.ACCOUNTS
     val back: () -> Unit = {
-        ollamaHistoryEpoch = null
         selectedRoute = if (route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) DashboardRoute.ACCOUNTS else DashboardRoute.DASHBOARD
         requestedSettings = null
     }
@@ -83,15 +79,13 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
     }
     ModalNavigationDrawer(drawerState = drawer, drawerContent = {
         DetailDrawer(route, accountsRoute, showDiagnostics) {
-            ollamaHistoryEpoch = null
             requestedSettings = null; selectedRoute = it
             scope.launch { drawer.close() }
         }
     }) {
         Box(Modifier.fillMaxSize()) {
             val header: @Composable () -> Unit = {
-                val title = if (route == DashboardRoute.LOCAL_HISTORY_DETAILS && ownsHistoryRoute) R.string.ollama_history_title else route.title
-                RouteHeader(route, title, { scope.launch { drawer.open() } }, back, route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) {
+                RouteHeader(route, route.title, { scope.launch { drawer.open() } }, back, route == DashboardRoute.ACCOUNT_SETTINGS && owner != null) {
                     if (owner == null) Box(Modifier.size(48.dp).testTag("chatgpt-brand")
                         .clearAndSetSemantics { hideFromAccessibility() }, contentAlignment = Alignment.Center) { CodexMark() }
                     else AccountDropdown(catalog, selection.id, selecting) { id ->
@@ -148,7 +142,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     }
                 }
             }
-            if (controller == null && owner != null && (route == DashboardRoute.DASHBOARD || ownsHistoryRoute)) key(selection) {
+            if (controller == null && owner != null && route == DashboardRoute.DASHBOARD) key(selection) {
                 if (ollamaEntry == null) DetailPage(route, header) {
                     AccountSettingsLink({ selectedRoute = accountsRoute }, accounts = true)
                 } else key(ollamaEntry.storage, selectionEpoch) {
@@ -158,17 +152,10 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     val refreshing = state?.refreshing == true
                     val refreshEnabled = canDisplayOllama && !refreshing && state?.unauthorized != true
                     val refresh: () -> Unit = { scope.launch { owner.refreshOllama(selection) } }
-                    DashboardRefresh(route == DashboardRoute.DASHBOARD, refreshEnabled, refreshing, refresh) {
+                    DashboardRefresh(active = true, refreshEnabled, refreshing, refresh) {
                         DetailPage(route, header) {
-                            if (route == DashboardRoute.LOCAL_HISTORY_DETAILS) OllamaLocalHistory(history)
-                            else {
-                                val now = if (canDisplayOllama) ollamaQuotaClock(owner, state) else null
-                                val openHistory: (() -> Unit)? = if (canDisplayOllama) ({
-                                    ollamaHistoryEpoch = selectionEpoch
-                                    selectedRoute = DashboardRoute.LOCAL_HISTORY_DETAILS
-                                }) else null
-                                OllamaUsageScreen(ollamaEntry, state, ollamaRetiring, now, history, openHistory)
-                            }
+                            val now = if (canDisplayOllama) ollamaQuotaClock(owner, state) else null
+                            OllamaUsageScreen(ollamaEntry, state, ollamaRetiring, now, history)
                         }
                     }
                 }

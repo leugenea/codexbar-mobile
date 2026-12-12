@@ -62,7 +62,7 @@ class AccountSelectionDisplayTest {
             await("actual B root rendered its live facts despite held history collection") {
                 compose.onAllNodesWithTag("live-five-hour-percent").fetchSemanticsNodes().singleOrNull()
                     ?.config?.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) { emptyList() }
-                    ?.any { it.text.contains("62.5") } == true
+                    ?.any { it.text == "63% used" } == true
             }
             val rootB = selected.value!!
             assertFalse(firstRoot.isCurrent()); assertTrue(rootB.isCurrent())
@@ -89,7 +89,7 @@ class AccountSelectionDisplayTest {
             val hiddenA = currentHistoryForDisplay(delivered.source, request, WindowKind.FIVE_HOUR, successor.historyContext())
             assertNull(hiddenA.storage); assertTrue(cache.project(hiddenA).fiveHour.samples.isEmpty())
             // Scope negative text to the dashboard; a hidden historical diagnostic elsewhere is irrelevant.
-            compose.onAllNodes(hasText("12.375", substring = true) and hasAnyAncestor(hasTestTag("dashboard")))
+            compose.onAllNodes(hasText("12% used") and hasTestTag("live-five-hour-percent"))
                 .assertCountEquals(0)
             assertEquals(bRequests, fixture.bTransport.requests.get())
         } finally { observer.release() }
@@ -100,7 +100,7 @@ class AccountSelectionDisplayTest {
         assertEquals(request, fresh.source.request)
         assertNotSame(delivered.source.displayPermission!!.context, fresh.source.displayPermission!!.context)
         assertEquals(listOf(1L, 2L, 3L, 4L, 6L), fresh.fiveHour.entries.map { it.source.id.ordinal })
-        compose.onNodeWithTag("live-five-hour-percent").assertTextContains("23.125", substring = true)
+        compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("23% used")
     }
 
     @Test fun recreationAndCreatedSavedStateKeepRootIdentityWhileOldStopsCannotReleasePeerOrSuccessor() {
@@ -136,7 +136,7 @@ class AccountSelectionDisplayTest {
                 assertNotNull(a.currentHistoryDisplayContext())
                 scenario!!.onActivity { assertSame(a, it.connection) }
                 compose.onNodeWithTag("connection-screen").assertExists()
-                compose.onNodeWithTag("live-five-hour-percent").assertTextContains("12.375", substring = true)
+                compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("12% used")
                 assertEquals(1L, fixture.aTransport.counts()[io.github.leugenea.codexbarmobile.transport.ReadOperation.USAGE.path])
                 assertEquals(1L, fixture.aTransport.counts()[io.github.leugenea.codexbarmobile.transport.ReadOperation.RESET_INVENTORY.path])
                 assertEquals(0L, fixture.bTransport.requests.get())

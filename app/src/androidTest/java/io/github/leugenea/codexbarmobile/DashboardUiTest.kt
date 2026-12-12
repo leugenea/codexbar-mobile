@@ -187,7 +187,7 @@ class DashboardUiTest {
         launch().use {
             click("connect")
             await("known percent with malformed reset admitted") { owner.state.value.phase == ConnectionPhase.OBSERVED && !owner.state.value.refresh.refreshing }
-            compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("7.25% used")
+            compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("7% used")
             compose.onAllNodesWithTag("dashboard-no-info-FIVE_HOUR").assertCountEquals(1)
             compose.onNodeWithTag("dashboard-no-info-FIVE_HOUR").assertTextEquals("No current information · latest usage malformed.")
             compose.onNodeWithTag("history-chart-five-hour-canvas", useUnmergedTree = true).assertDoesNotExist()
@@ -199,7 +199,7 @@ class DashboardUiTest {
                 recordedHistory(owner).points.map { it.observation.ordinal } == listOf(2L) && !owner.state.value.refresh.refreshing
             }
             assertEquals(java.time.Instant.parse("2027-01-15T09:00:00Z"), owner.currentHistoryDisplayContext()!!.periods.fiveHour.window!!.resetAt)
-            compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("7.25% used")
+            compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("7% used")
             compose.onNodeWithTag("live-five-hour-reset-absolute").assertDoesNotExist()
             compose.onNodeWithTag("live-five-hour-reset-relative").assertTextEquals("Resets in 59m")
             compose.onNodeWithTag("dashboard-window-warning-FIVE_HOUR").assertTextEquals("Some latest usage fields are malformed.")

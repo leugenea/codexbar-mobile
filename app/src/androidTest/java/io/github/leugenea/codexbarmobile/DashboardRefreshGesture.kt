@@ -1,6 +1,7 @@
 package io.github.leugenea.codexbarmobile
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -25,4 +26,17 @@ internal fun assertDashboardRefreshAction(compose: ComposeTestRule, enabled: Boo
             it.config[SemanticsActions.CustomActions].map { action -> action.label } == listOf("Refresh")
         })
     } else node.assertIsNotEnabled().assert(SemanticsMatcher.keyNotDefined(SemanticsActions.CustomActions))
+}
+
+internal fun assertDashboardRefreshIndicator(compose: ComposeTestRule) {
+    compose.onNodeWithTag("dashboard-refresh-indicator").assertIsDisplayed()
+    compose.onNode(hasAnyAncestor(hasTestTag("dashboard-refresh-indicator")) and
+        SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)).assertIsDisplayed()
+    compose.onAllNodes(hasText("Refreshing…") or hasText("Reading Ollama Cloud quotas…"), useUnmergedTree = true)
+        .assertCountEquals(0)
+}
+
+internal fun assertNoOllamaHistoryShortcut(compose: ComposeTestRule) {
+    compose.onAllNodes(hasTestTag("ollama-open-history") or hasText("Local quota history"), useUnmergedTree = true)
+        .assertCountEquals(0)
 }

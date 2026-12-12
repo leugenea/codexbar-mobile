@@ -85,6 +85,34 @@ class AccountsNavigationTest {
             assertTrue(fixture.aTransport.counts().isEmpty())
             assertPair(fixture.bTransport, 2L)
             assertEquals(listOf(targetB, targetB), enrollments.toList())
+
+            // Exercise the real selected Codex route with a held pull, not the captured action.
+            val port = fixture.bTransport
+            port.usageBody = NavigationTransport.USAGE.replace("12.375", "77.49")
+            port.heldPath = ReadOperation.USAGE.path
+            try {
+                pullDashboardRefresh(compose)
+                awaitNavigation("selected Codex pull reaches only B and shows the shared indicator") {
+                    port.liveHeldCall(ReadOperation.USAGE.path) != null &&
+                        compose.onAllNodesWithTag("dashboard-refresh-indicator").fetchSemanticsNodes().size == 1
+                }
+                assertDashboardRefreshIndicator(compose)
+                assertDashboardRefreshAction(compose, enabled = false)
+                assertNoOllamaHistoryShortcut(compose)
+                compose.onNodeWithTag("dashboard-status").assertDoesNotExist()
+                compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("63% used")
+                compose.onNodeWithTag("live-weekly-percent").assertTextEquals("88% used")
+                assertTrue(fixture.aTransport.counts().isEmpty())
+            } finally { port.releaseHeld() }
+            awaitNavigation("B completes its pull and clears the shared indicator") {
+                !b.state.value.refresh.refreshing &&
+                    compose.onAllNodesWithTag("dashboard-refresh-indicator").fetchSemanticsNodes().isEmpty() &&
+                    compose.onAllNodes(hasTestTag("live-five-hour-percent") and hasText("77% used")).fetchSemanticsNodes().size == 1
+            }
+            assertDashboardRefreshAction(compose, enabled = true)
+            assertTrue(fixture.aTransport.counts().isEmpty())
+            assertPair(port, 3L)
+            assertEquals(listOf(targetB, targetB, targetB), enrollments.toList())
         }
     }
 
