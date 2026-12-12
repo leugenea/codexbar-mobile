@@ -302,30 +302,13 @@ order, not by reset, provider period or local clock ordering. No scheduled clean
 the exact continuing account, not a selection lookup. `Ready` returns retained samples
 in oldest-insertion-first order (including a valid empty result); `NotAddressable`
 rejects wrong or retiring addresses; `Unavailable` reports unconfirmed or inaccessible
-storage. Readback works with a fresh owner without activating the provider. The Ollama Usage
-and Local quota history routes share one local read and
-graph state bound to the exact selected address, display lifetime and catalog
-selection epoch. It rereads after manual
-refresh completion; an unavailable history write does not hide usable live quota. A
-selection change or pending removal revokes the old history presentation even while a
-local read or chart projection is in flight. Opening Local quota history from Usage
-and returning via Back do not restart the local read or acquire provider/scheduling
-interest. This entry is available for the selected Ollama account in both build types;
-the Codex diagnostic drawer policy is unchanged.
-
-Session and weekly charts show used percentages (100 minus reported remaining).
-The session chart shows one five-hour window ending at the latest usable reported
-session reset by observation time, with only matching observations inside those bounds.
-Without a usable reset, at most the latest measured unkeyed session point is shown.
-The separate history route's weekly and USD charts keep the full stored-observation
-time range; monthly included balance and allowance and purchased credit balance use
-separate USD scales. Remaining
-percentages, reset and period facts are still available with the saved observation.
-Only adjacent, chronologically increasing samples of the same shape can connect. Missing amounts break
-lines; legacy and monthly included amounts also need the same known reset or period,
-respectively. Purchased credit does not inherit included quota's reset. The text view
-can browse every retained observation in reverse insertion order, including ones with
-only reset or period metadata. History is never shown as a current provider read.
+storage. Readback works with a fresh owner without activating the provider. The Ollama
+Usage screen binds its local read and inline graphs to the exact selected address, display
+lifetime and catalog selection epoch. It rereads after refresh completion and after an
+import replaces that address's history. A selection change or pending removal revokes the
+old presentation even while a local read or chart projection is in flight. Usage has no
+separate Ollama history destination; exact observations remain available through addressed
+Account settings export/import. The Codex diagnostic drawer policy is unchanged.
 
 For live legacy percentage cards, the [archived Ollama pricing FAQ](https://web.archive.org/web/20260801160546id_/https://ollama.com/pricing)
 specifies five-hour session and seven-day weekly resets. A valid measurement and an
@@ -346,8 +329,10 @@ including an imported row, marked **From local history** with its original obser
 time. It is not a verified read of this account. No countdown, pace, reference or
 trend is shown for that row; missing values are not zeros and are not filled from
 other rows. A successful response with no balance supersedes this fallback in process,
-but is not a history observation. Full weekly and USD charts and saved observations
-are reached separately, not repeated below the live cards.
+but is not a history observation. The shared five-hour and weekly quota cards round
+only the localized `% used` headline to whole percentages (nearest, ties up); chart
+values, pace and stored precision are unchanged. During an ordinary pull with a known
+quota, Ollama uses the same indicator as Codex without a separate loading message.
 
 Background writes and transfers both use the same local store; transfers never acquire
 provider or scheduling interest.

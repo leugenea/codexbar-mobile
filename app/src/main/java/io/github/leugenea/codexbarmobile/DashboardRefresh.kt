@@ -18,12 +18,13 @@ import androidx.compose.ui.semantics.semantics
 
 /** Gesture state is presentation-only; the process owner's cycle remains the refresh authority. */
 @Composable
-internal fun DashboardRefresh(active: Boolean, enabled: Boolean, refreshing: Boolean, refresh: () -> Unit,
+internal fun DashboardRefresh(active: Boolean, eligible: Boolean, refreshing: Boolean, refresh: () -> Unit,
     content: @Composable BoxScope.() -> Unit) {
     if (!active) {
         Box(Modifier.fillMaxSize(), content = content)
         return
     }
+    val enabled = eligible && !refreshing
     val pull = rememberPullToRefreshState()
     val label = stringResource(R.string.dashboard_refresh_action)
     Box(Modifier.fillMaxSize().testTag("dashboard-refresh")

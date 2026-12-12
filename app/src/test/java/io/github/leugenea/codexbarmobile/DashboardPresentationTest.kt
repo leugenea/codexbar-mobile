@@ -86,7 +86,7 @@ class DashboardPresentationTest {
         val display = currentDisplays(observations).first
         val accepted = acceptedUsage(observations.last())
         assertSame(observations.last(), accepted.observation)
-        assertEquals("50", accepted.windows.first().percent)
+        assertEquals(BigDecimal("50"), accepted.windows.first().percent)
         assertEquals(observations.last().observedAt, accepted.observation!!.observedAt)
         assertEquals((1L..33L).toList(), display.entries.map { it.source.id.ordinal })
         assertFalse(display.hasMore)

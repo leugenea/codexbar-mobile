@@ -35,11 +35,11 @@ class UsagePresentationTest {
             assertEquals(connected, model.windows.first().percent != null)
             assertSame(if (connected) retained.usage.success?.usage else null, model.observation)
             assertEquals(if (connected) NOW else null, model.observation?.observedAt)
-            assertEquals(connected && phase != ConnectionPhase.READING, model.refreshEnabled)
-            assertEquals(connected && phase != ConnectionPhase.READING, UsagePresentation.refreshEnabled(ConnectionState(phase, refresh = retained)))
+            val eligible = connected && phase != ConnectionPhase.READING
+            assertEquals(eligible, UsagePresentation.refreshEligible(ConnectionState(phase, refresh = retained)))
             val inFlight = ConnectionState(phase, refresh = retained.copy(refreshing = true))
             assertEquals(connected, UsagePresentation.refreshing(inFlight))
-            assertFalse(UsagePresentation.refreshEnabled(inFlight))
+            assertEquals(eligible, UsagePresentation.refreshEligible(inFlight))
         }
     }
 
@@ -47,11 +47,9 @@ class UsagePresentationTest {
         val dormant = present(ConnectionState(ConnectionPhase.RESTORED))
         assertEquals(UsageScreenStatus.UNAVAILABLE, dormant.status)
         assertNull(dormant.observation)
-        assertTrue(dormant.refreshEnabled)
         val loading = present(ConnectionState(ConnectionPhase.READING, refresh = UsageRefreshState(refreshing = true)))
         assertEquals(UsageScreenStatus.LOADING, loading.status)
         assertTrue(loading.refreshing)
-        assertFalse(loading.refreshEnabled)
         loading.windows.forEach { assertNull(it.percent); assertNull(it.progress); assertNull(it.reset) }
         val unavailable = model(UsageNormalizer.normalize(UsageInput(), NOW, NOW))
         assertEquals(UsageScreenStatus.CURRENT, unavailable.status)
@@ -62,21 +60,42 @@ class UsagePresentationTest {
     @Test fun fractionalPrecisionAndLocaleAreRetainedWithoutIntegerRounding() {
         val usage = observation(percent = BigDecimal("12.345678901234567890"))
         val english = model(usage).windows.first()
-        assertEquals("12.345678901234567890", english.percent)
+        assertEquals(BigDecimal("12.345678901234567890"), english.percent)
+        assertEquals("12.345678901234567890", UsagePresentation.decimal(requireNotNull(english.percent), Locale.US))
         assertEquals(0.12345679f, english.progress!!, 0.00000001f)
         assertEquals(UsageWindowStatus.AVAILABLE, english.status)
         val german = UsagePresentation.present(ConnectionState(ConnectionPhase.OBSERVED, refresh = refresh(usage)), ZoneOffset.UTC, Locale.GERMANY)
-        assertEquals("12,345678901234567890", german.windows.first().percent)
+        assertEquals("12,345678901234567890", UsagePresentation.decimal(requireNotNull(german.windows.first().percent), Locale.GERMANY))
         assertEquals(NOW, german.observation!!.observedAt)
     }
 
     @Test fun extremeFractionExponentsStayExactWithoutPlainStringExpansionOrScaleOverflow() {
         listOf("1E-100000000", "1E-2147483647", "0E-2147483647").forEach { text ->
             val window = model(observation(percent = BigDecimal(text))).windows.first()
-            assertEquals(text, window.percent)
+            assertEquals(BigDecimal(text), window.percent)
+            assertEquals(text, UsagePresentation.decimal(requireNotNull(window.percent), Locale.US))
             assertEquals(0f, window.progress!!, 0f)
             assertEquals(UsageWindowStatus.AVAILABLE, window.status)
         }
+    }
+
+    @Test fun quotaHeadlineRoundsHalfUpWithoutChangingSourceProgressOrExhaustion() {
+        val cases = listOf(
+            "0" to "0", "0.49999999999999999999" to "0", "0.5000" to "1",
+            "12.49999999999999999999" to "12", "12.5000" to "13", "12.50000000000000000001" to "13",
+            "99.49" to "99", "99.5" to "100", "100.00" to "100",
+            "1E-100000000" to "0", "1E-2147483647" to "0", "0E-2147483647" to "0",
+            "0E+2147483647" to "0", "1E+2" to "100",
+        )
+        for ((reported, display) in cases) {
+            val exact = BigDecimal(reported)
+            assertEquals(reported, display, quotaHeadlinePercent(exact, Locale.US))
+        }
+        val window = model(observation(percent = BigDecimal("99.50000"))).windows.first()
+        assertEquals(BigDecimal("99.50000"), window.percent)
+        assertEquals(0.995f, window.progress!!, 0f)
+        assertEquals(UsageWindowStatus.AVAILABLE, window.status)
+        assertEquals("١٣", quotaHeadlinePercent(BigDecimal("12.5"), Locale.forLanguageTag("ar-EG-u-nu-arab")))
     }
 
     @Test fun weeklyOnlyPrimaryIsLabelledWeeklyAndFiveHourStaysUnavailable() {
@@ -88,13 +107,13 @@ class UsagePresentationTest {
         assertNull(windows[0].percent)
         assertEquals(R.string.live_weekly, windows[1].labelResource)
         assertEquals("live-weekly", windows[1].tag)
-        assertEquals("12.5", windows[1].percent)
+        assertEquals(BigDecimal("12.5"), windows[1].percent)
         assertEquals(0.125f, windows[1].progress!!, 0f)
     }
 
     @Test fun missingResetKeepsUsageButNeverInventsADate() {
         val window = model(observation(reset = Input.Missing)).windows.first()
-        assertEquals("12.5", window.percent)
+        assertEquals(BigDecimal("12.5"), window.percent)
         assertEquals(TimeState.UNKNOWN_TARGET, window.reset!!.state)
         assertNull(window.reset.absolute)
         assertNull(window.reset.remaining)
@@ -110,7 +129,7 @@ class UsagePresentationTest {
         val passed = present(ConnectionState(ConnectionPhase.OBSERVED, refresh = refresh(usage).copy(evaluatedAt = TARGET)))
         assertEquals(TimeState.AWAITING_REFRESH, passed.windows.first().reset!!.state)
         assertEquals(TimeSnapshot.STALE, passed.windows.first().reset!!.snapshot)
-        assertEquals("12.5", passed.windows.first().percent)
+        assertEquals(BigDecimal("12.5"), passed.windows.first().percent)
     }
 
     @Test fun timeProjectionRetainsRepeatedHourOffsetsAndUnknownClock() {
@@ -134,7 +153,7 @@ class UsagePresentationTest {
         fun weekly(at: Instant?, stale: Boolean = false) = present(ConnectionState(ConnectionPhase.OBSERVED,
             refresh = cached.copy(evaluatedAt = at, usage = cached.usage.copy(stale = stale)))).windows[1]
         val current = weekly(observed)
-        assertEquals("12.345678901234567890", current.percent)
+        assertEquals(BigDecimal("12.345678901234567890"), current.percent)
         assertEquals(AbsoluteTime("Oct 10, 2026", "01:00", null), current.reset!!.absolute)
         assertEquals(RemainingTime(2, 0, 59), current.reset.remaining)
         assertEquals(TimeState.FUTURE, weekly(Instant.parse("2026-10-10T00:59:59Z")).reset!!.state)
@@ -156,13 +175,13 @@ class UsagePresentationTest {
 
     @Test fun exhaustedAndZeroBarsNeverGrantOrDenyProviderPermission() {
         val exhausted = model(observation(BigDecimal("100.00"), allowed = Input.Value(true), limit = Input.Value(false)))
-        assertEquals("100.00", exhausted.windows.first().percent)
+        assertEquals(BigDecimal("100.00"), exhausted.windows.first().percent)
         assertEquals(1f, exhausted.windows.first().progress!!, 0f)
         assertEquals(UsageWindowStatus.EXHAUSTED, exhausted.windows.first().status)
         assertEquals(R.string.live_allowed, exhausted.allowedResource)
         assertEquals(R.string.live_limit_not_reached, exhausted.limitResource)
         val zero = model(observation(BigDecimal.ZERO, allowed = Input.Value(false), limit = Input.Value(true)))
-        assertEquals("0", zero.windows.first().percent)
+        assertEquals(BigDecimal("0"), zero.windows.first().percent)
         assertEquals(UsageWindowStatus.AVAILABLE, zero.windows.first().status)
         assertEquals(R.string.live_not_allowed, zero.allowedResource)
         assertEquals(R.string.live_limit_reached, zero.limitResource)
@@ -178,8 +197,8 @@ class UsagePresentationTest {
         assertEquals(R.string.live_forbidden, model.errorResource)
         assertTrue(model.stale)
         assertTrue(model.refreshing)
-        assertFalse(model.refreshEnabled)
-        assertEquals("12.5", model.windows.first().percent)
+        assertTrue(UsagePresentation.refreshEligible(state))
+        assertEquals(BigDecimal("12.5"), model.windows.first().percent)
         assertEquals(TimeSnapshot.STALE, model.windows.first().reset!!.snapshot)
         assertEquals("The retained measurement clock is not the failed attempt clock", NOW, model.observation!!.observedAt)
         val stale = present(ConnectionState(ConnectionPhase.OBSERVED, refresh = refresh(observation()).copy(usage = success.copy(stale = true))))
@@ -196,10 +215,11 @@ class UsagePresentationTest {
         )
         expected.forEach { (error, resource) ->
             val attempt = EndpointObservation(ReadOperation.USAGE, error = error, notBeforeMillis = 120000)
-            val model = present(ConnectionState(ConnectionPhase.OBSERVED, refresh = UsageRefreshState(usage = RefreshedEndpoint(attempt = attempt))))
+            val state = ConnectionState(ConnectionPhase.OBSERVED, refresh = UsageRefreshState(usage = RefreshedEndpoint(attempt = attempt)))
+            val model = present(state)
             assertEquals(resource, model.errorResource)
             assertEquals(if (error == ReadError.REAUTHORIZE) UsageScreenStatus.REAUTHORIZE else UsageScreenStatus.ERROR, model.status)
-            assertTrue(model.refreshEnabled)
+            assertTrue(UsagePresentation.refreshEligible(state))
             assertNull(model.windows.first().percent)
         }
     }
@@ -224,7 +244,7 @@ class UsagePresentationTest {
         assertEquals(AbsoluteTime("Oct 9, 2026", "14:00", null), percentage.reset!!.absolute)
         val reset = model(observation(reset = Input.Invalid)).windows.first()
         assertTrue(reset.malformed)
-        assertEquals("12.5", reset.percent)
+        assertEquals(BigDecimal("12.5"), reset.percent)
         assertEquals(TimeState.UNKNOWN_TARGET, reset.reset!!.state)
         assertEquals(Knowledge.MALFORMED, reset.reset.targetKnowledge)
     }
