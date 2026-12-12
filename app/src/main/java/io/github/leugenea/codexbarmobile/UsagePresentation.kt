@@ -37,7 +37,6 @@ internal data class PresentedUsage(
     val status: UsageScreenStatus,
     val refreshing: Boolean,
     val stale: Boolean,
-    val refreshEnabled: Boolean,
     val errorResource: Int?,
     val allowedResource: Int,
     val limitResource: Int,
@@ -49,8 +48,7 @@ internal data class PresentedUsage(
 internal object UsagePresentation {
     fun refreshing(state: ConnectionState): Boolean = state.refresh.refreshing && state.phase in connectedPhases
 
-    fun refreshEnabled(state: ConnectionState): Boolean =
-        state.phase in connectedPhases && !state.busy && !state.refresh.refreshing
+    fun refreshEligible(state: ConnectionState): Boolean = state.phase in connectedPhases && !state.busy
 
     fun present(state: ConnectionState, zone: ZoneId, locale: Locale): PresentedUsage {
         val refresh = state.refresh
@@ -64,7 +62,7 @@ internal object UsagePresentation {
         )
         return PresentedUsage(
             status(state, usage != null, error), refreshing(state),
-            refresh.usage.stale && usage != null, refreshEnabled(state),
+            refresh.usage.stale && usage != null,
             error?.let(::errorResource), flag(usage?.allowed, R.string.live_allowed, R.string.live_not_allowed),
             flag(usage?.limitReached, R.string.live_limit_reached, R.string.live_limit_not_reached), windows,
             usage,

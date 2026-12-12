@@ -123,7 +123,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                         if (owner == null) controller.readUsage(selection::isCurrent, refreshSession = refreshSession)
                         else owner.refreshCodex(selection, refreshSession)
                     }
-                    DashboardRefresh(route == DashboardRoute.DASHBOARD, UsagePresentation.refreshEnabled(state),
+                    DashboardRefresh(route == DashboardRoute.DASHBOARD, UsagePresentation.refreshEligible(state),
                         UsagePresentation.refreshing(state), { readUsage(false) }) {
                         DetailPage(route, header) {
                             when (route) {
@@ -150,9 +150,9 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     val state = states[ollamaEntry.storage].takeIf { canDisplayOllama }
                     val history = if (canDisplayOllama) rememberOllamaHistory(owner, selection, ollamaEntry.storage, selectionEpoch, state) else null
                     val refreshing = state?.refreshing == true
-                    val refreshEnabled = canDisplayOllama && !refreshing && state?.unauthorized != true
+                    val refreshEligible = canDisplayOllama && state?.unauthorized != true
                     val refresh: () -> Unit = { scope.launch { owner.refreshOllama(selection) } }
-                    DashboardRefresh(active = true, refreshEnabled, refreshing, refresh) {
+                    DashboardRefresh(active = true, eligible = refreshEligible, refreshing, refresh) {
                         DetailPage(route, header) {
                             val now = if (canDisplayOllama) ollamaQuotaClock(owner, state) else null
                             OllamaUsageScreen(ollamaEntry, state, ollamaRetiring, now, history)

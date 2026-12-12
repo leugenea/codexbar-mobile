@@ -35,11 +35,11 @@ class UsagePresentationTest {
             assertEquals(connected, model.windows.first().percent != null)
             assertSame(if (connected) retained.usage.success?.usage else null, model.observation)
             assertEquals(if (connected) NOW else null, model.observation?.observedAt)
-            assertEquals(connected && phase != ConnectionPhase.READING, model.refreshEnabled)
-            assertEquals(connected && phase != ConnectionPhase.READING, UsagePresentation.refreshEnabled(ConnectionState(phase, refresh = retained)))
+            val eligible = connected && phase != ConnectionPhase.READING
+            assertEquals(eligible, UsagePresentation.refreshEligible(ConnectionState(phase, refresh = retained)))
             val inFlight = ConnectionState(phase, refresh = retained.copy(refreshing = true))
             assertEquals(connected, UsagePresentation.refreshing(inFlight))
-            assertFalse(UsagePresentation.refreshEnabled(inFlight))
+            assertEquals(eligible, UsagePresentation.refreshEligible(inFlight))
         }
     }
 
@@ -47,11 +47,9 @@ class UsagePresentationTest {
         val dormant = present(ConnectionState(ConnectionPhase.RESTORED))
         assertEquals(UsageScreenStatus.UNAVAILABLE, dormant.status)
         assertNull(dormant.observation)
-        assertTrue(dormant.refreshEnabled)
         val loading = present(ConnectionState(ConnectionPhase.READING, refresh = UsageRefreshState(refreshing = true)))
         assertEquals(UsageScreenStatus.LOADING, loading.status)
         assertTrue(loading.refreshing)
-        assertFalse(loading.refreshEnabled)
         loading.windows.forEach { assertNull(it.percent); assertNull(it.progress); assertNull(it.reset) }
         val unavailable = model(UsageNormalizer.normalize(UsageInput(), NOW, NOW))
         assertEquals(UsageScreenStatus.CURRENT, unavailable.status)
@@ -199,7 +197,7 @@ class UsagePresentationTest {
         assertEquals(R.string.live_forbidden, model.errorResource)
         assertTrue(model.stale)
         assertTrue(model.refreshing)
-        assertFalse(model.refreshEnabled)
+        assertTrue(UsagePresentation.refreshEligible(state))
         assertEquals(BigDecimal("12.5"), model.windows.first().percent)
         assertEquals(TimeSnapshot.STALE, model.windows.first().reset!!.snapshot)
         assertEquals("The retained measurement clock is not the failed attempt clock", NOW, model.observation!!.observedAt)
@@ -217,10 +215,11 @@ class UsagePresentationTest {
         )
         expected.forEach { (error, resource) ->
             val attempt = EndpointObservation(ReadOperation.USAGE, error = error, notBeforeMillis = 120000)
-            val model = present(ConnectionState(ConnectionPhase.OBSERVED, refresh = UsageRefreshState(usage = RefreshedEndpoint(attempt = attempt))))
+            val state = ConnectionState(ConnectionPhase.OBSERVED, refresh = UsageRefreshState(usage = RefreshedEndpoint(attempt = attempt)))
+            val model = present(state)
             assertEquals(resource, model.errorResource)
             assertEquals(if (error == ReadError.REAUTHORIZE) UsageScreenStatus.REAUTHORIZE else UsageScreenStatus.ERROR, model.status)
-            assertTrue(model.refreshEnabled)
+            assertTrue(UsagePresentation.refreshEligible(state))
             assertNull(model.windows.first().percent)
         }
     }

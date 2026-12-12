@@ -98,6 +98,11 @@ class AccountsNavigationTest {
                 }
                 assertDashboardRefreshIndicator(compose)
                 assertDashboardRefreshAction(compose, enabled = false)
+                val heldUsage = port.liveHeldCall(ReadOperation.USAGE.path)
+                repeat(2) { pullDashboardRefresh(compose) }
+                settleConnectionCommands(compose, b, "held selected Codex pull does not enqueue another read")
+                assertSame(heldUsage, port.liveHeldCall(ReadOperation.USAGE.path))
+                assertEquals(3L, port.counts()[ReadOperation.USAGE.path])
                 assertNoOllamaHistoryShortcut(compose)
                 compose.onNodeWithTag("dashboard-status").assertDoesNotExist()
                 compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("63% used")
