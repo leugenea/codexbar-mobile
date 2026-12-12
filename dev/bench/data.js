@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797057099382,
+  "lastUpdate": 1797080563890,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4754,6 +4754,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 21.993456977771526,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 27,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e93ef4e2b75e5f9cd374d291dbb865c10064bc84",
+          "message": "fix: refresh the Ollama successor after selected account removal\n\n* fix: refresh the Ollama successor after selected account removal\n\n* fix: share confirmed removal fallback across providers",
+          "timestamp": "2026-12-12T16:02:12+03:00",
+          "tree_id": "63bf2bf8231305fd46f35b1be80b023d54bbd64e",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/e93ef4e2b75e5f9cd374d291dbb865c10064bc84"
+        },
+        "date": 1797080562652,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 22.010228855878964,
             "unit": "%"
           },
           {
