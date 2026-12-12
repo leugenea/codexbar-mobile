@@ -61,6 +61,8 @@ internal class AccountRuntimeOwner(
     private val ollamaKeyRead: (OllamaKeySlot) -> SensitiveValue? = OllamaKeySlot::read,
     private val enrollOllama: (suspend (UUID) -> Unit)? = null,
     private val cancelOllamaEnrollment: (suspend (UUID) -> Unit)? = null,
+    // A hosted regression can suspend observation without stopping the mutation lane.
+    private val beforeSelectionWatchDisplay: suspend () -> Unit = {},
 ) {
     // Retain only application-scoped context. Native fixtures supply a storage-isolating
     // ContextWrapper here, so preserve Context rather than casting it to Application.
@@ -296,7 +298,7 @@ internal class AccountRuntimeOwner(
     @Synchronized fun dashboard(): kotlinx.coroutines.flow.StateFlow<DashboardSelection?> {
         if (selectionWatch == null) {
             val metadata = catalog
-            display(metadata?.snapshots?.value)
+            display(metadata?.snapshots?.value, passive = true)
             if (metadata != null) selectionWatch = scope.launch(mutations) { watchSelection(metadata) }
         }
         return selected
@@ -305,6 +307,7 @@ internal class AccountRuntimeOwner(
     private suspend fun watchSelection(metadata: AccountCatalog) {
         // After conflation A -> B -> A can replay an equal snapshot but never an equal epoch.
         metadata.snapshots.combine(metadata.selectionEpoch) { _, _ -> Unit }.collect {
+            beforeSelectionWatchDisplay()
             val pending = addition
             if (pending?.commit != null && metadata.snapshots.value.candidate != pending.address) recoverAddition()
             display(metadata.snapshots.value)
@@ -332,7 +335,7 @@ internal class AccountRuntimeOwner(
         if (epoch == null) return@async false
         val activation = display(catalog?.snapshots?.value)
         selected.value?.takeIf { it.id == id }?.let {
-            (activation ?: activate(it, epoch = epoch))?.join()
+            (activation ?: activate(metadata, it, epoch = epoch))?.join()
             refreshForegroundOllama(metadata, it, epoch)
         }
         true
@@ -858,7 +861,7 @@ internal class AccountRuntimeOwner(
         }
     }
 
-    @Synchronized private fun display(snapshot: CatalogSnapshot?): Job? {
+    @Synchronized private fun display(snapshot: CatalogSnapshot?, passive: Boolean = false): Job? {
         if (closing) return null
         val id = snapshot?.selected
         val entry = if (snapshot == null || id == null) null else snapshot.entries.single { it.storage.id == id }
@@ -879,15 +882,19 @@ internal class AccountRuntimeOwner(
         val next = DashboardSelection(id, controller, epoch, ::currentProjection)
         selected.value = next
         transferDisplay(previous?.controller, next)
-        return activateAddition(snapshot, next) ?: activateAfterRemoval(snapshot, next, previous)
+        return activateAddition(snapshot, next) ?: if (!passive && previous != null) activateAfterRemoval(metadata, next) else null
     }
 
-    private fun activateAfterRemoval(snapshot: CatalogSnapshot?, next: DashboardSelection, previous: DashboardSelection?): Job? {
-        // Capture actual-removal provenance before any asynchronous activation/restoration.
-        val removed = previous?.id != null && snapshot?.entries?.none { it.storage.id == previous.id } == true
-        // A worker can settle an Ollama removal while the dashboard watcher is still installed after STOP.
-        return if (removed && next.id != null)
-            activate(next, enroll = false, foregroundOnly = previous?.controller == null) else null
+    private fun activateAfterRemoval(metadata: AccountCatalog?, next: DashboardSelection): Job? {
+        if (metadata == null || next.id == null) return null
+        val epoch = next.epoch as? AccountCatalog.SelectionEpoch ?: return null
+        val removedType = epoch.removedType ?: return null
+        if (next.controller == null) {
+            if (!observers.active) return null
+            return scope.launch(mutations) { refreshForegroundOllama(metadata, next, epoch) }
+        }
+        // Only a confirmed Codex-to-Codex removal keeps the dormant fallback.
+        return activate(metadata, next, enroll = false, foregroundOnly = removedType != AccountType.CODEX)
     }
 
     private fun activateAddition(snapshot: CatalogSnapshot?, next: DashboardSelection): Job? {
@@ -952,9 +959,9 @@ internal class AccountRuntimeOwner(
         target.controller?.readUsage(target::isCurrent, authority, refreshSession)
     }
 
-    private fun activate(target: DashboardSelection, enroll: Boolean = true, foregroundOnly: Boolean = false,
+    private fun activate(metadata: AccountCatalog, target: DashboardSelection, enroll: Boolean = true, foregroundOnly: Boolean = false,
         epoch: Any = target.epoch): Job? = target.controller?.let { controller ->
-        val authority = selectedAuthority(catalog, target, epoch, foregroundOnly)
+        val authority = selectedAuthority(metadata, target, epoch, foregroundOnly)
         scope.launch(mutations) { controller.requestSelectedUsage(enroll, foregroundOnly, authority) }
     }
 

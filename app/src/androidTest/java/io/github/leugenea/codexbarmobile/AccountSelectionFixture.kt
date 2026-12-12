@@ -48,6 +48,7 @@ internal class AccountSelectionFixture {
     var enrollment: (BackgroundRefreshTarget, Boolean) -> Unit = { _, _ -> }
     var cancelEnrollment: (suspend (BackgroundRefreshTarget) -> Unit)? = null
     var afterSelectionCommit: suspend (UUID) -> Unit = {}
+    var beforeSelectionWatchDisplay: suspend () -> Unit = {}
     var ollamaRead: (suspend (SensitiveValue) -> OllamaBalanceResult)? = null
     var ollamaKeyRead: (OllamaKeySlot) -> SensitiveValue? = OllamaKeySlot::read
     var enrollOllama: (suspend (UUID) -> Unit)? = null
@@ -95,6 +96,7 @@ internal class AccountSelectionFixture {
         owner = AccountRuntimeOwner(context, catalog, transport, aTransport.clock, aTransport::pause,
             enrollment = enrollment, cancelEnrollment = cancelEnrollment, afterSelectionCommit = afterSelectionCommit, ollamaRead = ollamaRead,
             ollamaKeyRead = ollamaKeyRead, enrollOllama = enrollOllama, cancelOllamaEnrollment = cancelOllamaEnrollment,
+            beforeSelectionWatchDisplay = beforeSelectionWatchDisplay,
             credentials = { app, id -> decorateCredential(id, KeystoreCredentialStore(app, id)) },
             historyStorage = { path ->
                 val storage = decorateHistory(path, SQLiteHistoryLifetimeStorage(SQLiteHistoryStore(path, hooks = hooks(path))))

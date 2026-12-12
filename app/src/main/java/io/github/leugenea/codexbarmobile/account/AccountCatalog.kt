@@ -47,11 +47,20 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     @Volatile private var pendingOllamaResume: PendingOllamaResume? = null
     private val published = MutableStateFlow(initial)
     val snapshots: StateFlow<CatalogSnapshot> = published
-    private val epochs = MutableStateFlow(Any())
-    val selectionEpoch: StateFlow<Any> = epochs
+    internal class SelectionEpoch(val removedType: AccountType? = null)
+    private val epochs = MutableStateFlow(SelectionEpoch())
+    val selectionEpoch: StateFlow<SelectionEpoch> = epochs
 
     private fun publishConfirmed(snapshot: CatalogSnapshot) {
-        if (published.value.selected != snapshot.selected) epochs.value = Any()
+        val previous = published.value
+        if (previous.selected != snapshot.selected) {
+            // Record the cause at publication: a watcher may conflate removal and a later selection.
+            val removed = previous.selected?.takeIf { id -> snapshot.entries.none { it.storage.id == id } }
+            val receipt = previous.physicalDeletions.singleOrNull {
+                removed != null && it.entry == removed && it.disposition == CleanupDisposition.REMOVE
+            }
+            epochs.value = SelectionEpoch(receipt?.type)
+        }
         published.value = snapshot
     }
     @Synchronized fun snapshot() = state.copy(entries = state.entries.toList())
