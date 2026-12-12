@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797014186257,
+  "lastUpdate": 1797057097150,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4725,6 +4725,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin CCN > 10",
             "value": 25,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1d3c35fc68b63bf239ebccfb490a1a3467489a7a",
+          "message": "Reconnect Ollama Cloud in place with a replacement key (#326)\n\n* feat: reconnect Ollama Cloud with a replacement key\n\n* test: compare Ollama recovery history by value\n\n* fix: scope Ollama recovery to its catalog write\n\n* fix: preserve peer reads during Ollama recovery\n\n* fix: keep Ollama manual key preflight lock-free\n\n* fix: keep Ollama recovery result after commit admission",
+          "timestamp": "2026-12-12T09:30:55+03:00",
+          "tree_id": "9ac5b2902ea9eff81cd6d5299f374bf855329fda",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/1d3c35fc68b63bf239ebccfb490a1a3467489a7a"
+        },
+        "date": 1797057096788,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 21.993456977771526,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 27,
             "unit": "functions"
           }
         ]
