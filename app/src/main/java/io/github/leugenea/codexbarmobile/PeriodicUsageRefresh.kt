@@ -35,12 +35,7 @@ internal class PeriodicUsageRefresh(private val manager: WorkManager) {
         fun name(target: BackgroundRefreshTarget) = "$TAG:${target.partition.value}"
 
         fun request(target: BackgroundRefreshTarget): PeriodicWorkRequest =
-            PeriodicWorkRequestBuilder<PeriodicUsageRefreshWorker>(INTERVAL_MINUTES, TimeUnit.MINUTES)
-                .setInputData(workDataOf(LIFETIME to target.partition.value.toString()))
-                .setConstraints(ordinaryUsageConstraints())
-                .setInitialDelay(INTERVAL_MINUTES, TimeUnit.MINUTES)
-                .addTag(TAG)
-                .build()
+            ordinaryPeriodicRequest<PeriodicUsageRefreshWorker>(target.partition.value, TAG)
 
         fun target(value: String?): BackgroundRefreshTarget? {
             return canonicalWorkLifetime(value)?.let { BackgroundRefreshTarget(HistoryPartition(it)) }
@@ -64,8 +59,13 @@ class PeriodicUsageRefreshWorker(context: Context, parameters: WorkerParameters)
     }
 }
 
-private fun ordinaryUsageConstraints(): Constraints = Constraints.Builder()
-    .setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build()
+private inline fun <reified W : CoroutineWorker> ordinaryPeriodicRequest(lifetime: UUID, tag: String): PeriodicWorkRequest =
+    PeriodicWorkRequestBuilder<W>(PeriodicUsageRefresh.INTERVAL_MINUTES, TimeUnit.MINUTES)
+        .setInputData(workDataOf(PeriodicUsageRefresh.LIFETIME to lifetime.toString()))
+        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build())
+        .setInitialDelay(PeriodicUsageRefresh.INTERVAL_MINUTES, TimeUnit.MINUTES)
+        .addTag(tag)
+        .build()
 
 private fun canonicalWorkLifetime(value: String?): UUID? {
     if (value == null) return null
@@ -87,12 +87,7 @@ internal class PeriodicOllamaRefresh(private val manager: WorkManager) {
         const val TAG = "periodic-ollama-refresh"
         fun name(lifetime: UUID) = "$TAG:$lifetime"
         fun request(lifetime: UUID): PeriodicWorkRequest =
-            PeriodicWorkRequestBuilder<PeriodicOllamaRefreshWorker>(PeriodicUsageRefresh.INTERVAL_MINUTES, TimeUnit.MINUTES)
-                .setInputData(workDataOf(PeriodicUsageRefresh.LIFETIME to lifetime.toString()))
-                .setConstraints(ordinaryUsageConstraints())
-                .setInitialDelay(PeriodicUsageRefresh.INTERVAL_MINUTES, TimeUnit.MINUTES)
-                .addTag(TAG)
-                .build()
+            ordinaryPeriodicRequest<PeriodicOllamaRefreshWorker>(lifetime, TAG)
     }
 }
 

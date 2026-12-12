@@ -19,6 +19,7 @@ internal data class AccountStorage(val id: UUID, val credentialSlot: UUID, val l
 }
 
 internal enum class AccountType { CODEX, OLLAMA_CLOUD }
+internal enum class AdditionConfirmation { PRESENT, ABSENT, UNCONFIRMED }
 internal data class CatalogEntry(val storage: AccountStorage, val partition: HistoryPartition?,
     val name: String?, val nameAvailable: Boolean, val ollamaBackgroundPaused: Boolean = false) {
     val type get() = storage.type
@@ -131,6 +132,11 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     @Synchronized fun confirmAddition(): CatalogSnapshot {
         confirmCommit()
         return state
+    }
+
+    fun confirmAddedStorage(address: AccountStorage): AdditionConfirmation {
+        val confirmed = try { confirmAddition() } catch (_: Exception) { return AdditionConfirmation.UNCONFIRMED }
+        return if (confirmed.entries.any { it.storage == address }) AdditionConfirmation.PRESENT else AdditionConfirmation.ABSENT
     }
 
     /** Only used after checked physical cleanup of the captured pending address. */

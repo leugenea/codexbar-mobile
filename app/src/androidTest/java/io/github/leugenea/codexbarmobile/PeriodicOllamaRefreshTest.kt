@@ -28,6 +28,7 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Actual WorkManager builder/worker ingress with synthetic transport and native Keystore/SQLite. */
 @RunWith(AndroidJUnit4::class)
@@ -90,7 +91,10 @@ class PeriodicOllamaRefreshTest {
         assertFalse(work.constraints.requiresCharging())
         assertFalse(work.constraints.requiresDeviceIdle())
         val request = PeriodicOllamaRefresh.request(first.id)
-        assertEquals(mapOf(PeriodicUsageRefresh.LIFETIME to first.id.toString()),
+        assertEquals("periodic-ollama-refresh:${first.id}", PeriodicOllamaRefresh.name(first.id))
+        assertEquals(setOf("periodic-ollama-refresh", PeriodicOllamaRefreshWorker::class.java.name), request.tags)
+        assertEquals(request.tags, work.tags)
+        assertEquals(mapOf("credential-lifetime" to first.id.toString()),
             TestListenableWorkerBuilder.from(app, request).build().inputData.keyValueMap)
         assertEquals("Only the selected account starts during upgrade enrollment", listOf(SECOND), requests.toList())
         requests.clear()
@@ -581,9 +585,37 @@ class PeriodicOllamaRefreshTest {
         assertTrue(unique(pending.address).isEmpty())
         assertTrue(f.catalog.snapshots.value.entries.isEmpty())
         fail.set(false)
+        val differentSlot = pending.address.copy(credentialSlot = UUID(0, 0))
+        assertEquals(OllamaConnectResult.StorageFailure, f.receipt("reject a same-ID Add retry for another slot") {
+            f.owner.confirmOllamaAddition(differentSlot)
+        })
+        assertEquals(pending.address, f.owner.pendingOllamaAddition())
+        assertTrue(f.catalog.snapshots.value.entries.isEmpty())
         assertEquals(OllamaConnectResult.Added, f.receipt("confirm exact Add") { f.owner.confirmOllamaAddition(pending.address) })
         active(pending.address)
         assertTrue(history(pending.address).isEmpty())
+        assertEquals(listOf(FIRST), requests.toList())
+    }
+
+    @Test fun addThatFailsBeforeReplacementRejectsAndClearsItsExactReservation() {
+        val attempted = AtomicReference<AccountStorage?>()
+        val file = CatalogFile(File(f.directory, "account-catalog"))
+        reopen(beforeRename = {
+            file.read().candidate?.let { address ->
+                if (attempted.compareAndSet(null, address)) throw IOException("synthetic Add replacement failure")
+            }
+        })
+        assertEquals(OllamaConnectResult.StorageFailure, f.receipt("reject the unapplied Ollama Add") {
+            f.owner.connectOllama("Synthetic first", requireNotNull(FIRST.toOllamaKey()))
+        })
+        val address = requireNotNull(attempted.get())
+        val confirmed = file.read()
+        assertNull(confirmed.candidate)
+        assertTrue(confirmed.entries.isEmpty())
+        assertNull(f.owner.pendingOllamaAddition())
+        assertNull(f.owner.ollamaUsage.value[address])
+        assertNull(keySlot(address).read())
+        assertTrue(unique(address).isEmpty())
         assertEquals(listOf(FIRST), requests.toList())
     }
 
