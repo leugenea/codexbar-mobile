@@ -183,7 +183,13 @@ private fun OllamaRecoveryDialog(owner: AccountRuntimeOwner, attempt: OllamaReco
     val keyboard = LocalSoftwareKeyboardController.current
     // Dispose on Back, recreation, address/selection change, or retirement. Drafts are never saved.
     DisposableEffect(attempt) { onDispose { attempt.close() } }
-    val dismiss = { attempt.close(); draft = ""; close(null) }
+    val dismiss = {
+        // If commit already won, keep this presentation until the owner reports the actual outcome.
+        if (attempt.revokeBeforeCommit()) {
+            draft = ""
+            close(null)
+        }
+    }
     AlertDialog(onDismissRequest = dismiss,
         title = { Text(stringResource(R.string.ollama_replace_key), Modifier.testTag("ollama-recovery-dialog")) },
         text = {

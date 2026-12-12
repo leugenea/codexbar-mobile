@@ -59,6 +59,8 @@ import java.security.KeyStore
 import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -1083,6 +1085,55 @@ class OllamaAccountFlowTest {
             val refreshedRows = history(target.storage)
             assertEquals(rows.size + 1, refreshedRows.size)
             assertHistoryRows(rows, refreshedRows.dropLast(1))
+        }
+    }
+
+    @Test fun cancelAfterKeyAdmissionKeepsDialogForPartialSettlement() {
+        fixture.prepare(entries = 0)
+        val holdSync = AtomicBoolean()
+        val syncEntered = CompletableDeferred<Unit>()
+        val releaseSync = CountDownLatch(1)
+        val syncTimedOut = AtomicBoolean()
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") }, beforeDirectorySync = {
+            if (holdSync.get()) {
+                syncEntered.complete(Unit)
+                if (!releaseSync.await(20, TimeUnit.SECONDS)) syncTimedOut.set(true)
+                throw IOException()
+            }
+        })
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        val (target, peer) = addRecoveryAccounts(owner)
+        val snapshot = fixture.catalog.snapshots.value
+        val epoch = fixture.catalog.selectionEpoch.value
+        val requestsBefore = requests.toList()
+        fixture.installActivity()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openAddressedSettings(compose, target.storage.id)
+            openRecovery()
+            try {
+                holdSync.set(true)
+                submitRecovery()
+                fixture.receipt("post-admission pause clear enters directory sync") { syncEntered.await() }
+                assertEncrypted(target, REPLACEMENT)
+                click("ollama-recovery-cancel")
+                compose.onNodeWithTag("ollama-recovery-dialog").assertExists()
+                compose.onNodeWithTag("ollama-key").assertDoesNotExist()
+                compose.onNodeWithTag("ollama-recovery-result").assertDoesNotExist()
+                assertSame("A held sync has not published the pause clear", snapshot, fixture.catalog.snapshots.value)
+                releaseSync.countDown()
+                recoveryStatus(R.string.ollama_resume_unconfirmed)
+                compose.onNodeWithTag("ollama-recovery-dialog").assertDoesNotExist()
+                assertFalse("Post-admission sync was not released by the test", syncTimedOut.get())
+                assertEncrypted(target, REPLACEMENT)
+                assertEncrypted(peer, SECOND)
+                assertSame(snapshot, fixture.catalog.snapshots.value)
+                assertSame(epoch, fixture.catalog.selectionEpoch.value)
+                assertEquals(requestsBefore + 3, requests.toList())
+            } finally {
+                holdSync.set(false)
+                releaseSync.countDown()
+            }
         }
     }
 

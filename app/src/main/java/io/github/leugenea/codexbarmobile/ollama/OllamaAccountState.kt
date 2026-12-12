@@ -21,7 +21,8 @@ internal class OllamaRecoveryAttempt(val address: AccountStorage, val selectionE
     fun claim() = used.compareAndSet(false, true)
     fun isCurrent() = live.get() && screenCurrent()
     fun admitCommit() = screenCurrent() && live.compareAndSet(true, false)
-    fun close() { live.set(false) }
+    fun revokeBeforeCommit() = live.compareAndSet(true, false)
+    fun close() { revokeBeforeCommit() }
 }
 
 internal sealed interface OllamaRecoveryResult {
