@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797106052623,
+  "lastUpdate": 1797106054787,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -9681,6 +9681,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/6d494a2ea05c29d2bd3c7c33f1632aa4a05273ee"
         },
         "date": 1797092684465,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6a5288b96d2d67e02a8e0310efc3f51c495d94c5",
+          "message": "fix: align Ollama and Codex Usage presentation\n\n* fix: align Ollama and Codex Usage presentation\n\n* fix: centralize the in-flight dashboard refresh guard",
+          "timestamp": "2026-12-12T23:07:10+03:00",
+          "tree_id": "6b5f25e747153f97af94fce0e1c25afac3afc5a5",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/6a5288b96d2d67e02a8e0310efc3f51c495d94c5"
+        },
+        "date": 1797106054595,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
