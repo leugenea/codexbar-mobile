@@ -47,7 +47,7 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
     @Volatile private var pendingOllamaResume: PendingOllamaResume? = null
     private val published = MutableStateFlow(initial)
     val snapshots: StateFlow<CatalogSnapshot> = published
-    internal class SelectionEpoch(val afterRemoval: Boolean = false)
+    internal class SelectionEpoch(val removedType: AccountType? = null)
     private val epochs = MutableStateFlow(SelectionEpoch())
     val selectionEpoch: StateFlow<SelectionEpoch> = epochs
 
@@ -55,10 +55,11 @@ internal class AccountCatalog private constructor(private val file: CatalogFile,
         val previous = published.value
         if (previous.selected != snapshot.selected) {
             // Record the cause at publication: a watcher may conflate removal and a later selection.
-            val removed = previous.selected != null && previous.physicalDeletions.any {
-                it.entry == previous.selected && it.disposition == CleanupDisposition.REMOVE
-            } && snapshot.entries.none { it.storage.id == previous.selected }
-            epochs.value = SelectionEpoch(afterRemoval = removed)
+            val removed = previous.selected?.takeIf { id -> snapshot.entries.none { it.storage.id == id } }
+            val receipt = previous.physicalDeletions.singleOrNull {
+                removed != null && it.entry == removed && it.disposition == CleanupDisposition.REMOVE
+            }
+            epochs.value = SelectionEpoch(receipt?.type)
         }
         published.value = snapshot
     }

@@ -237,9 +237,11 @@ without supplying network/recorder authority.
 replaced and directory-synced before the process owner publishes successor display or
 network authority. Idempotent selection keeps the same `DashboardSelection` identity
 but still requests quotas as an explicit action. Actual selected-entry removal selects the
-first remaining entry in catalog order. A Codex successor retains the existing fallback:
-removal from a Codex dashboard can request a dormant Codex peer; removal from an Ollama
-dashboard requires foreground interest. An Ollama successor uses the ordinary STARTED
+first remaining entry in catalog order. For both providers, only the epoch published by
+confirmed removal carries the removed account's provider type. If the watcher skips that
+epoch, a later selection of a different account is not treated as removal. A Codex successor
+can refresh while dormant only after a Codex removal; after an Ollama removal it requires
+foreground interest. An Ollama successor uses the ordinary STARTED
 foreground refresh for that exact durably committed selection and epoch. It joins an
 eligible in-flight read or starts one only if the existing guards allow it and there is no
 fresh live result. A stopped dashboard (including when a worker settles removal) does

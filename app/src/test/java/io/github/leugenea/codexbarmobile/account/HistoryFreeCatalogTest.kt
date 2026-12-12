@@ -49,6 +49,8 @@ class HistoryFreeCatalogTest {
         assertFalse(reopened.deletionSettlement(receipt.copy(type = AccountType.CODEX))())
         assertFalse(reopened.deletionSettlement(receipt.copy(operation = UUID(0, 31)))())
         assertTrue(reopened.deletionSettlement(receipt, retainCancellation = true)())
+        val fallback = reopened.selectionEpoch.value
+        assertEquals(AccountType.OLLAMA_CLOUD, fallback.removedType)
         val restored = AccountCatalog.open(root, { slot })
         val saved = restored.snapshot()
         val cancellation = CatalogDeletion(address.id, receipt.operation,
@@ -63,7 +65,8 @@ class HistoryFreeCatalogTest {
         restored.acknowledgeCancellation(cancellation.copy(operation = UUID(0, 31)))
         restored.acknowledgeCancellation(cancellation.copy(cancelPartition = partition))
         assertEquals(saved, AccountCatalog.open(root, { slot }).snapshot())
-        restored.acknowledgeCancellation(cancellation)
+        reopened.acknowledgeCancellation(cancellation)
+        assertSame(fallback, reopened.selectionEpoch.value)
         assertEquals(saved.copy(deletions = emptyList()), AccountCatalog.open(root, { slot }).snapshot())
         assertArrayEquals(codexOnly, target(root).readBytes())
         assertEquals(0x41433500, java.io.DataInputStream(codexOnly.inputStream()).use { it.readInt() })

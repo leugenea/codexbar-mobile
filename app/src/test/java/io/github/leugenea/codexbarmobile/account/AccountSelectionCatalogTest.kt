@@ -101,15 +101,15 @@ class AccountSelectionCatalogTest {
         assertTrue(removal())
         assertEquals(successor.id, catalog.snapshots.value.selected)
         val fallback = catalog.selectionEpoch.value
-        assertTrue(fallback.afterRemoval)
+        assertEquals(AccountType.CODEX, fallback.removedType)
         assertTrue(catalog.select(successor.id))
         assertSame(fallback, catalog.selectionEpoch.value)
 
         assertTrue(catalog.select(peer.storage.id))
         assertTrue(catalog.select(successor.id))
         assertNotSame(fallback, catalog.selectionEpoch.value)
-        assertFalse(catalog.selectionEpoch.value.afterRemoval)
-        assertFalse(catalogAt(root).selectionEpoch.value.afterRemoval)
+        assertNull(catalog.selectionEpoch.value.removedType)
+        assertNull(catalogAt(root).selectionEpoch.value.removedType)
     }
 
     @Test fun selectionBeforeReplacementFailureCannotPublishAndRetryConfirmsTheOldFile() {

@@ -602,13 +602,13 @@ entry-owned stacks. MainActivity collects a fresh identity-bearing selected proj
 Periodic workers address the same retained runtimes independently of that projection.
 Internal selection commits before display/network authority and immediately requests
 quotas for the exact Codex target, even if dormant. Actual removal selects the first
-remaining catalog entry. It preserves the existing Codex fallback; an Ollama successor
-can refresh only with a live STARTED lease, using the existing foreground admission for
-the committed selection epoch. Neither fallback creates a first enrollment. Ollama
-addresses have no Codex controller and keep their own quota history and exact worker
-authority. Codex reauthorization instead
-retains that saved entry and current selection, with no usable credential or old
-history-partition authority.
+remaining catalog entry. Both providers use the same confirmed selection epoch for
+removal provenance, not the previously displayed account. A Codex-to-Codex fallback
+can refresh without a STARTED lease; Ollama-to-Codex and any Ollama successor require
+one. Neither fallback creates a first enrollment. Ollama addresses have no Codex
+controller and keep their own quota history and exact worker authority. Codex
+reauthorization instead retains that saved entry and current selection, with no usable
+credential or old history-partition authority.
 The existing captured cleanup receipt now persists this retain/remove disposition in v3;
 old pending v1/v2 receipts keep removal semantics.
 
