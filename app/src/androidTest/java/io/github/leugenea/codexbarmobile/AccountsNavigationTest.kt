@@ -31,10 +31,8 @@ import io.github.leugenea.codexbarmobile.transport.ReadOperation
 import io.github.leugenea.codexbarmobile.transport.TransportResult
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -699,14 +697,9 @@ class AccountsNavigationTest {
     private fun recoveredAddSettings(leaveBeforeAdoption: Boolean) {
         fixture.prepare(1)
         val failSync = AtomicBoolean()
-        val holdNextRename = AtomicBoolean()
         val replacements = AtomicInteger()
-        val peerWrite = fixture.gate()
         fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") },
-            beforeRename = {
-                replacements.incrementAndGet()
-                if (holdNextRename.compareAndSet(true, false)) peerWrite.pause("peer rename after Add publication")
-            }, beforeDirectorySync = {
+            beforeRename = { replacements.incrementAndGet() }, beforeDirectorySync = {
                 if (failSync.get()) throw IOException("Synthetic Add replacement not synced")
             })
         val exchange = CodexAdditionFixture.EXCHANGE
@@ -714,7 +707,16 @@ class AccountsNavigationTest {
         val original = fixture.a
         val alias = "Synthetic confirmed before adoption"
         fixture.aTransport.heldPath = exchange
-        launch().use {
+        val watcherEntered = CompletableDeferred<Unit>()
+        val resumeWatcher = CompletableDeferred<Unit>()
+        fixture.beforeSelectionWatchDisplay = {
+            watcherEntered.complete(Unit)
+            resumeWatcher.await()
+        }
+        var scenario: ActivityScenario<MainActivity>? = null
+        try {
+            scenario = launch()
+            fixture.receipt("selection watcher reached its hold before recovering the Add") { watcherEntered.await() }
             openAccounts(compose)
             val handle = requireNotNull(fixture.receipt("reserve exact Add") { fixture.owner.beginAddition(alias, AccountType.CODEX) })
             fixture.await("exact candidate reached token exchange") { fixture.aTransport.liveHeldCall(exchange) != null }
@@ -731,42 +733,45 @@ class AccountsNavigationTest {
             assertTrue(enrollments.isEmpty())
 
             val peerName = requireNotNull(AccountDisplayName.from(requireNotNull(original.name)))
-            val added = runBlocking {
-                holdNextRename.set(true)
-                failSync.set(false)
-                // A real unrelated catalog operation confirms the installed Add, then holds
-                // the catalog lock at its own write. The owner cannot finish Add settlement yet.
-                val rename = async(Dispatchers.IO) { fixture.catalog.reserveRename(original.storage.id, peerName) }
-                val published = try {
-                    peerWrite.await("peer rename reached its write after publishing the recovered Add")
-                    val snapshot = fixture.catalog.snapshots.value
-                    val entry = snapshot.entries.single { it.storage == candidate }
-                    assertEquals(candidate.id, snapshot.selected)
-                    assertNull(snapshot.candidate)
-                    assertSame(handle, fixture.owner.additionAwaitingDurability())
-                    assertEquals(original.storage.id, fixture.owner.dashboard().value?.id)
-                    assertNull(fixture.owner.runtime(candidate.id))
-
-                    waitForTag(row(entry))
-                    click(row(entry))
-                    compose.onNodeWithTag("account-settings-resolving").assertIsDisplayed()
-                    compose.onNodeWithTag("account-unavailable").assertDoesNotExist()
-                    compose.onNodeWithTag("settings-address-${original.storage.id}").assertDoesNotExist()
-                    compose.onNodeWithTag("account-settings").assertDoesNotExist()
-                    if (leaveBeforeAdoption) {
-                        click("details-back")
-                        compose.onNodeWithTag("accounts-screen").assertIsDisplayed()
-                        click(row(original))
-                    }
-                    assertEquals(authOnly, fixture.aTransport.counts())
-                    assertTrue(enrollments.isEmpty())
-                    entry
-                } finally { peerWrite.release() }
-                assertTrue(withTimeout(8_000) { rename.await() })
-                // Complete the same-name peer metadata operation; it must not activate either account.
-                fixture.catalog.finishRename(original.storage.id)
-                published
+            failSync.set(false)
+            // The real same-name peer rename confirms the installed Add and finishes both
+            // of its writes before the test drives UI. Only the watcher is suspended.
+            fixture.receipt("confirm the installed Add with the peer rename") {
+                withContext(Dispatchers.IO) {
+                    assertTrue(fixture.catalog.reserveRename(original.storage.id, peerName))
+                    fixture.catalog.finishRename(original.storage.id)
+                }
             }
+            val snapshot = fixture.catalog.snapshots.value
+            val added = snapshot.entries.single { it.storage == candidate }
+            assertEquals(candidate.id, snapshot.selected)
+            assertNull(snapshot.candidate)
+            assertSame(handle, fixture.owner.additionAwaitingDurability())
+            assertEquals(original.storage.id, fixture.owner.dashboard().value?.id)
+            assertNull(fixture.owner.runtime(candidate.id))
+
+            awaitNavigation("Recovered Add row is displayed before adoption: ${candidate.id}") {
+                compose.onNodeWithTag(row(added)).isDisplayed()
+            }
+            click(row(added))
+            awaitNavigation("Recovered Add Settings is displayed as resolving before adoption: ${candidate.id}") {
+                compose.onNodeWithTag("account-settings-resolving").isDisplayed()
+            }
+            compose.onNodeWithTag("account-unavailable").assertDoesNotExist()
+            compose.onNodeWithTag("settings-address-${original.storage.id}").assertDoesNotExist()
+            compose.onNodeWithTag("account-settings").assertDoesNotExist()
+            if (leaveBeforeAdoption) {
+                click("details-back")
+                compose.onNodeWithTag("accounts-screen").assertIsDisplayed()
+                click(row(original))
+                awaitNavigation("Original Settings is displayed while Add adoption is still held: ${original.storage.id}") {
+                    compose.onNodeWithTag("settings-address-${original.storage.id}").isDisplayed()
+                }
+            }
+            assertEquals(authOnly, fixture.aTransport.counts())
+            assertTrue(enrollments.isEmpty())
+
+            resumeWatcher.complete(Unit)
             assertEquals(AdditionResult.Added(candidate.id), fixture.receipt("original Add adopted") { handle.result() })
             awaitSelected(added)
             val settingsId = if (leaveBeforeAdoption) original.storage.id else candidate.id
@@ -783,6 +788,9 @@ class AccountsNavigationTest {
             assertEquals(authOnly + mapOf(ReadOperation.USAGE.path to 1L, ReadOperation.RESET_INVENTORY.path to 1L), fixture.aTransport.counts())
             assertTrue(fixture.bTransport.counts().isEmpty())
             assertEquals(listOf(BackgroundRefreshTarget(requireNotNull(added.partition))), enrollments.toList())
+        } finally {
+            resumeWatcher.complete(Unit)
+            scenario?.close()
         }
     }
 
