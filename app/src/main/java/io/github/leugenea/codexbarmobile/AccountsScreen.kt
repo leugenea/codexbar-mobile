@@ -37,7 +37,8 @@ internal fun AccountsScreen(catalog: CatalogSnapshot?, busy: Boolean, scroll: La
                         .clickable(role = Role.Button, onClick = { onOpen(id) }).padding(horizontal = 12.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         AccountMark(entry.type, Modifier.testTag("account-row-icon"))
-                        Text(accountRowLabel(entry), Modifier.weight(1f).testTag("account-row-label"), style = MaterialTheme.typography.bodyLarge)
+                        Text(accountLabel(entry.type, accountDisplayName(entry)), Modifier.weight(1f).testTag("account-row-label"),
+                            style = MaterialTheme.typography.bodyLarge)
                     }
                     HorizontalDivider()
                 }
@@ -59,7 +60,7 @@ internal fun AccountDropdown(catalog: CatalogSnapshot?, selectedId: UUID?, busy:
 
     val current = entries.firstOrNull { it.storage.id == selectedId }
     val description = if (current == null) stringResource(R.string.account_picker)
-        else stringResource(R.string.account_picker_current, accountLabel(current))
+        else stringResource(R.string.account_picker_current, accountLabel(current.type, accountDisplayName(current)))
     Box {
         var expanded by remember { mutableStateOf(false) }
         IconButton(onClick = { expanded = true }, enabled = !busy,
@@ -75,7 +76,7 @@ internal fun AccountDropdown(catalog: CatalogSnapshot?, selectedId: UUID?, busy:
             entries.forEach { entry ->
                 val id = entry.storage.id
                 val active = id == selectedId
-                DropdownMenuItem(text = { Text(accountLabel(entry)) }, leadingIcon = { AccountMark(entry.type) },
+                DropdownMenuItem(text = { Text(accountLabel(entry.type, accountDisplayName(entry))) }, leadingIcon = { AccountMark(entry.type) },
                     trailingIcon = { if (active) Text("✓", Modifier.clearAndSetSemantics { hideFromAccessibility() }) },
                     modifier = Modifier.heightIn(min = 48.dp).testTag("account-pick-$id").semantics { selected = active },
                     onClick = {
@@ -101,12 +102,8 @@ private fun AccountMark(type: AccountType, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun accountRowLabel(entry: CatalogEntry): String = if (entry.type == AccountType.CODEX) accountLabel(entry)
-    else stringResource(R.string.ollama_account_row_label, accountDisplayName(entry))
-
-@Composable
-internal fun accountLabel(entry: CatalogEntry): String =
-    stringResource(if (entry.type == AccountType.CODEX) R.string.account_codex_label else R.string.ollama_account_label, accountDisplayName(entry))
+private fun accountLabel(type: AccountType, displayName: String): String =
+    stringResource(if (type == AccountType.CODEX) R.string.account_codex_label else R.string.ollama_account_label, displayName)
 
 @Composable
 private fun accountDisplayName(entry: CatalogEntry): String = if (!entry.nameAvailable) stringResource(R.string.account_name_unavailable)
