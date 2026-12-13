@@ -10,7 +10,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import io.github.leugenea.codexbarmobile.account.CatalogEntry
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
@@ -35,8 +34,7 @@ internal fun ollamaFailure(result: OllamaBalanceResult, saved: Boolean): Int = w
 }
 
 @Composable
-internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retiring: Boolean,
-    now: TransportTime?, history: OllamaHistoryView?) {
+internal fun OllamaUsageScreen(state: OllamaUsage?, retiring: Boolean, now: TransportTime?, history: OllamaHistoryView?) {
     val time = phoneTimeConfiguration()
     val read = state?.read
     val live = read?.success
@@ -59,9 +57,9 @@ internal fun OllamaUsageScreen(entry: CatalogEntry, state: OllamaUsage?, retirin
         else -> null
     }
     Column(Modifier.testTag("ollama-usage"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(accountLabel(entry), style = MaterialTheme.typography.titleMedium)
-        UsageStatus("ollama", status, shown?.observedAt, time, R.string.ollama_history_observed_at) {
-            if (local != null) Text(stringResource(R.string.ollama_from_local_history), Modifier.testTag("ollama-from-local-history"))
+        val timestamp = if (local == null) R.string.dashboard_updated else R.string.ollama_history_observed_at
+        UsageStatus("ollama", status, shown?.observedAt, time, timestamp) {
+            local?.let { Text(stringResource(R.string.ollama_from_local_history), Modifier.testTag("ollama-from-local-history")) }
             if ((stale || (canShow && liveSample != null && failure != null)) && status != R.string.dashboard_stale) {
                 Text(stringResource(R.string.dashboard_stale), Modifier.testTag("ollama-stale"))
             }

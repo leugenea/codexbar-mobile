@@ -155,7 +155,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     DashboardRefresh(active = true, eligible = refreshEligible, refreshing, refresh) {
                         DetailPage(route, header) {
                             val now = if (canDisplayOllama) ollamaQuotaClock(owner, state) else null
-                            OllamaUsageScreen(ollamaEntry, state, ollamaRetiring, now, history)
+                            OllamaUsageScreen(state, ollamaRetiring, now, history)
                         }
                     }
                 }

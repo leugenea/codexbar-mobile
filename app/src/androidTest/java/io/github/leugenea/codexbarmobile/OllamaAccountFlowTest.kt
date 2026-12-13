@@ -1,7 +1,11 @@
 package io.github.leugenea.codexbarmobile
 
+import android.app.LocaleManager
 import android.content.Context
+import android.os.Build
+import android.os.LocaleList
 import android.os.Parcel
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -17,6 +21,7 @@ import androidx.core.os.bundleOf
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.leugenea.codexbarmobile.account.*
 import io.github.leugenea.codexbarmobile.history.HistoryImportOutcome
@@ -58,6 +63,7 @@ import java.math.BigDecimal
 import java.security.KeyStore
 import java.time.Instant
 import java.time.ZoneId
+import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -367,10 +373,7 @@ class OllamaAccountFlowTest {
                 assertEquals(listOf(1, 2, 2), requests.toList())
 
                 fixture.select(first)
-                val firstLabel = fixture.context.getString(R.string.ollama_account_label, "Synthetic first")
-                awaitUi("fresh Ollama peer replaces the held account on Usage") {
-                    compose.onAllNodesWithText(firstLabel).fetchSemanticsNodes().size == 1
-                }
+                awaitSelectedOllama(first)
                 assertTrue(owner.ollamaUsage.value[second.storage]?.refreshing == true)
                 indicator.assertDoesNotExist()
                 assertDashboardRefreshAction(compose, enabled = true)
@@ -378,9 +381,7 @@ class OllamaAccountFlowTest {
                 awaitTag("dashboard-refresh-indicator")
                 assertDashboardRefreshIndicator(compose)
                 fixture.select(first)
-                awaitUi("fresh Ollama peer is visible again before releasing the held response") {
-                    compose.onAllNodesWithText(firstLabel).fetchSemanticsNodes().size == 1
-                }
+                awaitSelectedOllama(first)
             } finally {
                 release.complete(Unit)
             }
@@ -460,7 +461,11 @@ class OllamaAccountFlowTest {
                         val tip = compose.onNodeWithTag("background-refresh-tip-copy")
                             .assertTextEquals(fixture.context.getString(R.string.background_refresh_tip))
                         tip.assertIsDisplayed()
-                        captureClosedPicker(prefix, "ollama", "Synthetic Ollama · Ollama Cloud")
+                        captureClosedPicker(prefix, "ollama", "Ollama Cloud (Synthetic Ollama)")
+                        click("account-picker")
+                        compose.onNodeWithTag("account-pick-${fixture.a.storage.id}").assertTextEquals("Codex (Synthetic A)")
+                        compose.onNodeWithTag("account-pick-${ollama.storage.id}")
+                            .assertTextEquals("Ollama Cloud (Synthetic Ollama)").assertIsSelected().performClick()
                         val purchased = captureDetailsCard(prefix, "ollama-purchased-credits", "Purchased credits", "ollama-purchased-balance")
                         compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 7.25 USD")
 
@@ -496,6 +501,78 @@ class OllamaAccountFlowTest {
                 assertTrue(edit.commit())
             }
         }
+    }
+
+    @SdkSuppress(minSdkVersion = 33)
+    @Test fun russianUsageAndAccountSurfacesUseSharedCopyAfterExactRename() {
+        if (Build.VERSION.SDK_INT >= 33) exerciseRussianAccountSurfaces()
+    }
+
+    @RequiresApi(33)
+    private fun exerciseRussianAccountSurfaces() {
+        fixture.prepare(entries = 1)
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        val ollama = fixture.receipt("create an Ollama account with the same local name as Codex") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic A", key(FIRST)))
+            currentOllama()
+        }
+        val at = requireNotNull(owner.ollamaUsage.value[ollama.storage]?.read?.success).observedAt.wall
+        fixture.installActivity()
+        val locales = fixture.context.getSystemService(LocaleManager::class.java)
+        val original = locales.applicationLocales
+        val russian = Locale.forLanguageTag("ru-RU")
+        try {
+            locales.applicationLocales = LocaleList(russian)
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { assertEquals(russian, it.resources.configuration.locales[0]) }
+                assertUsageTimestamp(observedLabel(scenario, at, "Данные на "), "Synthetic A", fromHistory = false)
+                assertPlatformScreenshot(compose, "ollama-ru-live-usage", "ollama-observed-at")
+                assertMixedPicker(ollama, "Synthetic A")
+
+                click("open-drawer")
+                click("drawer-ACCOUNTS")
+                awaitTag("accounts-screen")
+                assertMixedAccountRows(ollama, "Synthetic A")
+                click("account-row-${ollama.storage.id}")
+                awaitTag("settings-address-${ollama.storage.id}")
+                scrollToClick("account-name-edit")
+                val renamed = "Новый псевдоним"
+                compose.onNodeWithTag("account-name-input").performTextReplacement(renamed)
+                click("account-name-save")
+                awaitUi("rename the exact Ollama address and close its editor") {
+                    fixture.catalog.entry(ollama.storage.id)?.name == renamed &&
+                        compose.onAllNodesWithTag("account-name-input").fetchSemanticsNodes().isEmpty()
+                }
+                scrollToClick("details-back")
+                awaitTag("accounts-screen")
+                assertMixedAccountRows(ollama, renamed)
+                assertPlatformScreenshot(compose, "ollama-ru-renamed-accounts", "route-title")
+                click("details-back")
+                awaitTag("ollama-usage")
+                assertMixedPicker(ollama, renamed, capture = true)
+                assertEquals(ollama.storage.id, fixture.catalog.snapshot().selected)
+            }
+        } finally {
+            locales.applicationLocales = original
+        }
+    }
+
+    private fun assertMixedPicker(ollama: CatalogEntry, name: String, capture: Boolean = false) {
+        val label = "Ollama Cloud ($name)"
+        compose.onNodeWithTag("account-picker")
+            .assertContentDescriptionEquals("Переключить аккаунт на экране использования · выбран: $label").performClick()
+        compose.onNodeWithTag("account-pick-${fixture.a.storage.id}").assertTextEquals("Codex (Synthetic A)").assertIsNotSelected()
+        val item = "account-pick-${ollama.storage.id}"
+        compose.onNodeWithTag(item).assertTextEquals(label).assertIsSelected()
+        if (capture) assertPlatformScreenshot(compose, "ollama-ru-renamed-picker", item)
+        click(item)
+        compose.onNodeWithTag("account-picker-menu").assertDoesNotExist()
+    }
+
+    private fun assertMixedAccountRows(ollama: CatalogEntry, name: String) {
+        compose.onNodeWithTag("account-row-${fixture.a.storage.id}").assertTextEquals("Codex (Synthetic A)").assertIsDisplayed()
+        compose.onNodeWithTag("account-row-${ollama.storage.id}").assertTextEquals("Ollama Cloud ($name)").assertIsDisplayed()
     }
 
     private fun captureClosedPicker(prefix: String, provider: String, label: String) {
@@ -793,7 +870,7 @@ class OllamaAccountFlowTest {
         }
         reopen()
         reply = Reply(503)
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             status(R.string.ollama_read_failed)
             val saved = "ollama-current-SESSION"
             awaitTag("$saved-plot")
@@ -826,6 +903,8 @@ class OllamaAccountFlowTest {
             awaitTag("$saved-plot")
             assertUsageCharts(saved)
             assertEquals(listOf(1, 1, 1, 2, 1, 2, 1, 1), requests.toList())
+            assertUsageTimestamp(observedLabel(scenario, rows.last().observedAt, "Observed at: "), "Synthetic first", fromHistory = true)
+            assertPlatformScreenshot(compose, "ollama-usage-saved-timestamp", "ollama-observed-at")
             compose.onNodeWithTag("$saved-percent").performScrollTo()
             assertPlatformScreenshot(compose, "ollama-usage-saved-fallback", "$saved-percent")
         }
@@ -853,7 +932,7 @@ class OllamaAccountFlowTest {
         reply = Reply(503)
         held.set(true)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            val originalLabel = observedLabel(scenario, observed)
+            val originalLabel = observedLabel(scenario, observed, "Observed at: ")
             try {
                 awaitTag("dashboard-refresh-indicator")
                 awaitTag("ollama-from-local-history")
@@ -915,7 +994,7 @@ class OllamaAccountFlowTest {
         fixture.installActivity()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitTag("ollama-observed-at")
-            val originalLabel = observedLabel(scenario, original.observedAt.wall)
+            val originalLabel = observedLabel(scenario, original.observedAt.wall, "Updated ")
             fun assertRetained() {
                 compose.onNodeWithTag("ollama-observed-at").assertTextEquals(originalLabel)
                 compose.onNodeWithText("Balance: 7.25 USD").assertExists()
@@ -925,6 +1004,8 @@ class OllamaAccountFlowTest {
                 assertSame(original, owner.ollamaUsage.value[first.storage]?.read?.success)
             }
             assertRetained()
+            assertUsageTimestamp(originalLabel, "Synthetic first", fromHistory = false)
+            assertPlatformScreenshot(compose, "ollama-usage-live-timestamp", "ollama-observed-at")
             scenario.moveToState(Lifecycle.State.CREATED)
             fixture.aTransport.advance(UsageRefresh.STALE_MILLIS - 1L)
 
@@ -954,7 +1035,7 @@ class OllamaAccountFlowTest {
 
             reply = Reply(200, PERIOD_ONLY)
             refreshFromAccessibility()
-            val retryLabel = observedLabel(scenario, fixture.aTransport.clock.now().wall)
+            val retryLabel = observedLabel(scenario, fixture.aTransport.clock.now().wall, "Updated ")
             compose.waitUntil(8_000) { compose.onAllNodesWithText(retryLabel).fetchSemanticsNodes().size == 1 }
             compose.onNodeWithTag("ollama-observed-at").assertTextEquals(retryLabel)
             compose.onNodeWithText("Balance: 7.25 USD").assertDoesNotExist()
@@ -981,7 +1062,7 @@ class OllamaAccountFlowTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             val countdown = "ollama-current-SESSION-reset-relative"
             awaitTag(countdown)
-            val originalLabel = observedLabel(scenario, original.observedAt.wall)
+            val originalLabel = observedLabel(scenario, original.observedAt.wall, "Updated ")
             compose.onNodeWithTag("ollama-observed-at").assertTextEquals(originalLabel)
 
             val staleAge = UsageRefresh.STALE_MILLIS + 1L
@@ -1989,23 +2070,39 @@ class OllamaAccountFlowTest {
         compose.onNodeWithTag("ollama-status").assertTextEquals(expected)
     }
 
-    private fun observedLabel(scenario: ActivityScenario<MainActivity>, at: Instant): String {
+    private fun assertUsageTimestamp(expected: String, name: String, fromHistory: Boolean) {
+        val insideUsage = hasAnyAncestor(hasTestTag("ollama-usage"))
+        awaitTag("ollama-observed-at")
+        compose.onNode(hasTestTag("ollama-observed-at") and insideUsage).performScrollTo().assertTextEquals(expected).assertIsDisplayed()
+        val accountHeading = hasText("$name · Ollama Cloud") or hasText("Ollama Cloud ($name)")
+        compose.onNode(accountHeading and insideUsage, useUnmergedTree = true).assertDoesNotExist()
+        val provenance = compose.onNode(hasTestTag("ollama-from-local-history") and insideUsage)
+        if (fromHistory) provenance.assertTextEquals("From local history").assertIsDisplayed() else provenance.assertDoesNotExist()
+    }
+
+    private fun observedLabel(scenario: ActivityScenario<MainActivity>, at: Instant, prefix: String): String {
         var result: String? = null
         scenario.onActivity { activity ->
             val locale = activity.resources.configuration.locales[0]
             val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMdHHmm")
             val label = requireNotNull(TimePresentation.chartTime(at, ZoneId.systemDefault(), locale, pattern, truncateToHour = false))
-            result = activity.getString(R.string.ollama_history_observed_at, label)
+            result = prefix + label
         }
         return requireNotNull(result)
     }
     private fun pick(entry: CatalogEntry) {
         click("account-picker")
         click("account-pick-${entry.storage.id}")
-        awaitUi("display selected ${entry.name}") {
-            fixture.owner.dashboard().value?.id == entry.storage.id && (entry.type != AccountType.OLLAMA_CLOUD ||
-                compose.onAllNodesWithText(fixture.context.getString(R.string.ollama_account_label, entry.name))
-                    .fetchSemanticsNodes().size == 1)
+        if (entry.type == AccountType.OLLAMA_CLOUD) awaitSelectedOllama(entry)
+        else awaitUi("select Codex ${entry.storage.id}") { fixture.owner.dashboard().value?.id == entry.storage.id }
+    }
+
+    private fun awaitSelectedOllama(entry: CatalogEntry) {
+        val label = fixture.context.getString(R.string.account_picker_current, "Ollama Cloud (${entry.name})")
+        awaitUi("render selected Ollama Usage for ${entry.storage.id}") {
+            fixture.owner.dashboard().value?.id == entry.storage.id &&
+                compose.onAllNodes(hasTestTag("account-picker") and hasContentDescription(label)).fetchSemanticsNodes().size == 1 &&
+                compose.onAllNodesWithTag("ollama-usage").fetchSemanticsNodes().size == 1
         }
     }
 
