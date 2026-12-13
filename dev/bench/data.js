@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797147886689,
+  "lastUpdate": 1797147889684,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -9749,6 +9749,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/6a5288b96d2d67e02a8e0310efc3f51c495d94c5"
         },
         "date": 1797106054595,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "51827f12ce5358429e14d556b6e9706c0cd87a38",
+          "message": "test: hold recovered Add adoption without catalog locks",
+          "timestamp": "2026-12-13T10:44:24+03:00",
+          "tree_id": "7bb9fbad7d6f77bdcd0087b51aafc56b62379a6b",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/51827f12ce5358429e14d556b6e9706c0cd87a38"
+        },
+        "date": 1797147889300,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
