@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797150011122,
+  "lastUpdate": 1797150014244,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -9817,6 +9817,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/51827f12ce5358429e14d556b6e9706c0cd87a38"
         },
         "date": 1797147889300,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9931a959a99f1bff2d7810688265fde329dae243",
+          "message": "fix: align Ollama Usage header and account labels",
+          "timestamp": "2026-12-13T11:19:43+03:00",
+          "tree_id": "c2352ea51993a0bf8dcdc443290d6a617b98aeed",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/9931a959a99f1bff2d7810688265fde329dae243"
+        },
+        "date": 1797150013781,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
