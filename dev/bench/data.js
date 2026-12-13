@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797147889684,
+  "lastUpdate": 1797150011122,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4890,6 +4890,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 20.971786057084177,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 26,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9931a959a99f1bff2d7810688265fde329dae243",
+          "message": "fix: align Ollama Usage header and account labels",
+          "timestamp": "2026-12-13T11:19:43+03:00",
+          "tree_id": "c2352ea51993a0bf8dcdc443290d6a617b98aeed",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/9931a959a99f1bff2d7810688265fde329dae243"
+        },
+        "date": 1797150010337,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 20.960872847637336,
             "unit": "%"
           },
           {
