@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797283366542,
+  "lastUpdate": 1797283369732,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -9885,6 +9885,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/9931a959a99f1bff2d7810688265fde329dae243"
         },
         "date": 1797150013781,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "278d9bcadd35c440f0522e6dbf0ee32d0a454377",
+          "message": "chore: bump development version to 0.8.0 (#338)",
+          "timestamp": "2026-12-15T00:22:11+03:00",
+          "tree_id": "f31d723e92e1e62d7a179db478bbfb5019b276c9",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/278d9bcadd35c440f0522e6dbf0ee32d0a454377"
+        },
+        "date": 1797283369310,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
