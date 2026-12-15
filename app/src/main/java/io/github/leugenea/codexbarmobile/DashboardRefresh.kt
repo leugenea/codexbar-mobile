@@ -1,7 +1,6 @@
 package io.github.leugenea.codexbarmobile
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.pullToRefresh
@@ -18,13 +17,14 @@ import androidx.compose.ui.semantics.semantics
 
 /** Gesture state is presentation-only; the process owner's cycle remains the refresh authority. */
 @Composable
-internal fun DashboardRefresh(active: Boolean, eligible: Boolean, refreshing: Boolean, refresh: () -> Unit,
-    content: @Composable BoxScope.() -> Unit) {
-    if (!active) {
-        Box(Modifier.fillMaxSize(), content = content)
+internal fun DashboardRefresh(control: UsageRefreshControl?, content: @Composable () -> Unit) {
+    if (control == null) {
+        content()
         return
     }
-    val enabled = eligible && !refreshing
+    val refreshing = control.refreshing
+    val refresh = control.refresh
+    val enabled = control.eligible && !refreshing
     val pull = rememberPullToRefreshState()
     val label = stringResource(R.string.dashboard_refresh_action)
     Box(Modifier.fillMaxSize().testTag("dashboard-refresh")

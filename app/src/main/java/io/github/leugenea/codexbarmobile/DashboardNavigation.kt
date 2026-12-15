@@ -19,10 +19,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.leugenea.codexbarmobile.account.AccountType
+import io.github.leugenea.codexbarmobile.account.CatalogEntry
 import io.github.leugenea.codexbarmobile.account.CatalogSnapshot
 import io.github.leugenea.codexbarmobile.auth.AuthState
 import io.github.leugenea.codexbarmobile.history.*
 import io.github.leugenea.codexbarmobile.usage.WindowKind
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -54,10 +56,6 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
     var selecting by remember { mutableStateOf(false) }
     val accountScroll = remember { LazyListState() }
     val showDiagnostics = BuildConfig.DEBUG && selection.controller != null
-    val ollamaEntry = catalog?.entries?.firstOrNull { it.storage.id == selection.id && it.type == AccountType.OLLAMA_CLOUD }
-    val ollamaRetiring = catalog?.physicalDeletions?.any { it.entry == ollamaEntry?.storage?.id } == true
-    val canDisplayOllama = owner != null && ollamaEntry != null && !ollamaRetiring && catalog?.selected == selection.id &&
-        owner.canDisplayOllamaHistory(selection, ollamaEntry.storage, selectionEpoch)
     val route = allowedDashboardRoute(selectedRoute, showDiagnostics)
     val drawer = remember { DrawerState(DrawerValue.Closed) }
     val scope = rememberCoroutineScope()
@@ -99,67 +97,8 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     }
                 }
             }
-            val controller = selection.controller
-            if (controller != null) key(selection) {
-                // The selected account's state and history must not carry a predecessor frame.
-                val state = controller.state.collectAsState().value
-                val source = collectedHistory(controller, observer)
-                val authority = selection.historyContext()
-                val periods = authority?.periods ?: CurrentHistoryPeriods()
-                var kind by remember(controller, source.generation) { mutableStateOf(WindowKind.FIVE_HOUR) }
-                var after by remember(controller, source.generation, route) { mutableStateOf<ObservationId?>(null) }
-                val navigation = HistoryNavigation(kind, after)
-                val current = HistoryPresentationRequest.Current(periods.fiveHour.window, periods.weekly.window)
-                ObserveHistoryRequest(controller, authority, routeRequest(route, current, navigation), source.request)
-                if (route == DashboardRoute.ACCOUNT_SETTINGS && owner == null) {
-                    val access = HistoryTransferAccess.Codex(controller, state, false, selection::isCurrent)
-                    DetailPage(route, header) {
-                        AccountSettingsScreen(state, controller, { openBrowser(controller, state) }, exporter, importer, access,
-                            authority?.generation != null && source.partition != null)
-                    }
-                } else if (route != DashboardRoute.ACCOUNTS && route != DashboardRoute.ACCOUNT_SETTINGS) {
-                    val openAccounts = { selectedRoute = accountsRoute }
-                    val readUsage = { refreshSession: Boolean ->
-                        if (owner == null) controller.readUsage(selection::isCurrent, refreshSession = refreshSession)
-                        else owner.refreshCodex(selection, refreshSession)
-                    }
-                    DashboardRefresh(route == DashboardRoute.DASHBOARD, UsagePresentation.refreshEligible(state),
-                        UsagePresentation.refreshing(state), { readUsage(false) }) {
-                        DetailPage(route, header) {
-                            when (route) {
-                                DashboardRoute.DASHBOARD -> DashboardScreen(state, openAccounts, owner != null, source, current, authority, observer, selection)
-                                DashboardRoute.LOCAL_HISTORY_DETAILS -> {
-                                    val display = historyForDisplay(source, navigation.query, authority)
-                                    SideEffect { observer?.projected(source, display, state.refresh.evaluatedAt) }
-                                    StoredHistoryContent(navigation, display, state.refresh.evaluatedAt, { kind = it.kind }, { after = it })
-                                }
-                                DashboardRoute.CONNECTION_DETAILS -> Column(Modifier.testTag("connection-details")) {
-                                    ConnectionContent(state, controller, openAccounts, owner != null, readUsage)
-                                }
-                                else -> Unit
-                            }
-                        }
-                    }
-                }
-            }
-            if (controller == null && owner != null && route == DashboardRoute.DASHBOARD) key(selection) {
-                if (ollamaEntry == null) DetailPage(route, header) {
-                    AccountSettingsLink({ selectedRoute = accountsRoute }, accounts = true)
-                } else key(ollamaEntry.storage, selectionEpoch) {
-                    val states by owner.ollamaUsage.collectAsState()
-                    val state = states[ollamaEntry.storage].takeIf { canDisplayOllama }
-                    val history = if (canDisplayOllama) rememberOllamaHistory(owner, selection, ollamaEntry.storage, selectionEpoch, state) else null
-                    val refreshing = state?.refreshing == true
-                    val refreshEligible = canDisplayOllama && state?.unauthorized != true
-                    val refresh: () -> Unit = { scope.launch { owner.refreshOllama(selection) } }
-                    DashboardRefresh(active = true, eligible = refreshEligible, refreshing, refresh) {
-                        DetailPage(route, header) {
-                            val now = if (canDisplayOllama) ollamaQuotaClock(owner, state) else null
-                            OllamaUsageScreen(state, ollamaRetiring, now, history)
-                        }
-                    }
-                }
-            }
+            SelectedUsageRoute(selection, owner, catalog, selectionEpoch, route, header, { selectedRoute = accountsRoute },
+                observer, exporter, importer, openBrowser, scope)
             if (route == DashboardRoute.ACCOUNTS && owner != null) {
                 AccountsScreen(catalog, add.busy, accountScroll, { id ->
                     requestedSettings = SettingsDestination(id)
@@ -210,6 +149,85 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
 }
 
 @Composable
+private fun SelectedUsageRoute(selection: DashboardSelection, owner: AccountRuntimeOwner?, catalog: CatalogSnapshot?, selectionEpoch: Any,
+    route: DashboardRoute, header: @Composable () -> Unit, openAccounts: () -> Unit, observer: HistoryUiObserver?,
+    exporter: HistoryExporter, importer: HistoryImporter, openBrowser: (ConnectionController, ConnectionState) -> Unit, scope: CoroutineScope) {
+    val controller = selection.controller
+    val ollama = catalog?.entries?.firstOrNull { it.storage.id == selection.id && it.type == AccountType.OLLAMA_CLOUD }
+    // The rendered selection carries the authority epoch captured by both refresh callbacks.
+    // Ollama observation also tracks the catalog epoch and exact credential address.
+    val ollamaEpoch = selectionEpoch.takeIf { ollama != null }
+    key(selection, ollama?.storage, ollamaEpoch) {
+        val usage = when {
+            controller != null -> codexRouteUsage(controller, selection, owner, route, header, openAccounts, observer, exporter, importer, openBrowser)
+            route == DashboardRoute.DASHBOARD && owner != null && ollama != null ->
+                selectedOllamaUsage(owner, catalog, ollama, selection, selectionEpoch, scope)
+            else -> null
+        }
+        if (route == DashboardRoute.DASHBOARD && (controller != null || owner != null)) UsagePage(header, usage, openAccounts)
+    }
+}
+
+@Composable
+private fun codexRouteUsage(controller: ConnectionController, selection: DashboardSelection, owner: AccountRuntimeOwner?,
+    route: DashboardRoute, header: @Composable () -> Unit, openAccounts: () -> Unit, observer: HistoryUiObserver?,
+    exporter: HistoryExporter, importer: HistoryImporter, openBrowser: (ConnectionController, ConnectionState) -> Unit): UsagePageContent? {
+    // Keep one collector and its navigation state across the Codex routes.
+    val state = controller.state.collectAsState().value
+    val source = collectedHistory(controller, observer)
+    val authority = selection.historyContext()
+    val periods = authority?.periods ?: CurrentHistoryPeriods()
+    var kind by remember(controller, source.generation) { mutableStateOf(WindowKind.FIVE_HOUR) }
+    var after by remember(controller, source.generation, route) { mutableStateOf<ObservationId?>(null) }
+    val navigation = HistoryNavigation(kind, after)
+    val current = HistoryPresentationRequest.Current(periods.fiveHour.window, periods.weekly.window)
+    ObserveHistoryRequest(controller, authority, routeRequest(route, current, navigation), source.request)
+    val readUsage = { refreshSession: Boolean ->
+        if (owner == null) controller.readUsage(selection::isCurrent, refreshSession = refreshSession)
+        else owner.refreshCodex(selection, refreshSession)
+    }
+    when (route) {
+        DashboardRoute.DASHBOARD -> return codexUsage(state, openAccounts, owner != null, source, current, authority, observer, selection) {
+            readUsage(false)
+        }
+        DashboardRoute.ACCOUNT_SETTINGS -> if (owner == null) {
+            val access = HistoryTransferAccess.Codex(controller, state, false, selection::isCurrent)
+            DetailPage(route, header) {
+                AccountSettingsScreen(state, controller, { openBrowser(controller, state) }, exporter, importer, access,
+                    authority?.generation != null && source.partition != null)
+            }
+        }
+        DashboardRoute.LOCAL_HISTORY_DETAILS -> DetailPage(route, header) {
+            val display = historyForDisplay(source, navigation.query, authority)
+            SideEffect { observer?.projected(source, display, state.refresh.evaluatedAt) }
+            StoredHistoryContent(navigation, display, state.refresh.evaluatedAt, { kind = it.kind }, { after = it })
+        }
+        DashboardRoute.CONNECTION_DETAILS -> DetailPage(route, header) {
+            Column(Modifier.testTag("connection-details")) {
+                ConnectionContent(state, controller, openAccounts, owner != null, readUsage)
+            }
+        }
+        DashboardRoute.ACCOUNTS -> Unit
+    }
+    return null
+}
+
+@Composable
+private fun selectedOllamaUsage(owner: AccountRuntimeOwner, catalog: CatalogSnapshot?, entry: CatalogEntry, selection: DashboardSelection,
+    selectionEpoch: Any, scope: CoroutineScope): UsagePageContent {
+    val states by owner.ollamaUsage.collectAsState()
+    val retiring = catalog?.physicalDeletions?.any { it.entry == entry.storage.id } == true
+    val canDisplay = !retiring && catalog?.selected == selection.id && owner.canDisplayOllamaHistory(selection, entry.storage, selectionEpoch)
+    val state = states[entry.storage].takeIf { canDisplay }
+    val history = if (canDisplay) rememberOllamaHistory(owner, selection, entry.storage, selectionEpoch, state) else null
+    val now = if (canDisplay) ollamaQuotaClock(owner, state) else null
+    val refresh = UsageRefreshControl(canDisplay && state?.unauthorized != true, state?.refreshing == true) {
+        scope.launch { owner.refreshOllama(selection) }
+    }
+    return ollamaUsage(state, retiring, now, history, refresh)
+}
+
+@Composable
 private fun DetailDrawer(route: DashboardRoute, accountsRoute: DashboardRoute, diagnostics: Boolean, select: (DashboardRoute) -> Unit) {
     ModalDrawerSheet(Modifier.testTag("details-drawer")) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
@@ -229,7 +247,7 @@ private fun DetailDrawer(route: DashboardRoute, accountsRoute: DashboardRoute, d
 }
 
 @Composable
-private fun DetailPage(route: DashboardRoute, header: @Composable () -> Unit, body: @Composable () -> Unit) {
+internal fun DetailPage(route: DashboardRoute, header: @Composable () -> Unit, body: @Composable () -> Unit) {
     val scroll = key(route) { rememberScrollState() }
     Column(Modifier.fillMaxSize().testTag("connection-screen").verticalScroll(scroll).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(if (route == DashboardRoute.DASHBOARD) 4.dp else 20.dp)) {

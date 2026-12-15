@@ -1,9 +1,8 @@
 package io.github.leugenea.codexbarmobile
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -15,22 +14,8 @@ import java.math.BigDecimal
 
 /** Same measured/reference geometry and paint; compact equivalent, no admission/detail dump. */
 @Composable
-internal fun CompactHistoryChart(series: HistoryPlotSeries, display: HistoryGraphSnapshot, time: PhoneTimeConfiguration, tag: String) {
-    val drawing = remember(series) { historyChartDrawing(series) }
-    val unavailableGeometry = remember(series) { series.samples.any { it.measured?.position is PlotPosition.Unavailable } }
-    val underflow = remember(series) {
-        series.samples.any { (it.measured?.position as? PlotPosition.Available)?.detail == PlotRenderDetail.NONZERO_UNDERFLOW }
-    }
-    CompactHistoryChart(drawing, series.measuredDomain?.time, time, tag, R.string.history_chart_legend) {
-        if (display.problem != null) Text(stringResource(R.string.dashboard_history_warning), Modifier.testTag("$tag-warning"))
-        if (unavailableGeometry) Text(stringResource(R.string.dashboard_geometry_warning))
-        if (underflow) Text(stringResource(R.string.history_chart_underflow))
-    }
-}
-
-@Composable
 internal fun CompactHistoryChart(drawing: HistoryChartDrawing, domain: PlotTimeDomain?, time: PhoneTimeConfiguration,
-    tag: String, legendResource: Int, truncateToHour: Boolean = true, notes: @Composable () -> Unit = {}) {
+    tag: String, @StringRes legendResource: Int, truncateToHour: Boolean, notes: @Composable () -> Unit) {
     val legend = stringResource(legendResource)
     Column(Modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HistoryPercentPlot(drawing, tag, Modifier.testTag("$tag-plot").semantics { contentDescription = legend })

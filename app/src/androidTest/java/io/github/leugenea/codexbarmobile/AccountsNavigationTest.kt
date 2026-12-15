@@ -27,6 +27,10 @@ import io.github.leugenea.codexbarmobile.credentials.KeystoreCredentialStore
 import io.github.leugenea.codexbarmobile.history.HistoryAppendOutcome
 import io.github.leugenea.codexbarmobile.history.HistoryEvent
 import io.github.leugenea.codexbarmobile.history.HistoryExport
+import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
+import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaConnectResult
+import io.github.leugenea.codexbarmobile.ollama.toOllamaKey
 import io.github.leugenea.codexbarmobile.transport.ReadOperation
 import io.github.leugenea.codexbarmobile.transport.TransportResult
 import kotlinx.coroutines.CompletableDeferred
@@ -38,6 +42,7 @@ import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.IOException
+import java.math.BigDecimal
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -117,6 +122,89 @@ class AccountsNavigationTest {
             assertPair(port, 3L)
             assertEquals(listOf(targetB, targetB, targetB), enrollments.toList())
         }
+    }
+
+    @Test fun usageTilesAndIndicatorFollowThePickerDuringHeldOllamaPull() {
+        fixture.prepare(entries = 1)
+        val key = requireNotNull("synthetic-usage-tiles-key".toOllamaKey())
+        val ollamaReads = AtomicInteger()
+        val release = CompletableDeferred<Unit>()
+        val legacy = OllamaBalance.Legacy(OllamaBalance.Window(BigDecimal("30"), null),
+            OllamaBalance.Window(BigDecimal("40"), null), BigDecimal("3.5"))
+        val monthly = OllamaBalance.Monthly(BigDecimal("7.25"), BigDecimal("20"), null, null, BigDecimal("11.5"))
+        fixture.ollamaRead = { presented ->
+            assertArrayEquals(key.copyBytes(), presented.copyBytes())
+            val balance = if (ollamaReads.incrementAndGet() == 1) legacy else { release.await(); monthly }
+            OllamaBalanceResult.Available(balance)
+        }
+        val owner = fixture.start()
+        val ollama = fixture.receipt("save the synthetic Ollama account") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic Ollama", key))
+            fixture.catalog.snapshot().entries.single { it.type == AccountType.OLLAMA_CLOUD }
+        }
+        fixture.installActivity()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            try {
+                awaitNavigation("Ollama Usage has two quota charts and a purchased balance") {
+                    compose.onAllNodesWithTag("ollama-current-WEEKLY-plot").fetchSemanticsNodes().size == 1
+                }
+                assertUsageTileOrder("ollama-current-SESSION-card", "ollama-current-WEEKLY-card", "ollama-purchased-credits")
+                compose.onNodeWithTag("ollama-current-SESSION-plot").assertExists()
+                compose.onNodeWithTag("ollama-current-SESSION-percent").assertTextEquals("70% used")
+                compose.onNodeWithTag("ollama-current-WEEKLY-percent").assertTextEquals("60% used")
+                compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 3.5 USD")
+                compose.onNodeWithTag("banked-disclosure").assertDoesNotExist()
+                assertDashboardRefreshAction(compose, enabled = true)
+                assertEquals(1, ollamaReads.get())
+                assertNoReads()
+
+                pullDashboardRefresh(compose)
+                awaitNavigation("the Ollama manual request is held and its indicator is shown") {
+                    ollamaReads.get() == 2 && compose.onAllNodesWithTag("dashboard-refresh-indicator").fetchSemanticsNodes().size == 1
+                }
+                assertDashboardRefreshIndicator(compose)
+                click("account-picker"); click(pick(fixture.a)); awaitSelected(fixture.a)
+                awaitNavigation("Codex charts replace Ollama while its request is still held") {
+                    compose.onAllNodesWithTag("history-chart-five-hour").fetchSemanticsNodes().size == 1 &&
+                        compose.onAllNodesWithTag("history-chart-weekly").fetchSemanticsNodes().size == 1
+                }
+                assertTrue(owner.ollamaUsage.value[ollama.storage]?.refreshing == true)
+                assertSelectedCodexTiles()
+                assertDashboardRefreshAction(compose, enabled = true)
+                assertEquals(2, ollamaReads.get())
+                assertPair(fixture.aTransport, 1L)
+            } finally {
+                release.complete(Unit)
+            }
+            awaitNavigation("the former selection settles its monthly response") {
+                owner.ollamaUsage.value[ollama.storage]?.read?.success?.balance is OllamaBalance.Monthly
+            }
+            assertSelectedCodexTiles()
+            click("account-picker"); click(pick(ollama))
+            awaitNavigation("only the reselected Ollama account shows its monthly allowance and purchased credits") {
+                compose.onAllNodesWithText("Included monthly quota").fetchSemanticsNodes().size == 1 &&
+                    compose.onAllNodesWithTag("dashboard-refresh-indicator").fetchSemanticsNodes().isEmpty()
+            }
+            compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 11.5 USD")
+            compose.onNodeWithTag("ollama-current-SESSION-card").assertDoesNotExist()
+            compose.onNodeWithTag("ollama-current-WEEKLY-card").assertDoesNotExist()
+            compose.onNodeWithTag("banked-disclosure").assertDoesNotExist()
+            assertEquals(2, ollamaReads.get())
+            assertPair(fixture.aTransport, 1L)
+        }
+    }
+
+    private fun assertSelectedCodexTiles() {
+        assertUsageTileOrder("dashboard-FIVE_HOUR", "dashboard-WEEKLY", "banked-disclosure")
+        compose.onNodeWithTag("live-five-hour-percent").assertTextEquals("12% used")
+        compose.onAllNodes(hasTestTag("ollama-usage") or hasTestTag("ollama-current-SESSION-card") or
+            hasTestTag("ollama-current-WEEKLY-card") or hasTestTag("ollama-purchased-credits")).assertCountEquals(0)
+        compose.onNodeWithTag("dashboard-refresh-indicator").assertDoesNotExist()
+    }
+
+    private fun assertUsageTileOrder(first: String, second: String, third: String) {
+        val positions = listOf(first, second, third).map { compose.onNodeWithTag(it).fetchSemanticsNode().positionInRoot.y }
+        assertTrue("Usage tile order: $positions", positions.zipWithNext().all { (above, below) -> above < below })
     }
 
     private fun dashboardRefreshAction(): () -> Boolean {
@@ -259,9 +347,10 @@ class AccountsNavigationTest {
     }
 
     private fun awaitNavigation(label: String, predicate: () -> Boolean) {
-        try { compose.waitUntil(8_000) { predicate() } }
+        try { compose.waitUntil(label, 8_000, condition = predicate) }
         catch (failure: ComposeTimeoutException) {
-            throw AssertionError("$label: selected=${fixture.catalog.snapshot().selected}, last=${fixture.owner.dashboard().value?.controller?.state?.value}", failure)
+            throw AssertionError("$label: selected=${fixture.catalog.snapshot().selected}, " +
+                "Codex=${fixture.owner.dashboard().value?.controller?.state?.value}, Ollama=${fixture.owner.ollamaUsage.value}", failure)
         }
     }
 
