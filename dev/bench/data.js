@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797370000703,
+  "lastUpdate": 1797370003610,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -9953,6 +9953,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/278d9bcadd35c440f0522e6dbf0ee32d0a454377"
         },
         "date": 1797283369310,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "0598227d3786f8b23fb3646c517d473293bb19ff",
+          "message": "refactor: render Usage with shared tiles (#340)",
+          "timestamp": "2026-12-16T00:26:07+03:00",
+          "tree_id": "cf0ca9235d7bc558362c6de2a96f579f313e65c9",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/0598227d3786f8b23fb3646c517d473293bb19ff"
+        },
+        "date": 1797370003188,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
