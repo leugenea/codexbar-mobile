@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797370003610,
+  "lastUpdate": 1797402562429,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -4997,6 +4997,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin CCN > 10",
             "value": 25,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "72aad219151aa7cc5adbc7630693fcd01e076de7",
+          "message": "Build percentage quota tiles through one shared path\n\nUse one builder for Codex and Ollama Cloud percentage tiles, charts, and pace. Keep provider normalization and refresh ownership unchanged.\n\nStabilize the existing Android Back test by waiting for activity focus between key events.\n\nPart of #341.",
+          "timestamp": "2026-12-16T09:28:52+03:00",
+          "tree_id": "42ce699dccecf909b1920eba52446adc3e0fef65",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/72aad219151aa7cc5adbc7630693fcd01e076de7"
+        },
+        "date": 1797402562049,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 16.18492945395518,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 24,
             "unit": "functions"
           }
         ]
