@@ -1,6 +1,5 @@
 package io.github.leugenea.codexbarmobile
 
-import io.github.leugenea.codexbarmobile.history.EvenDistribution
 import io.github.leugenea.codexbarmobile.history.HistoryPlotCoordinates
 import io.github.leugenea.codexbarmobile.history.HistoryPlotDomain
 import io.github.leugenea.codexbarmobile.history.PlotPosition
@@ -10,6 +9,7 @@ import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
 import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
 import java.math.BigDecimal
+import java.time.Instant
 import kotlin.math.pow
 
 internal sealed interface OllamaHistoryView {
@@ -102,31 +102,58 @@ internal fun singleOllamaQuotaPlot(metric: OllamaMetric, observation: OllamaObse
     plot(metric, listOf(observation), PlotTimeDomain(observation.observedAt, observation.observedAt))
 
 /** Use adjacent same-reset measurements only, without turning a gap or another reset into a point. */
-internal fun currentOllamaPlot(metric: OllamaMetric, pace: OllamaQuotaPace, current: OllamaObservation,
-    saved: List<OllamaObservation>): OllamaHistoryPlot {
+internal fun currentOllamaQuotaHistory(metric: OllamaMetric, window: PlotTimeDomain?, current: OllamaObservation,
+    saved: List<OllamaObservation>): QuotaChartFacts {
+    val time = window ?: PlotTimeDomain(current.observedAt, current.observedAt)
+    val observations = if (window == null) listOf(current) else withCurrent(metric, current, saved, window.last)
+    // Keep masked rows in place: a missing measurement or another reset breaks the run.
+    val values = observations.map { row ->
+        metric.value(row.balance)?.takeIf {
+            window == null || (metric.window(row.balance)?.resetsAt == window.last && row.observedAt in window.first..current.observedAt)
+        }
+    }
+    val points = plottedPoints(metric, observations, values, time, BigDecimal.valueOf(100), negative = false)
+    val runs = ollamaRuns(metric, observations, points)
+    val trendPoints = if (window == null) emptyList() else points.filterIndexed { index, _ ->
+        values[index]?.let(::ollamaPacePercent) != null
+    }.filterNotNull()
+    val reference = if (window == null) emptyList() else listOf(ollamaNominalLine(window))
+    return QuotaChartFacts(time, runs, reference, trendPoints, truncateToHour = false,
+        measuredOnly = R.string.ollama_chart_measured_only, measuredWithReference = R.string.ollama_chart_measured_with_reference)
+}
+
+private fun withCurrent(metric: OllamaMetric, current: OllamaObservation, saved: List<OllamaObservation>,
+    resetAt: Instant): List<OllamaObservation> {
     val last = saved.lastOrNull()
-    val measured = metric.value(current.balance)
-    val observations = if (last != null && last.observedAt == current.observedAt &&
-        metric.window(last.balance)?.resetsAt == pace.time.last && metric.value(last.balance) == measured) saved
+    return if (last != null && last.observedAt == current.observedAt &&
+        metric.window(last.balance)?.resetsAt == resetAt && metric.value(last.balance) == metric.value(current.balance)) saved
         else saved + current
-    val chart = checkNotNull(plot(metric, observations, pace.time, fitTrend = true) {
-        metric.window(it.balance)?.resetsAt == pace.time.last && it.observedAt in pace.time.first..current.observedAt
-    })
-    val domain = HistoryPlotDomain(pace.time, HistoryPlotCoordinates.percent)
-    val start = HistoryPlotCoordinates.position(domain, pace.time.first, BigDecimal.ZERO) as PlotPosition.Available
-    val reset = HistoryPlotCoordinates.position(domain, pace.time.last, BigDecimal.valueOf(100)) as PlotPosition.Available
-    return chart.copy(drawing = chart.drawing.copy(nominal = listOf(HistoryChartLine(start, reset))))
+}
+
+private fun ollamaNominalLine(time: PlotTimeDomain): HistoryChartLine {
+    val domain = HistoryPlotDomain(time, HistoryPlotCoordinates.percent)
+    val start = HistoryPlotCoordinates.position(domain, time.first, BigDecimal.ZERO) as PlotPosition.Available
+    val reset = HistoryPlotCoordinates.position(domain, time.last, BigDecimal.valueOf(100)) as PlotPosition.Available
+    return HistoryChartLine(start, reset)
 }
 
 private fun plot(metric: OllamaMetric, observations: List<OllamaObservation>, time: PlotTimeDomain,
-    fitTrend: Boolean = false, includes: (OllamaObservation) -> Boolean = { true }): OllamaHistoryPlot? {
+    includes: (OllamaObservation) -> Boolean = { true }): OllamaHistoryPlot? {
     val values = observations.map { if (includes(it)) metric.value(it.balance) else null }
     val known = values.filterNotNull()
     if (known.isEmpty()) return null
     val negative = !metric.percent && known.any { it.signum() < 0 }
     val extent = if (metric.percent) BigDecimal.valueOf(100) else
         known.maxOf { it.abs() }.takeUnless { it.signum() == 0 } ?: BigDecimal.ONE
-    val points = values.mapIndexed { index, value ->
+    val points = plottedPoints(metric, observations, values, time, extent, negative)
+    val runs = ollamaRuns(metric, observations, points)
+    return OllamaHistoryPlot(metric, time, extent, if (negative) extent.negate() else BigDecimal.ZERO,
+        historyChartDrawing(runs, emptyList(), trendPoints = emptyList()))
+}
+
+private fun plottedPoints(metric: OllamaMetric, observations: List<OllamaObservation>, values: List<BigDecimal?>,
+    time: PlotTimeDomain, extent: BigDecimal, negative: Boolean): List<PlotPosition.Available?> =
+    values.mapIndexed { index, value ->
         value?.let {
             val amount = if (metric.percent) ollamaUsedPercent(it) else it
             val ratio = amount.ratioTo(extent)
@@ -134,19 +161,17 @@ private fun plot(metric: OllamaMetric, observations: List<OllamaObservation>, ti
                 if (negative) (ratio + 1) / 2 else ratio, PlotRenderDetail.APPROXIMATE)
         }
     }
-    val edges = (0 until points.lastIndex).map { index ->
-        val first = points[index]
-        val last = points[index + 1]
-        if (first != null && last != null && metric.connects(observations[index], observations[index + 1])) {
-            HistoryChartLine(first, last)
-        } else null
+
+private fun ollamaRuns(metric: OllamaMetric, observations: List<OllamaObservation>,
+    points: List<PlotPosition.Available?>): List<List<PlotPosition.Available>> = buildList<MutableList<PlotPosition.Available>> {
+    points.forEachIndexed { index, point ->
+        if (point != null) {
+            if (points.getOrNull(index - 1) == null || !metric.connects(observations[index - 1], observations[index])) {
+                add(mutableListOf())
+            }
+            last().add(point)
+        }
     }
-    val isolated = points.filterIndexed { index, _ -> edges.getOrNull(index - 1) == null && edges.getOrNull(index) == null }
-    val trend = if (fitTrend) historyTrend(points.filterIndexed { index, _ ->
-        values[index]?.let { it.isInPercentRange() && EvenDistribution.fitsDecimalCapacity(it) } == true
-    }.filterNotNull()) else null
-    return OllamaHistoryPlot(metric, time, extent, if (negative) extent.negate() else BigDecimal.ZERO,
-        HistoryChartDrawing(points.filterNotNull(), edges.filterNotNull(), emptyList(), isolated.filterNotNull(), trend))
 }
 
 /** Normalize mantissas before converting geometry, including decimals with extreme exponents. */

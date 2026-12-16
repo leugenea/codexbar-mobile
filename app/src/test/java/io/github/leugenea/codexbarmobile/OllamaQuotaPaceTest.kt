@@ -72,22 +72,22 @@ class OllamaQuotaPaceTest {
         val saved = listOf(point(-110, "99", 302_400), point(-100, "10", 302_000), point(-90, "95", 302_400),
             point(-80, null, 302_400), point(-70, "85", 302_400), point(-60, "80", 302_400), latest)
         val pace = requireNotNull(ollamaQuotaPace(metric, latest.balance, observed, observed))
-        val chart = currentOllamaPlot(metric, pace, latest, saved)
-        assertEquals(5, chart.drawing.observations.size)
-        assertEquals(2, chart.drawing.measured.size)
-        assertEquals(2, chart.drawing.isolated.size)
-        assertEquals(0.25, chart.drawing.observations.last().y, 0.0)
-        val line = chart.drawing.nominal.single()
+        val chart = requireNotNull(quotaChartDrawing(currentOllamaQuotaHistory(metric, pace.time, latest, saved)))
+        assertEquals(5, chart.observations.size)
+        assertEquals(2, chart.measured.size)
+        assertEquals(2, chart.isolated.size)
+        assertEquals(0.25, chart.observations.last().y, 0.0)
+        val line = chart.nominal.single()
         assertEquals(listOf(0.0, 0.0, 1.0, 1.0), listOf(line.start.x, line.start.y, line.end.x, line.end.y))
-        assertEquals(historyTrend(chart.drawing.observations), chart.drawing.trend)
-        assertNotNull(chart.drawing.trend)
+        assertEquals(historyTrend(chart.observations), chart.trend)
+        assertNotNull(chart.trend)
 
-        val differentReset = currentOllamaPlot(metric, pace, latest, listOf(saved[1]))
-        assertEquals(1, differentReset.drawing.observations.size)
-        assertEquals(1, differentReset.drawing.isolated.size)
-        assertTrue(differentReset.drawing.measured.isEmpty())
-        assertEquals(line, differentReset.drawing.nominal.single())
-        assertNull(differentReset.drawing.trend)
+        val differentReset = requireNotNull(quotaChartDrawing(currentOllamaQuotaHistory(metric, pace.time, latest, listOf(saved[1]))))
+        assertEquals(1, differentReset.observations.size)
+        assertEquals(1, differentReset.isolated.size)
+        assertTrue(differentReset.measured.isEmpty())
+        assertEquals(line, differentReset.nominal.single())
+        assertNull(differentReset.trend)
 
         val history = projectOllamaHistory(OllamaHistoryRead.Ready(saved)) as OllamaHistoryView.Ready
         assertEquals(saved.first().observedAt, history.charts.single().time.first)
@@ -97,7 +97,7 @@ class OllamaQuotaPaceTest {
 
         val savedWindow = requireNotNull(savedOllamaQuotaPlot(metric, saved))
         assertEquals(pace.time, savedWindow.time)
-        assertEquals(chart.drawing.observations, savedWindow.drawing.observations)
+        assertEquals(chart.observations, savedWindow.drawing.observations)
         assertTrue(savedWindow.drawing.nominal.isEmpty())
         assertNull(savedWindow.drawing.trend)
     }
@@ -111,17 +111,17 @@ class OllamaQuotaPaceTest {
         val earlier = point(-4_500, "35", 9_000)
         val unknown = point(-3_600, null, 9_000)
         val invalid = listOf(point(-9_001, "0", 9_000), point(1, "100", 9_000), point(-600, "0", 8_000), point(-300, "10", null))
-        val chart = currentOllamaPlot(metric, pace, current, listOf(earlier, unknown) + invalid)
-        assertEquals(listOf(0.25, 0.5), chart.drawing.observations.map { it.x })
-        assertTrue(chart.drawing.measured.isEmpty())
-        assertEquals(chart.drawing.observations, chart.drawing.isolated)
-        val trend = requireNotNull(chart.drawing.trend)
+        val chart = requireNotNull(quotaChartDrawing(currentOllamaQuotaHistory(metric, pace.time, current, listOf(earlier, unknown) + invalid)))
+        assertEquals(listOf(0.25, 0.5), chart.observations.map { it.x })
+        assertTrue(chart.measured.isEmpty())
+        assertEquals(chart.observations, chart.isolated)
+        val trend = requireNotNull(chart.trend)
         assertEquals(0.55, trend.start.y, 1e-12)
         assertEquals(0.95, trend.end.y, 1e-12)
 
-        val sameTime = currentOllamaPlot(metric, pace, current, listOf(point(0, "22", 9_000)))
-        assertEquals(2, sameTime.drawing.observations.size)
-        assertNull(sameTime.drawing.trend)
+        val sameTime = requireNotNull(quotaChartDrawing(currentOllamaQuotaHistory(metric, pace.time, current, listOf(point(0, "22", 9_000)))))
+        assertEquals(2, sameTime.observations.size)
+        assertNull(sameTime.trend)
 
         val unkeyed = requireNotNull(singleOllamaQuotaPlot(metric, point(0, "25", null)))
         assertEquals(t, unkeyed.time.first)
@@ -129,6 +129,25 @@ class OllamaQuotaPaceTest {
         assertEquals(0.75, unkeyed.drawing.isolated.single().y, 0.0)
         assertTrue(unkeyed.drawing.nominal.isEmpty())
         assertNull(unkeyed.drawing.trend)
+    }
+
+    @Test fun staleQuotaDrawsOnlyItsOwnMeasurementAndNeverFillsAMissingOneFromHistory() {
+        val metric = OllamaMetric.SESSION
+        val sample = OllamaObservation(t, OllamaBalance.Legacy(window("25", 9_000), null, null))
+        val saved = listOf(OllamaObservation(t.minusSeconds(60), OllamaBalance.Legacy(window("50", 9_000), null, null)))
+        val now = observed.copy(wall = t.plusSeconds(900), monotonicMillis = observed.monotonicMillis + UsageRefresh.STALE_MILLIS)
+        val pace = ollamaQuotaPace(metric, sample.balance, observed, now)
+        assertNull(pace)
+        val history = currentOllamaQuotaHistory(metric, pace?.time, sample, saved)
+        val drawing = requireNotNull(quotaChartDrawing(history))
+        assertEquals(t, history.time?.first)
+        assertEquals(t, history.time?.last)
+        assertEquals(0.75, drawing.isolated.single().y, 0.0)
+        assertTrue(drawing.measured.isEmpty())
+        assertTrue(drawing.nominal.isEmpty())
+        assertNull(drawing.trend)
+        val unknown = OllamaObservation(sample.observedAt, OllamaBalance.Legacy(window(null, 9_000), null, null))
+        assertNull(quotaChartDrawing(currentOllamaQuotaHistory(metric, null, unknown, saved)))
     }
 
     private fun pace(window: OllamaBalance.Window?, now: TransportTime = observed) =

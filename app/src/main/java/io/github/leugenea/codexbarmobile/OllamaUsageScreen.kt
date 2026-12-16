@@ -78,8 +78,8 @@ private fun ollamaTiles(shown: OllamaObservation?, observed: TransportTime?, now
     val balance = shown?.balance
     when (balance) {
         is OllamaBalance.Legacy -> {
-            add(ollamaQuota(OllamaMetric.SESSION, shown, balance, observed, now, saved, time))
-            add(ollamaQuota(OllamaMetric.WEEKLY, shown, balance, observed, now, saved, time))
+            add(percentageQuotaTile(ollamaQuotaFacts(OllamaMetric.SESSION, shown, observed, now, saved, time), time))
+            add(percentageQuotaTile(ollamaQuotaFacts(OllamaMetric.WEEKLY, shown, observed, now, saved, time), time))
         }
         is OllamaBalance.Monthly -> add(UsageTile.MonthlyAllowance(balance.includedBalanceUsd, balance.includedAllowanceUsd,
             balance.periodFromInclusive, balance.periodUntilExclusive))
@@ -124,29 +124,19 @@ internal fun ollamaQuotaClock(owner: AccountRuntimeOwner, state: OllamaUsage?): 
 }
 
 @Composable
-private fun ollamaQuota(metric: OllamaMetric, sample: OllamaObservation, balance: OllamaBalance.Legacy, observed: TransportTime?,
-    now: TransportTime?, saved: List<OllamaObservation>, time: PhoneTimeConfiguration): UsageTile.Percentage {
-    val window = metric.window(balance)
-    val pace = if (observed != null && now != null) ollamaQuotaPace(metric, balance, observed, now) else null
-    val plot = remember(metric, sample, pace, saved) {
-        if (pace != null) currentOllamaPlot(metric, pace, sample, saved) else singleOllamaQuotaPlot(metric, sample)
-    }
+private fun ollamaQuotaFacts(metric: OllamaMetric, sample: OllamaObservation, observed: TransportTime?,
+    now: TransportTime?, saved: List<OllamaObservation>, time: PhoneTimeConfiguration): PercentageQuotaFacts {
+    val window = metric.window(sample.balance)
+    val pace = now?.let { ollamaQuotaPace(metric, sample.balance, observed, it) }
+    val history = remember(metric, sample, pace?.time, saved) { currentOllamaQuotaHistory(metric, pace?.time, sample, saved) }
     // The status banner owns monotonic staleness. Reset presentation must still flag wall-clock rollback.
     val reset = if (observed == null) null else window?.resetsAt?.let {
         TimePresentation.present(Field(Knowledge.KNOWN, it), TimeKind.PERIODIC_RESET, observed.wall,
             now?.takeIf { it.monotonicMillis >= observed.monotonicMillis }?.wall, time.zone, time.locale)
     }
-    val used = window?.remainingPercent?.let(::ollamaUsedPercent)
+    val used = pace?.usedPercent ?: window?.remainingPercent?.let(::ollamaUsedPercent)
     val tag = "ollama-current-${metric.name}"
     val title = if (metric == OllamaMetric.SESSION) R.string.live_five_hour else R.string.live_weekly
-    val chart = plot?.let {
-        val legend = when {
-            it.drawing.trend != null -> R.string.history_chart_legend
-            it.drawing.nominal.isNotEmpty() -> R.string.ollama_chart_measured_with_reference
-            else -> R.string.ollama_chart_measured_only
-        }
-        UsageChart(it.drawing, it.time, legend, truncateToHour = false)
-    }
-    val notice = if (chart == null) UsageMessage(R.string.dashboard_no_history, "$tag-no-info") else null
-    return UsageTile.Percentage(title, used, reset, pace?.let { compactPaceLabel(it.delta, time) }, "$tag-card", tag, tag, chart, notice)
+    return PercentageQuotaFacts(title, used, reset, "$tag-card", tag, tag, history, pace, chartNotice = null,
+        noChartNotice = UsageMessage(R.string.dashboard_no_history, "$tag-no-info"))
 }
