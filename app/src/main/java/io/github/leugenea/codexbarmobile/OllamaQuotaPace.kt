@@ -8,8 +8,6 @@ import java.math.BigDecimal
 import java.math.MathContext
 import java.time.Instant
 
-internal data class OllamaQuotaPace(val time: PlotTimeDomain, val usedPercent: BigDecimal, val delta: BigDecimal)
-
 /** Use exact subtraction when bounded; never expand an unbounded-scale provider decimal. */
 internal fun ollamaUsedPercent(remaining: BigDecimal): BigDecimal = BigDecimal.valueOf(100).subtract(
     if (remaining.signum() == 0) BigDecimal.ZERO else remaining,
@@ -30,16 +28,16 @@ internal fun ollamaQuotaWindow(metric: OllamaMetric, reset: Instant?): PlotTimeD
 
 /** Freshness and rollover govern visibility; elapsed quota always uses the actual observation instant. */
 internal fun ollamaQuotaPace(metric: OllamaMetric, balance: OllamaBalance, observed: TransportTime?,
-    now: TransportTime): OllamaQuotaPace? {
+    now: TransportTime): QuotaPaceFacts.Observed? {
     if (observed == null || now.wall < observed.wall) return null
     // Both counters are nonnegative. Rebasing preserves elapsed age even at Long.MAX_VALUE.
     if (!isMonotonicFresh(now.monotonicMillis - observed.monotonicMillis, 0, UsageRefresh.STALE_MILLIS)) return null
     val window = metric.window(balance) ?: return null
     val time = ollamaQuotaWindow(metric, window.resetsAt) ?: return null
     if (observed.wall < time.first || now.wall >= time.last) return null
-    val remaining = window.remainingPercent?.takeIf { it.isInPercentRange() && EvenDistribution.fitsDecimalCapacity(it) }
-        ?: return null
-    val used = ollamaUsedPercent(remaining)
-    val baseline = EvenDistribution.percentBetween(time.first, time.last, observed.wall)
-    return OllamaQuotaPace(time, used, EvenDistribution.delta(used, baseline))
+    val remaining = window.remainingPercent?.let(::ollamaPacePercent) ?: return null
+    return QuotaPaceFacts.Observed(time, ollamaUsedPercent(remaining), observed.wall)
 }
+
+internal fun ollamaPacePercent(remaining: BigDecimal): BigDecimal? =
+    remaining.takeIf { it.isInPercentRange() && EvenDistribution.fitsDecimalCapacity(it) }

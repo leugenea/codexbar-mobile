@@ -15,15 +15,25 @@ internal data class HistoryChartDrawing(
  * Runs retain provenance, not paint breaks. A lone observation gets a line-width tick.
  * Reference endpoints never become observations. No cross-snapshot cache lives here.
  */
-internal fun historyChartDrawing(series: HistoryPlotSeries): HistoryChartDrawing {
-    val observations = series.segments.flatMap { it.points }.sortedBy { it.source.observedAt }
-        .map { chartPosition(it.position) }
+internal fun historyChartDrawing(series: HistoryPlotSeries): HistoryChartDrawing =
+    historyChartDrawing(continuousChartRuns(series), historyReferenceLines(series))
+
+internal fun continuousChartRuns(series: HistoryPlotSeries): List<List<PlotPosition.Available>> =
+    listOf(series.segments.flatMap { it.points }.sortedBy { it.source.observedAt }.map { chartPosition(it.position) })
+
+internal fun historyReferenceLines(series: HistoryPlotSeries): List<HistoryChartLine> =
+    series.references.map { HistoryChartLine(chartPosition(it.start), chartPosition(it.end)) }
+
+/** Each supplied run is contiguous for painting. Trend eligibility is independent of line breaks. */
+internal fun historyChartDrawing(runs: List<List<PlotPosition.Available>>, nominal: List<HistoryChartLine>,
+    trendPoints: List<PlotPosition.Available>? = null): HistoryChartDrawing {
+    val observations = if (runs.size == 1) runs.single() else runs.flatten()
     return HistoryChartDrawing(
         observations,
-        observations.zipWithNext { first, last -> HistoryChartLine(first, last) },
-        series.references.map { HistoryChartLine(chartPosition(it.start), chartPosition(it.end)) },
-        if (observations.size == 1) observations else emptyList(),
-        historyTrend(observations),
+        runs.flatMap { it.zipWithNext(::HistoryChartLine) },
+        nominal,
+        runs.mapNotNull { it.singleOrNull() },
+        historyTrend(trendPoints ?: observations),
     )
 }
 

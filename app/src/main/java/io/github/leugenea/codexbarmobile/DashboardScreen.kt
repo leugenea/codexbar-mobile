@@ -19,8 +19,8 @@ internal fun codexUsage(state: ConnectionState, openAccountSettings: () -> Unit,
         observer?.dashboardProjected(selection, usage)
         observer?.projectedCurrent(source, five, weekly, state.refresh.evaluatedAt)
     }
-    val fiveHourTile = codexQuota(usage.windows[0], five, WindowKind.FIVE_HOUR, time, usage.observation)
-    val weeklyTile = codexQuota(usage.windows[1], weekly, WindowKind.WEEKLY, time, usage.observation)
+    val fiveHourTile = percentageQuotaTile(codexQuotaFacts(usage.windows[0], five, WindowKind.FIVE_HOUR, usage.observation), time)
+    val weeklyTile = percentageQuotaTile(codexQuotaFacts(usage.windows[1], weekly, WindowKind.WEEKLY, usage.observation), time)
     val tiles = buildList {
         // The confirmed selection excludes the empty dashboard and uncommitted Add candidates.
         if (selection.id != null) add(UsageTile.BackgroundTip)
@@ -35,34 +35,46 @@ internal fun codexUsage(state: ConnectionState, openAccountSettings: () -> Unit,
 }
 
 @Composable
-private fun codexQuota(window: PresentedUsageWindow, display: HistoryGraphSnapshot, kind: WindowKind,
-    time: PhoneTimeConfiguration, observation: UsageObservation?): UsageTile.Percentage {
+private fun codexQuotaFacts(window: PresentedUsageWindow, display: HistoryGraphSnapshot, kind: WindowKind,
+    observation: UsageObservation?): PercentageQuotaFacts {
     val plot = remember { HistoryPlotCache() }.project(display)
     val series = if (kind == WindowKind.FIVE_HOUR) plot.fiveHour else plot.weekly
     val chartTag = if (kind == WindowKind.FIVE_HOUR) "history-chart-five-hour" else "history-chart-weekly"
-    val chart = if (remember(series) { DashboardPresentation.hasChart(series) }) codexQuotaChart(series, display, chartTag) else null
-    val pace = chart?.let { compactHistoryPaceLabel(DashboardPresentation.paceComparison(display, observation, kind), time) }
-    val notice = if (chart != null) {
-        DashboardPresentation.windowWarning(window.status, window.malformed)?.let {
-            UsageMessage(it, "dashboard-window-warning-${kind.name}", error = true)
-        }
-    } else UsageMessage(DashboardPresentation.noInformation(display, window.status, window.malformed), "dashboard-no-info-${kind.name}")
-    return UsageTile.Percentage(window.labelResource, window.percent, window.reset, pace, "dashboard-${kind.name}", window.tag,
-        chartTag, chart, notice)
+    val history = remember(series) {
+        if (DashboardPresentation.hasChart(series)) {
+            QuotaChartFacts(series.measuredDomain?.time, continuousChartRuns(series), historyReferenceLines(series))
+        } else null
+    }
+    val chartWarning = DashboardPresentation.windowWarning(window.status, window.malformed)?.let {
+        UsageMessage(it, "dashboard-window-warning-${kind.name}", error = true)
+    }
+    val noChart = UsageMessage(DashboardPresentation.noInformation(display, window.status, window.malformed), "dashboard-no-info-${kind.name}")
+    val pace = history?.let { codexPaceFacts(DashboardPresentation.paceComparison(display, observation, kind)) }
+    return PercentageQuotaFacts(window.labelResource, window.percent, window.reset, "dashboard-${kind.name}", window.tag,
+        chartTag, history, pace, chartWarning, noChart, history?.let { codexChartNotes(series, display, chartTag) }.orEmpty())
 }
 
 @Composable
-private fun codexQuotaChart(series: HistoryPlotSeries, display: HistoryGraphSnapshot, chartTag: String): UsageChart {
-    val drawing = remember(series) { historyChartDrawing(series) }
+private fun codexChartNotes(series: HistoryPlotSeries, display: HistoryGraphSnapshot, chartTag: String): List<UsageMessage> {
     val unavailableGeometry = remember(series) { series.samples.any { it.measured?.position is PlotPosition.Unavailable } }
     val underflow = remember(series) {
         series.samples.any { (it.measured?.position as? PlotPosition.Available)?.detail == PlotRenderDetail.NONZERO_UNDERFLOW }
     }
 
-    val notes = buildList {
+    return buildList {
         if (display.problem != null) add(UsageMessage(R.string.dashboard_history_warning, "$chartTag-warning"))
         if (unavailableGeometry) add(UsageMessage(R.string.dashboard_geometry_warning))
         if (underflow) add(UsageMessage(R.string.history_chart_underflow))
     }
-    return UsageChart(drawing, series.measuredDomain?.time, R.string.history_chart_legend, notes = notes)
+}
+
+private fun codexPaceFacts(comparison: UsedComparison?): QuotaPaceFacts = when (comparison) {
+    null -> QuotaPaceFacts.Unavailable()
+    is UsedComparison.Available -> QuotaPaceFacts.Observed(
+        PlotTimeDomain(comparison.reference.nominalStartAt, comparison.reference.window.resetAt),
+        comparison.point.usedPercent, comparison.point.observedAt, delta = comparison.deltaPercentagePoints)
+    is UsedComparison.Unavailable -> QuotaPaceFacts.Unavailable(historyStateResource(when (val reason = comparison.reason) {
+        is DistributionUnavailable.Ineligible -> reason.eligibility
+        is DistributionUnavailable.InvalidFact -> reason
+    }))
 }

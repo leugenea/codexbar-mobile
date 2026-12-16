@@ -374,6 +374,10 @@ class AccountsNavigationTest {
             compose.onNodeWithTag("add-open-browser").assertDoesNotExist()
             pressBack()
             compose.onNodeWithTag("accounts-screen").assertIsDisplayed()
+            awaitNavigation("Back dismisses the Add account dialog") {
+                compose.onAllNodesWithTag("add-account-dialog").fetchSemanticsNodes().isEmpty()
+            }
+            awaitActivityBackTarget(scenario)
             pressBack()
             compose.onNodeWithTag("dashboard").assertExists()
             assertAccountPickerAbsent(compose)
@@ -927,7 +931,7 @@ class AccountsNavigationTest {
                 focused && imeVisible == false
             }
         } catch (failure: ComposeTimeoutException) {
-            throw AssertionError("Settings window did not regain Back after rename: focused=$focused, imeVisible=$imeVisible", failure)
+            throw AssertionError("Activity window is not ready for Back: focused=$focused, imeVisible=$imeVisible", failure)
         }
     }
     private fun submit(alias: String) {
