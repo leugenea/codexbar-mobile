@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797402564840,
+  "lastUpdate": 1797490708016,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -5026,6 +5026,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 16.18492945395518,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 24,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "2e817875fbd147942f60a87cd12a3ddd16f311e4",
+          "message": "Share Usage status and freshness presentation\n\nUse one presentation path for equivalent loading, staleness and read failure in Codex and Ollama Cloud. Keep eligible observations, original timestamps and provider-specific provenance.\n\nPart of #342.",
+          "timestamp": "2026-12-17T09:57:57+03:00",
+          "tree_id": "81c0f621acbc3a13cf8b9c80520e88570997e701",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/2e817875fbd147942f60a87cd12a3ddd16f311e4"
+        },
+        "date": 1797490707118,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 16.21632938626723,
             "unit": "%"
           },
           {
