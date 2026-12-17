@@ -205,6 +205,23 @@ class UsagePresentationTest {
         assertEquals(UsageScreenStatus.STALE, stale.status)
     }
 
+    @Test fun heldRefreshAndTransientFailureKeepTheOriginalFreshObservation() {
+        val accepted = observation()
+        val refresh = refresh(accepted)
+        val loading = present(ConnectionState(ConnectionPhase.READING, refresh = refresh.copy(refreshing = true)))
+        assertEquals(UsageScreenStatus.CURRENT, loading.status)
+        assertTrue(loading.refreshing)
+        assertSame(accepted, loading.observation)
+
+        val attempt = EndpointObservation(ReadOperation.USAGE, observedAt = NOW.plusSeconds(60), error = ReadError.TRANSIENT)
+        val failed = present(ConnectionState(ConnectionPhase.OBSERVED, refresh = refresh.copy(usage = refresh.usage.failed(attempt))))
+        assertEquals(UsageScreenStatus.ERROR, failed.status)
+        assertEquals(R.string.live_transient, failed.errorResource)
+        assertFalse(failed.stale)
+        assertSame(accepted, failed.observation)
+        assertEquals(NOW, failed.observation?.observedAt)
+    }
+
     @Test fun everyReadErrorHasExplicitCopyAndReauthorizationIsDistinct() {
         val expected = mapOf(
             ReadError.REAUTHORIZE to R.string.live_reauthorize, ReadError.FORBIDDEN to R.string.live_forbidden,

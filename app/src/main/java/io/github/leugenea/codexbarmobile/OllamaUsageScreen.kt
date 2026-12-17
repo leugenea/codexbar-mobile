@@ -31,44 +31,42 @@ internal fun ollamaUsage(state: OllamaUsage?, retiring: Boolean, now: TransportT
     val live = read?.success
     val saved = (history as? OllamaHistoryView.Ready)?.observations.orEmpty()
     val canShow = !retiring && state?.unauthorized != true && state?.storageFailure != true
-    // Choose a whole row in the store's insertion order. Do not recover individual missing fields.
-    val local = if (live == null) saved.lastOrNull()?.takeIf { canShow } else null
+    // A completed no-balance read also suppresses cold fallback and first-load copy.
+    // Cold fallback is the last whole row in insertion order, not a per-field merge.
+    val local = saved.lastOrNull().takeIf { canShow && live == null }
     val liveSample = remember(live) { live?.let { observed -> observed.balance?.let { OllamaObservation(observed.observedAt.wall, it) } } }
-    val shown = if (canShow) liveSample ?: local else null
-    val status = ollamaStatus(state, retiring, local, shown, now, canShow && liveSample != null)
+    val failure = (read?.attempt as? OllamaReadProblem.Provider)?.result
+    val display = presentUsageRead(liveSample.takeIf { canShow }, refreshing = state?.refreshing == true && live == null,
+        stale = now?.let { read?.isStaleAt(it.monotonicMillis) } == true, failed = failure != null, local = local)
+    val shown = display.observation
+    val status = ollamaStatus(state, retiring, display, local != null, failure)
     val writeFailed = shown === liveSample && read?.attempt == null && live?.historyWrite == OllamaHistoryWrite.UNAVAILABLE
     val tiles = if (retiring) emptyList() else ollamaTiles(shown, live?.observedAt, now, saved, time, writeFailed, history)
     return UsagePageContent("ollama-usage", time, status, tiles, refresh)
 }
 
-private fun ollamaStatus(state: OllamaUsage?, retiring: Boolean, local: OllamaObservation?, shown: OllamaObservation?,
-    now: TransportTime?, hasLiveSample: Boolean): UsageStatusContent {
-    val read = state?.read
-    val stale = hasLiveSample && now?.let { read?.isStaleAt(it.monotonicMillis) } == true
-    val failure = (read?.attempt as? OllamaReadProblem.Provider)?.let { ollamaFailure(it.result, saved = true) }
-    val status = ollamaStatusLabel(state, retiring, shown, stale, failure)
-    val timestamp = if (local == null) R.string.dashboard_updated else R.string.ollama_history_observed_at
+private fun ollamaStatus(state: OllamaUsage?, retiring: Boolean, display: PresentedUsageRead<OllamaObservation>,
+    local: Boolean, failure: OllamaBalanceResult?): UsageStatusContent {
+    val label = ollamaStatusLabel(state, retiring, display.status, failure)
+    val timestamp = if (local) R.string.ollama_history_observed_at else R.string.dashboard_updated
     val details = buildList {
-        if (local != null) add(UsageMessage(R.string.ollama_from_local_history, "ollama-from-local-history"))
-        if ((stale || (hasLiveSample && failure != null)) && status != R.string.dashboard_stale) {
+        if (local) add(UsageMessage(R.string.ollama_from_local_history, "ollama-from-local-history"))
+        // A failed read labels a retained live balance as last-known, even before its age threshold.
+        if (display.status == UsageScreenStatus.ERROR && !local && display.observation != null) {
             add(UsageMessage(R.string.dashboard_stale, "ollama-stale"))
         }
     }
-    return UsageStatusContent("ollama", status, shown?.observedAt, timestamp, details)
+    return UsageStatusContent("ollama", label, display.observation?.observedAt, timestamp, details)
 }
 
-private fun ollamaStatusLabel(state: OllamaUsage?, retiring: Boolean, shown: OllamaObservation?, stale: Boolean, failure: Int?): Int? {
-    val live = state?.read?.success
-    return when {
-        retiring -> R.string.ollama_removal_pending
-        state == null -> R.string.ollama_refresh_prompt
-        state.storageFailure -> R.string.ollama_key_unavailable
-        failure != null -> failure
-        live?.let { it.balance == null } == true -> R.string.ollama_balance_unavailable
-        stale -> DashboardPresentation.status(UsageScreenStatus.STALE)
-        state.refreshing && live == null && shown == null -> UsageScreenStatus.LOADING.labelResource
-        else -> null
-    }
+private fun ollamaStatusLabel(state: OllamaUsage?, retiring: Boolean, status: UsageScreenStatus, failure: OllamaBalanceResult?): Int? = when {
+    retiring -> R.string.ollama_removal_pending
+    state == null -> R.string.ollama_refresh_prompt
+    state.storageFailure -> R.string.ollama_key_unavailable
+    status == UsageScreenStatus.ERROR -> failure?.let { ollamaFailure(it, saved = true) }
+    status == UsageScreenStatus.UNAVAILABLE -> state.read.success?.let { R.string.ollama_balance_unavailable }
+    status == UsageScreenStatus.LOADING -> status.labelResource
+    else -> DashboardPresentation.status(status)
 }
 
 @Composable
