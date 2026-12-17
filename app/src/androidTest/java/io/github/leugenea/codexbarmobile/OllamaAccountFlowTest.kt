@@ -936,6 +936,7 @@ class OllamaAccountFlowTest {
             try {
                 awaitTag("dashboard-refresh-indicator")
                 awaitTag("ollama-from-local-history")
+                compose.onNodeWithTag("ollama-status").assertDoesNotExist()
                 compose.onNodeWithTag("ollama-from-local-history").assertTextEquals("From local history")
                 compose.onNodeWithTag("ollama-observed-at").assertTextEquals(originalLabel)
                 compose.onNodeWithText("Included monthly quota").assertExists()
@@ -952,6 +953,7 @@ class OllamaAccountFlowTest {
             status(R.string.ollama_read_failed)
             compose.onNodeWithTag("ollama-observed-at").assertTextEquals(originalLabel)
             compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 3.5 USD")
+            compose.onNodeWithTag("ollama-stale").assertDoesNotExist()
             assertNull(fixture.owner.ollamaUsage.value[first.storage]?.read?.success)
 
             reply = Reply(200, "{}")
@@ -1025,11 +1027,13 @@ class OllamaAccountFlowTest {
                     owner.ollamaUsage.value[first.storage]?.refreshing == false
                 }
                 compose.onNodeWithTag("ollama-current-SESSION-percent").assertTextEquals("38% used")
+                compose.onNodeWithTag("ollama-stale").assertDoesNotExist()
                 compose.onNodeWithText(fixture.context.getString(R.string.ollama_read_failed)).assertDoesNotExist()
             } finally { release.complete(Unit) }
             pick(first)
             awaitUi("deliberate return retries stale A without touching the fresh peer") { requests.toList() == listOf(1, 1, 2, 1, 1) }
             status(R.string.ollama_read_failed)
+            compose.onNodeWithTag("ollama-stale").assertTextEquals(fixture.context.getString(R.string.dashboard_stale))
             assertRetained()
             assertEquals(1, history(first.storage).size)
 

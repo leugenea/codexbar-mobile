@@ -17,6 +17,22 @@ internal enum class UsageScreenStatus(val labelResource: Int) {
     STALE(R.string.live_stale), ERROR(R.string.live_error), REAUTHORIZE(R.string.live_reauthorize),
 }
 
+internal class PresentedUsageRead<T>(val status: UsageScreenStatus, val observation: T?, val stale: Boolean)
+
+/** Inputs already belong to the visible account. Local history can fill the display, not the live read. */
+internal fun <T : Any> presentUsageRead(live: T?, refreshing: Boolean, stale: Boolean, failed: Boolean,
+    local: T? = null): PresentedUsageRead<T> {
+    val liveStale = live != null && stale
+    val status = when {
+        failed -> UsageScreenStatus.ERROR
+        liveStale -> UsageScreenStatus.STALE
+        live != null -> UsageScreenStatus.CURRENT
+        refreshing && local == null -> UsageScreenStatus.LOADING
+        else -> UsageScreenStatus.UNAVAILABLE
+    }
+    return PresentedUsageRead(status, live ?: local, liveStale)
+}
+
 internal enum class UsageWindowStatus(val labelResource: Int) {
     AVAILABLE(R.string.live_window_available), EXHAUSTED(R.string.live_exhausted),
     UNAVAILABLE(R.string.live_window_unavailable), MALFORMED(R.string.live_malformed),
@@ -54,32 +70,23 @@ internal object UsagePresentation {
         val refresh = state.refresh
         val connected = state.phase in connectedPhases
         // Never display retained facts under a disconnected/retired session.
-        val usage = if (connected) refresh.usage.success?.usage else null
         val error = if (connected) refresh.usage.attempt?.error else null
+        val refreshing = refreshing(state)
+        val read = presentUsageRead(refresh.usage.success?.usage.takeIf { connected }, refreshing, refresh.usage.stale, error != null)
+        val usage = read.observation
         val windows = listOf(
             window(usage?.fiveHour, R.string.live_five_hour, "live-five-hour", refresh, zone, locale),
             window(usage?.weekly, R.string.live_weekly, "live-weekly", refresh, zone, locale),
         )
         return PresentedUsage(
-            status(state, usage != null, error), refreshing(state),
-            refresh.usage.stale && usage != null,
+            phaseStatus(state) ?: if (error == ReadError.REAUTHORIZE) UsageScreenStatus.REAUTHORIZE else read.status,
+            refreshing, read.stale,
             error?.let(::errorResource), flag(usage?.allowed, R.string.live_allowed, R.string.live_not_allowed),
             flag(usage?.limitReached, R.string.live_limit_reached, R.string.live_limit_not_reached), windows,
             usage,
         )
     }
 
-    private fun status(state: ConnectionState, hasUsage: Boolean, error: ReadError?): UsageScreenStatus {
-        phaseStatus(state)?.let { return it }
-        return when {
-            error == ReadError.REAUTHORIZE -> UsageScreenStatus.REAUTHORIZE
-            error != null -> UsageScreenStatus.ERROR
-            state.refresh.refreshing && !hasUsage -> UsageScreenStatus.LOADING
-            !hasUsage -> UsageScreenStatus.UNAVAILABLE
-            state.refresh.usage.stale -> UsageScreenStatus.STALE
-            else -> UsageScreenStatus.CURRENT
-        }
-    }
 
     private fun phaseStatus(state: ConnectionState): UsageScreenStatus? = when (state.phase) {
         ConnectionPhase.REAUTH_REQUIRED -> UsageScreenStatus.REAUTHORIZE
