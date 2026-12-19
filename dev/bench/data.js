@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797490711268,
+  "lastUpdate": 1797668227261,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -5065,6 +5065,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin CCN > 10",
             "value": 24,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7e6ea9566fa1787f00998234279b267950c7840b",
+          "message": "Skip unused Ollama history chart projections on Usage\n\nFeed saved observations directly to Usage and build only the visible quota charts. Preserve account authority, history fallback, and import/export.\n\nPart of #345.",
+          "timestamp": "2026-12-19T11:16:35+03:00",
+          "tree_id": "33d2dd7f22009151f9bfe27c686d17ad509a5fa3",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/7e6ea9566fa1787f00998234279b267950c7840b"
+        },
+        "date": 1797668226493,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 15.975810534240772,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 23,
             "unit": "functions"
           }
         ]
