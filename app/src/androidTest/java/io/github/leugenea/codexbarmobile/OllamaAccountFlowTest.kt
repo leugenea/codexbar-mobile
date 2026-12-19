@@ -281,7 +281,9 @@ class OllamaAccountFlowTest {
             reply = Reply(200, MONTHLY)
             refreshFromAccessibility()
             compose.waitUntil(8_000) { compose.onAllNodesWithText("Included monthly quota").fetchSemanticsNodes().size == 1 }
-            assertEquals(listOf(OllamaMetric.INCLUDED_BALANCE, OllamaMetric.INCLUDED_ALLOWANCE), savedMetrics(history(first.storage)))
+            assertUsageCharts()
+            compose.onNodeWithText("Balance: 7.25 USD").assertExists()
+            compose.onNodeWithText("Allowance: 20 USD").assertExists()
             reply = Reply(401)
             refreshFromAccessibility()
             status(R.string.ollama_saved_unauthorized)
@@ -883,8 +885,6 @@ class OllamaAccountFlowTest {
             assertEquals(2, rows.size)
             assertEquals(BigDecimal("7.25"), (rows.first().balance as OllamaBalance.Monthly).includedBalanceUsd)
             assertEquals(BigDecimal("62.5"), (rows.last().balance as OllamaBalance.Legacy).session?.remainingPercent)
-            assertEquals(listOf(OllamaMetric.SESSION, OllamaMetric.INCLUDED_BALANCE, OllamaMetric.INCLUDED_ALLOWANCE,
-                OllamaMetric.PURCHASED), savedMetrics(rows))
             pick(second)
             status(R.string.ollama_read_failed)
             compose.onNodeWithTag("ollama-from-local-history").assertDoesNotExist()
@@ -918,13 +918,17 @@ class OllamaAccountFlowTest {
         val owner = fixture.start()
         val observed = fixture.aTransport.clock.now().wall.minusSeconds(3_600)
         val imported = OllamaObservation(observed, OllamaBalance.Monthly(BigDecimal("8.125"), null,
-            observed.minusSeconds(600), null, BigDecimal("3.5")))
+            observed.minusSeconds(600), null, BigDecimal("1E-2147483647")))
         val olderInsertion = OllamaObservation(observed.plusSeconds(60), OllamaBalance.Monthly(BigDecimal("44"),
             BigDecimal("99"), null, observed.plusSeconds(180), BigDecimal("55")))
+        // A mixed history could populate all five old series, but the selected Monthly row has no chart.
+        val legacyWindow = OllamaBalance.Window(BigDecimal("50"), observed.plusSeconds(180))
+        val legacy = OllamaObservation(observed.plusSeconds(120), OllamaBalance.Legacy(legacyWindow, legacyWindow, BigDecimal.ONE))
+        val saved = listOf(legacy, olderInsertion, imported)
         val first = fixture.receipt("import source-anonymous history into the selected exact lifetime") {
             assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic first", key(FIRST)))
             val first = currentOllama()
-            val rows = OllamaHistoryDocument.encode(listOf(olderInsertion, imported))
+            val rows = OllamaHistoryDocument.encode(saved)
             assertEquals(HistoryImportOutcome.Imported, owner.importOllamaHistory(first.storage, rows) { true })
             first
         }
@@ -943,7 +947,7 @@ class OllamaAccountFlowTest {
                 compose.onNodeWithText("Balance: 8.125 USD").assertExists()
                 compose.onNodeWithText("Allowance: Unavailable").assertExists()
                 compose.onNodeWithText("Period ends (exclusive): Unavailable").assertExists()
-                compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 3.5 USD")
+                compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 1E-2147483647 USD")
                 compose.onNodeWithText("Balance: 44 USD").assertDoesNotExist()
                 assertUsageCharts()
                 assertEquals("Only the selected cold account reads", listOf(1, 1), requests.toList())
@@ -952,7 +956,7 @@ class OllamaAccountFlowTest {
 
             status(R.string.ollama_read_failed)
             compose.onNodeWithTag("ollama-observed-at").assertTextEquals(originalLabel)
-            compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 3.5 USD")
+            compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 1E-2147483647 USD")
             compose.onNodeWithTag("ollama-stale").assertDoesNotExist()
             assertNull(fixture.owner.ollamaUsage.value[first.storage]?.read?.success)
 
@@ -968,7 +972,7 @@ class OllamaAccountFlowTest {
             status(R.string.ollama_read_failed)
             compose.onNodeWithTag("ollama-from-local-history").assertDoesNotExist()
             compose.onNodeWithText("Included monthly quota").assertDoesNotExist()
-            assertEquals(listOf(olderInsertion.observedAt, observed), history(first.storage).map { it.observedAt })
+            assertHistoryRows(saved, history(first.storage))
             assertEquals(listOf(1, 1, 1, 1), requests.toList())
         }
     }
@@ -1152,7 +1156,6 @@ class OllamaAccountFlowTest {
             awaitUi("period-only row was retained") { fixture.owner.ollamaUsage.value[address]?.refreshing == false }
             val rows = history(address)
             assertNotNull((rows.single().balance as OllamaBalance.Monthly).periodFromInclusive)
-            assertTrue(savedMetrics(rows).isEmpty())
             assertUsageCharts()
 
             reply = Reply(200, LEGACY)
@@ -1160,7 +1163,8 @@ class OllamaAccountFlowTest {
             awaitTag("ollama-current-SESSION-pace")
             compose.onNodeWithTag("ollama-history-unavailable").assertDoesNotExist()
             compose.onNodeWithTag("ollama-history-write-failed").assertDoesNotExist()
-            assertEquals(listOf(OllamaMetric.SESSION, OllamaMetric.PURCHASED), savedMetrics(history(address)))
+            assertUsageCharts("ollama-current-SESSION")
+            compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 0 USD")
             assertEquals(listOf(1, 1, 1, 1), requests.toList())
         }
     }
@@ -1881,7 +1885,6 @@ class OllamaAccountFlowTest {
             assertNoOllamaHistoryShortcut(compose)
             val rows = history(first.storage)
             assertEquals(4, rows.size)
-            assertEquals(listOf(OllamaMetric.SESSION, OllamaMetric.WEEKLY, OllamaMetric.PURCHASED), savedMetrics(rows))
             openAddressedSettings(compose, first.storage.id)
             compose.onNodeWithTag("dashboard-refresh").assertDoesNotExist()
             for (tag in listOf("history-export", "history-import")) {
@@ -1996,9 +1999,6 @@ class OllamaAccountFlowTest {
     private fun manualRefresh() = fixture.receipt("selected manual refresh") {
         fixture.owner.refreshOllama(requireNotNull(fixture.owner.dashboard().value))
     }
-
-    private fun savedMetrics(rows: List<OllamaObservation>) =
-        (projectOllamaHistory(OllamaHistoryRead.Ready(rows)) as OllamaHistoryView.Ready).charts.map { it.metric }
 
     private fun historyDirectory(address: AccountStorage) = OllamaHistoryStore.directory(fixture.directory, address)
 

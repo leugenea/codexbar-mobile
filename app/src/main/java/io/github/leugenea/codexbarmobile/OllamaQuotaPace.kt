@@ -20,7 +20,6 @@ internal fun ollamaQuotaWindow(metric: OllamaMetric, reset: Instant?): PlotTimeD
     val seconds = when (metric) {
         OllamaMetric.SESSION -> 18_000L
         OllamaMetric.WEEKLY -> 604_800L
-        else -> return null
     }
     if (reset == null || reset < Instant.MIN.plusSeconds(seconds)) return null
     return PlotTimeDomain(reset.minusSeconds(seconds), reset)

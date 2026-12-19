@@ -1,7 +1,6 @@
 package io.github.leugenea.codexbarmobile
 
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
-import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
 import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
 import io.github.leugenea.codexbarmobile.transport.TransportTime
 import java.math.BigDecimal
@@ -47,7 +46,7 @@ class OllamaQuotaPaceTest {
         assertNull(ollamaQuotaPace(OllamaMetric.SESSION, OllamaBalance.Legacy(elapsed, null, null), null, observed))
         assertNull(ollamaQuotaPace(OllamaMetric.WEEKLY, OllamaBalance.Monthly(BigDecimal.ONE, BigDecimal.TEN, t, t.plusSeconds(9_000), null),
             observed, observed))
-        assertNull(ollamaQuotaPace(OllamaMetric.PURCHASED, OllamaBalance.Legacy(elapsed, null, BigDecimal.ONE), observed, observed))
+        assertNull(ollamaQuotaPace(OllamaMetric.WEEKLY, OllamaBalance.Legacy(elapsed, null, BigDecimal.ONE), observed, observed))
         assertEquals(BigDecimal("100"), pace(window("0E-2147483647", 9_000))?.usedPercent)
         assertEquals(0, BigDecimal("100").compareTo(ollamaUsedPercent(BigDecimal("1E-2147483647"))))
     }
@@ -64,7 +63,7 @@ class OllamaQuotaPaceTest {
         assertNull(ollamaQuotaPace(OllamaMetric.SESSION, balance, max, younger))
     }
 
-    @Test fun currentReferenceNeverConnectsDifferentResetOrMissingSamplesOrChangesLongHistory() {
+    @Test fun currentReferenceNeverConnectsDifferentResetOrMissingSamples() {
         val metric = OllamaMetric.WEEKLY
         fun point(at: Long, remaining: String?, reset: Long) =
             OllamaObservation(t.plusSeconds(at), OllamaBalance.Legacy(null, window(remaining, reset), null))
@@ -88,18 +87,6 @@ class OllamaQuotaPaceTest {
         assertTrue(differentReset.measured.isEmpty())
         assertEquals(line, differentReset.nominal.single())
         assertNull(differentReset.trend)
-
-        val history = projectOllamaHistory(OllamaHistoryRead.Ready(saved)) as OllamaHistoryView.Ready
-        assertEquals(saved.first().observedAt, history.charts.single().time.first)
-        assertEquals(latest.observedAt, history.charts.single().time.last)
-        assertTrue(history.charts.single().drawing.nominal.isEmpty())
-        assertNull(history.charts.single().drawing.trend)
-
-        val savedWindow = requireNotNull(savedOllamaQuotaPlot(metric, saved))
-        assertEquals(pace.time, savedWindow.time)
-        assertEquals(chart.observations, savedWindow.drawing.observations)
-        assertTrue(savedWindow.drawing.nominal.isEmpty())
-        assertNull(savedWindow.drawing.trend)
     }
 
     @Test fun currentFitUsesOnlyEligibleTimesAndNeverBridgesMeasuredGaps() {
@@ -123,12 +110,13 @@ class OllamaQuotaPaceTest {
         assertEquals(2, sameTime.observations.size)
         assertNull(sameTime.trend)
 
-        val unkeyed = requireNotNull(singleOllamaQuotaPlot(metric, point(0, "25", null)))
-        assertEquals(t, unkeyed.time.first)
-        assertEquals(t, unkeyed.time.last)
-        assertEquals(0.75, unkeyed.drawing.isolated.single().y, 0.0)
-        assertTrue(unkeyed.drawing.nominal.isEmpty())
-        assertNull(unkeyed.drawing.trend)
+        val unkeyed = currentOllamaQuotaHistory(metric, null, point(0, "25", null), listOf(earlier))
+        val measuredOnly = requireNotNull(quotaChartDrawing(unkeyed))
+        assertEquals(t, unkeyed.time?.first)
+        assertEquals(t, unkeyed.time?.last)
+        assertEquals(0.75, measuredOnly.isolated.single().y, 0.0)
+        assertTrue(measuredOnly.nominal.isEmpty())
+        assertNull(measuredOnly.trend)
     }
 
     @Test fun staleQuotaDrawsOnlyItsOwnMeasurementAndNeverFillsAMissingOneFromHistory() {

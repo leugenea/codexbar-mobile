@@ -6,6 +6,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
+import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryWrite
 import io.github.leugenea.codexbarmobile.ollama.OllamaObservation
 import io.github.leugenea.codexbarmobile.ollama.OllamaReadProblem
@@ -24,12 +25,12 @@ internal fun ollamaFailure(result: OllamaBalanceResult, saved: Boolean): Int = w
 }
 
 @Composable
-internal fun ollamaUsage(state: OllamaUsage?, retiring: Boolean, now: TransportTime?, history: OllamaHistoryView?,
+internal fun ollamaUsage(state: OllamaUsage?, retiring: Boolean, now: TransportTime?, history: OllamaHistoryRead?,
     refresh: UsageRefreshControl): UsagePageContent {
     val time = phoneTimeConfiguration()
     val read = state?.read
     val live = read?.success
-    val saved = (history as? OllamaHistoryView.Ready)?.observations.orEmpty()
+    val saved = (history as? OllamaHistoryRead.Ready)?.observations.orEmpty()
     val canShow = !retiring && state?.unauthorized != true && state?.storageFailure != true
     // A completed no-balance read also suppresses cold fallback and first-load copy.
     // Cold fallback is the last whole row in insertion order, not a per-field merge.
@@ -71,7 +72,7 @@ private fun ollamaStatusLabel(state: OllamaUsage?, retiring: Boolean, status: Us
 
 @Composable
 private fun ollamaTiles(shown: OllamaObservation?, observed: TransportTime?, now: TransportTime?, saved: List<OllamaObservation>,
-    time: PhoneTimeConfiguration, writeFailed: Boolean, history: OllamaHistoryView?): List<UsageTile> = buildList {
+    time: PhoneTimeConfiguration, writeFailed: Boolean, history: OllamaHistoryRead?): List<UsageTile> = buildList {
     add(UsageTile.BackgroundTip)
     val balance = shown?.balance
     when (balance) {
@@ -85,7 +86,7 @@ private fun ollamaTiles(shown: OllamaObservation?, observed: TransportTime?, now
     }
     if (balance != null) add(UsageTile.PurchasedCredits(balance.purchasedBalanceUsd))
     if (writeFailed) add(UsageTile.Note(UsageMessage(R.string.ollama_history_write_failed, "ollama-history-write-failed")))
-    else if (history == OllamaHistoryView.Unavailable) {
+    else if (history != null && history !is OllamaHistoryRead.Ready) {
         add(UsageTile.Note(UsageMessage(R.string.ollama_history_unavailable, "ollama-history-unavailable")))
     }
 }
