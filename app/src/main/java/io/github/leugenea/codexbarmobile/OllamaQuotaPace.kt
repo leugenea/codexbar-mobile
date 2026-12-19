@@ -25,16 +25,22 @@ internal fun ollamaQuotaWindow(metric: OllamaMetric, reset: Instant?): PlotTimeD
     return PlotTimeDomain(reset.minusSeconds(seconds), reset)
 }
 
-/** Freshness and rollover govern visibility; elapsed quota always uses the actual observation instant. */
-internal fun ollamaQuotaPace(metric: OllamaMetric, balance: OllamaBalance, observed: TransportTime?,
-    now: TransportTime): QuotaPaceFacts.Observed? {
-    if (observed == null || now.wall < observed.wall) return null
+/** Only a live measurement and a continuous clock can identify the active measured window. */
+internal fun currentOllamaQuotaWindow(metric: OllamaMetric, window: OllamaBalance.Window?, observed: TransportTime?,
+    now: TransportTime?): PlotTimeDomain? {
+    if (observed == null || now == null || now.wall < observed.wall || now.monotonicMillis < observed.monotonicMillis) return null
+    if (window?.remainingPercent?.isInPercentRange() != true) return null
+    val time = ollamaQuotaWindow(metric, window.resetsAt) ?: return null
+    return time.takeIf { observed.wall >= it.first && now.wall < it.last }
+}
+
+/** Pace additionally requires freshness; elapsed quota uses the actual observation instant. */
+internal fun ollamaQuotaPace(time: PlotTimeDomain?, remainingPercent: BigDecimal?, observed: TransportTime?,
+    now: TransportTime?): QuotaPaceFacts.Observed? {
+    if (time == null || observed == null || now == null) return null
     // Both counters are nonnegative. Rebasing preserves elapsed age even at Long.MAX_VALUE.
     if (!isMonotonicFresh(now.monotonicMillis - observed.monotonicMillis, 0, UsageRefresh.STALE_MILLIS)) return null
-    val window = metric.window(balance) ?: return null
-    val time = ollamaQuotaWindow(metric, window.resetsAt) ?: return null
-    if (observed.wall < time.first || now.wall >= time.last) return null
-    val remaining = window.remainingPercent?.let(::ollamaPacePercent) ?: return null
+    val remaining = remainingPercent?.let(::ollamaPacePercent) ?: return null
     return QuotaPaceFacts.Observed(time, ollamaUsedPercent(remaining), observed.wall)
 }
 

@@ -42,7 +42,8 @@ internal fun ollamaUsage(state: OllamaUsage?, retiring: Boolean, now: TransportT
     val shown = display.observation
     val status = ollamaStatus(state, retiring, display, local != null, failure)
     val writeFailed = shown === liveSample && read?.attempt == null && live?.historyWrite == OllamaHistoryWrite.UNAVAILABLE
-    val tiles = if (retiring) emptyList() else ollamaTiles(shown, live?.observedAt, now, saved, time, writeFailed, history)
+    val observed = live?.observedAt.takeIf { shown === liveSample }
+    val tiles = if (retiring) emptyList() else ollamaTiles(shown, observed, now, saved, time, writeFailed, history)
     return UsagePageContent("ollama-usage", time, status, tiles, refresh)
 }
 
@@ -126,8 +127,12 @@ internal fun ollamaQuotaClock(owner: AccountRuntimeOwner, state: OllamaUsage?): 
 private fun ollamaQuotaFacts(metric: OllamaMetric, sample: OllamaObservation, observed: TransportTime?,
     now: TransportTime?, saved: List<OllamaObservation>, time: PhoneTimeConfiguration): PercentageQuotaFacts {
     val window = metric.window(sample.balance)
-    val pace = now?.let { ollamaQuotaPace(metric, sample.balance, observed, it) }
-    val history = remember(metric, sample, pace?.time, saved) { currentOllamaQuotaHistory(metric, pace?.time, sample, saved) }
+    val measured = currentOllamaQuotaWindow(metric, window, observed, now)
+    val pace = ollamaQuotaPace(measured, window?.remainingPercent, observed, now)
+    val showPace = pace != null
+    val history = remember(metric, sample, measured, saved, showPace) {
+        currentOllamaQuotaHistory(metric, measured, sample, saved, showPace)
+    }
     // The status banner owns monotonic staleness. Reset presentation must still flag wall-clock rollback.
     val reset = if (observed == null) null else window?.resetsAt?.let {
         TimePresentation.present(Field(Knowledge.KNOWN, it), TimeKind.PERIODIC_RESET, observed.wall,

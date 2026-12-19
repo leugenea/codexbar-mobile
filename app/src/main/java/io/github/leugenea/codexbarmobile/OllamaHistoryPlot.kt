@@ -31,7 +31,7 @@ internal enum class OllamaMetric {
 
 /** Use adjacent same-reset measurements only, without turning a gap or another reset into a point. */
 internal fun currentOllamaQuotaHistory(metric: OllamaMetric, window: PlotTimeDomain?, current: OllamaObservation,
-    saved: List<OllamaObservation>): QuotaChartFacts {
+    saved: List<OllamaObservation>, showPace: Boolean): QuotaChartFacts {
     val time = window ?: PlotTimeDomain(current.observedAt, current.observedAt)
     val observations = if (window == null) listOf(current) else withCurrent(metric, current, saved, window.last)
     // Keep masked rows in place: a missing measurement or another reset breaks the run.
@@ -42,10 +42,11 @@ internal fun currentOllamaQuotaHistory(metric: OllamaMetric, window: PlotTimeDom
     }
     val points = plottedPoints(observations, values, time)
     val runs = ollamaRuns(metric, observations, points)
-    val trendPoints = if (window == null) emptyList() else points.filterIndexed { index, _ ->
+    val analyticalWindow = window?.takeIf { showPace }
+    val trendPoints = if (analyticalWindow == null) emptyList() else points.filterIndexed { index, _ ->
         values[index]?.let(::ollamaPacePercent) != null
     }.filterNotNull()
-    val reference = if (window == null) emptyList() else listOf(ollamaNominalLine(window))
+    val reference = analyticalWindow?.let { listOf(ollamaNominalLine(it)) }.orEmpty()
     return QuotaChartFacts(time, runs, reference, trendPoints, truncateToHour = false,
         measuredOnly = R.string.ollama_chart_measured_only, measuredWithReference = R.string.ollama_chart_measured_with_reference)
 }
