@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797716010758,
+  "lastUpdate": 1797716014147,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -10225,6 +10225,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/7e6ea9566fa1787f00998234279b267950c7840b"
         },
         "date": 1797668229722,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9916536b6ba49234d4c84c45adbd2b90347d6187",
+          "message": "Keep measured quota history independent of pace eligibility\n\nKeep same-window measured points visible before reset without showing stale Ollama pace, trend, or benchmark. Preserve Codex headline matching, local fallback, and account authority.\n\nPart of #346.",
+          "timestamp": "2026-12-20T00:32:58+03:00",
+          "tree_id": "bcc6312a4e31a0b66d6bfb6d6d21e871874e2583",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/9916536b6ba49234d4c84c45adbd2b90347d6187"
+        },
+        "date": 1797716013676,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
