@@ -312,10 +312,11 @@ Account settings export/import. The Codex diagnostic drawer policy is unchanged.
 
 For live legacy percentage cards, the [archived Ollama pricing FAQ](https://web.archive.org/web/20260801160546id_/https://ollama.com/pricing)
 specifies five-hour session and seven-day weekly resets. A valid measurement and an
-absolute reset must place the observation inside that window. The display also
-requires a current window and a successful observation younger than 15 monotonic
-minutes. Pace is calculated at observation time with the shared even-distribution
-math. Ollama uses the same filled percentage cards, compact reset countdowns and
+absolute reset must place the observation inside that window. Verified same-window
+measurements remain visible until reset even when stale. Pace, the even-usage
+reference and the trend also require a successful observation younger than 15
+monotonic minutes. Pace uses the shared even-distribution math at observation time.
+Ollama uses the same filled percentage cards, compact reset countdowns and
 compact charts as Codex. Its long-dashed even-usage reference belongs only to that
 window and is not a forecast. The short-dashed least-squares trend fits only eligible
 measurements inside the exact current reset window for the selected account, and

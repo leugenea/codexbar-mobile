@@ -1901,15 +1901,9 @@ class OllamaAccountFlowTest {
             assertEquals(codexBefore, fixture.aTransport.requests.get())
             assertEquals(preservedHistory, OllamaHistoryDocument.encode(history(first.storage).dropLast(1)))
 
-            fixture.aTransport.advance(UsageRefresh.STALE_MILLIS)
             val measuredOnly = fixture.context.getString(R.string.ollama_chart_measured_only)
-            compose.waitUntil(8_000) { compose.onAllNodes(hasTestTag("$session-plot") and hasContentDescription(measuredOnly)).fetchSemanticsNodes().size == 1 }
-            assertUsageCharts(session, weekly)
-            for ((tag, used) in listOf(session to 0.75, weekly to 0.25)) {
-                compose.onNodeWithTag("$tag-pace").assertDoesNotExist()
-                compose.onNodeWithTag("$tag-plot").assertContentDescriptionEquals(measuredOnly)
-                assertQuotaPixels(scenario, tag, 0.5, used, reference = false)
-            }
+            assertStaleMeasuredWindows(scenario, session, weekly, at, measuredOnly)
+            assertEquals(beforeNavigation, requests.toList())
             reply = Reply(200, """{"included":{
                 "session":{"remaining_percent":25},
                 "weekly":{"remaining_percent":101,"resets_at":"2027-01-18T20:00:00Z"}
@@ -1936,6 +1930,53 @@ class OllamaAccountFlowTest {
         }
     }
 
+    private fun assertStaleMeasuredWindows(scenario: ActivityScenario<MainActivity>, session: String, weekly: String,
+        observed: Instant, measuredOnly: String) {
+        val age = UsageRefresh.STALE_MILLIS
+        val timestamp = observedLabel(scenario, observed, "Updated ")
+        fixture.aTransport.advance(age - 1)
+        awaitUi("clock ticks just before staleness") {
+            compose.onAllNodes(hasTestTag("$session-reset-relative") and hasText("Resets in 2h 15m"))
+                .fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithTag("ollama-status").assertDoesNotExist()
+        for (tag in listOf(session, weekly)) compose.onNodeWithTag("$tag-pace").assertExists()
+        fixture.aTransport.advance(1)
+        status(R.string.dashboard_stale)
+        assertUsageCharts(session, weekly)
+        for ((tag, y, intercept) in listOf(Triple(session, 0.75, 0.55), Triple(weekly, 0.25, 0.05))) {
+            compose.onNodeWithTag("$tag-pace").assertDoesNotExist()
+            compose.onNodeWithTag("$tag-plot").assertContentDescriptionEquals(measuredOnly)
+            assertQuotaPixels(scenario, tag, 0.5, y, reference = false, trendIntercept = intercept, expectTrend = false)
+        }
+        compose.onNodeWithTag("ollama-observed-at").assertTextEquals(timestamp)
+        val singletonLabel = observedLabel(scenario, observed, "")
+        fixture.aTransport.advance(0L, wallDeltaMillis = -age - 1L)
+        for (tag in listOf(session, weekly)) {
+            awaitUi("clock rollback leaves only the original $tag observation") {
+                compose.onAllNodes(hasTestTag("$tag-first") and hasText(singletonLabel)).fetchSemanticsNodes().size == 1
+            }
+            compose.onNodeWithTag("$tag-last").assertTextEquals(singletonLabel)
+        }
+        fixture.aTransport.advance(0L, wallDeltaMillis = age + 1L)
+        awaitUi("unexpired verified windows restored after the clock catches up") {
+            compose.onAllNodesWithTag("$session-reset-relative").fetchSemanticsNodes().size == 1
+        }
+        for ((tag, resetSeconds, y) in listOf(Triple(session, 9_000L, 0.75), Triple(weekly, 302_400L, 0.25))) {
+            val wall = fixture.aTransport.clock.now().wall
+            fixture.aTransport.advance(0L, wallDeltaMillis = java.time.Duration.between(wall, observed.plusSeconds(resetSeconds)).toMillis())
+            awaitUi("only the observed point remains at $tag reset") {
+                compose.onAllNodes(hasTestTag("$tag-first") and hasText(singletonLabel)).fetchSemanticsNodes().size == 1
+            }
+            compose.onNodeWithTag("$tag-last").assertTextEquals(singletonLabel)
+            compose.onNodeWithTag("$tag-reset-relative").assertTextEquals(fixture.context.getString(R.string.time_awaiting_refresh))
+            assertQuotaPixels(scenario, tag, 0.5, y, reference = false)
+            if (tag == session) assertQuotaPixels(scenario, weekly, 0.5, 0.25, reference = false, trendIntercept = 0.05, expectTrend = false)
+        }
+        status(R.string.dashboard_stale)
+        compose.onNodeWithTag("ollama-observed-at").assertTextEquals(timestamp)
+    }
+
     /** The route uses eager content, so this also counts below-viewport Canvas semantics. */
     private fun assertUsageCharts(vararg tags: String) {
         compose.onNodeWithTag("ollama-usage").assertExists()
@@ -1947,7 +1988,7 @@ class OllamaAccountFlowTest {
     }
 
     private fun assertQuotaPixels(scenario: ActivityScenario<MainActivity>, tag: String, x: Double, used: Double,
-        reference: Boolean, trendIntercept: Double? = null) {
+        reference: Boolean, trendIntercept: Double? = null, expectTrend: Boolean = trendIntercept != null) {
         val canvas = compose.onNodeWithTag("$tag-canvas", useUnmergedTree = true).performScrollTo()
             .assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
         val bitmap = canvas.captureToImage().asAndroidBitmap()
@@ -1970,12 +2011,15 @@ class OllamaAccountFlowTest {
                 val y = if (trendIntercept == null) used else trendIntercept + 0.4 * fraction
                 pixels.sample("observed trend", position(fraction, y), trend, null)
             }
-            if (trendIntercept != null) {
+            if (expectTrend) {
                 assertTrue("Actual translucent trend pixels: $trendHits", trendHits >= 6)
                 assertTrue("Trend must leave actual dash gaps: $trendHits", trendHits <= 31)
+            } else assertEquals("No analytical trend", 0, trendHits)
+            if (trendIntercept != null) {
+                pixels.sample("earlier measured usage", position(0.25, trendIntercept + 0.1), colors.primary.toArgb(), true)
                 pixels.sample("excluded older reset", position(0.5, 0.375), colors.primary.toArgb(), false)
                 pixels.sample("gap in measured usage", position(0.375, trendIntercept + 0.15), colors.primary.toArgb(), false)
-            } else assertEquals("No trend for a singleton", 0, trendHits)
+            }
         } finally { bitmap.recycle() }
     }
 

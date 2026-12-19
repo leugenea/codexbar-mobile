@@ -30,6 +30,57 @@ class CurrentWindowHistoryTest {
     @Test fun currentPeriodBehindArchivedPagesHasExactMeasuredReferencePaintInProductionLight() = gallery(false)
     @Test fun currentPeriodBehindArchivedPagesHasExactMeasuredReferencePaintInProductionDark() = gallery(true)
 
+    @Test fun bothCodexChartsKeepTheirMeasuredSeriesAndHeadlinePaceWhenStaleUntilEachReset() {
+        val fiveReset = 1_800_003_600L
+        val weekReset = 1_800_007_200L
+        fixture.transport.usageBody = NavigationTransport.USAGE.replace(
+            "\"used_percent\":87.5,\"reset_at\":$fiveReset", "\"used_percent\":87.5,\"reset_at\":$weekReset")
+        login()
+        fixture.transport.advance(30_000)
+        fixture.transport.usageBody = fixture.transport.usageBody.replace("12.375", "25").replace("87.5", "90")
+        owner.readUsage()
+        await("two observations admitted") { recordedHistory(owner).storage?.lastAdmitted?.ordinal == 2L && !owner.state.value.refresh.refreshing }
+        val observation = requireNotNull(owner.state.value.refresh.usage.success?.observedAt)
+        val weekly = "history-chart-weekly"
+        ActivityScenario.launch(MainActivity::class.java).use {
+            openDashboard(); page(listOf(1L, 2L))
+            await("both chart windows loaded") { recordedHistory(owner, WindowKind.WEEKLY).points.size == 2 }
+            val requests = fixture.transport.counts()
+            val age = UsageRefresh.STALE_MILLIS
+            fixture.transport.advance(age - 1)
+            await("evaluation one millisecond before stale") { owner.state.value.refresh.evaluatedAt == observation.plusMillis(age - 1) }
+            compose.onNodeWithTag("dashboard-status").assertDoesNotExist()
+            fixture.transport.advance(1)
+
+            val label = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.dashboard_stale)
+            await("stale warning at exact boundary") {
+                compose.onAllNodes(hasTestTag("dashboard-status") and hasText(label)).fetchSemanticsNodes().size == 1
+            }
+            for ((kind, tag) in listOf(WindowKind.FIVE_HOUR to five, WindowKind.WEEKLY to weekly)) {
+                val source = recordedHistory(owner, kind)
+                assertEquals(observation, source.latestCurrent?.observedAt)
+                assertTrue(DashboardPresentation.paceComparison(source, owner.state.value.refresh.usage.success?.usage, kind) is UsedComparison.Available)
+                assertCurrentDrawing(source, 2, 1, 1)
+                compose.onNodeWithTag("$tag-pace").assertExists()
+                compose.onNodeWithTag("$tag-canvas", useUnmergedTree = true).assertExists()
+            }
+            assertEquals(observation, owner.state.value.refresh.usage.success?.observedAt)
+            assertEquals(requests, fixture.transport.counts())
+            val first = java.time.Instant.ofEpochSecond(fiveReset)
+            val second = java.time.Instant.ofEpochSecond(weekReset)
+            for ((reset, tag) in listOf(first to five, second to weekly)) {
+                val before = fixture.transport.clock.now().wall
+                fixture.transport.advance(0, java.time.Duration.between(before, reset).toMillis())
+                await("chart $tag retires at exact reset") {
+                    owner.state.value.refresh.evaluatedAt == reset &&
+                        compose.onAllNodesWithTag("$tag-canvas", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+                }
+                if (tag == five) compose.onNodeWithTag("$weekly-canvas", useUnmergedTree = true).assertExists()
+            }
+            assertEquals(requests, fixture.transport.counts())
+        }
+    }
+
     private fun gallery(dark: Boolean) {
         seedBehindArchives()
         settings.apply(dark, 1f)

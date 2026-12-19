@@ -15,7 +15,7 @@ class OllamaHistoryPlotTest {
         val metric = OllamaMetric.SESSION
         val window = requireNotNull(ollamaQuotaWindow(metric, reset))
         val rows = listOf(legacy(0, "75"), legacy(0, "50"), legacy(900, "25"), legacy(450, "100"), legacy(1_800, "90"))
-        val drawing = requireNotNull(quotaChartDrawing(currentOllamaQuotaHistory(metric, window, rows.last(), rows)))
+        val drawing = requireNotNull(quotaChartDrawing(currentOllamaQuotaHistory(metric, window, rows.last(), rows, showPace = true)))
         val points = drawing.observations
         assertEquals(listOf(0.0, 0.0, 0.05, 0.025, 0.1), points.map { it.x })
         assertEquals(listOf(0.25, 0.5, 0.75, 0.0, 0.1), points.map { it.y })
@@ -38,7 +38,7 @@ class OllamaHistoryPlotTest {
             OllamaMetric.WEEKLY to listOf(0.0, 1.0, 1.0, 0.5),
         )) {
             val window = requireNotNull(ollamaQuotaWindow(metric, reset))
-            val facts = currentOllamaQuotaHistory(metric, window, decoded.last(), decoded)
+            val facts = currentOllamaQuotaHistory(metric, window, decoded.last(), decoded, showPace = true)
             val drawing = requireNotNull(quotaChartDrawing(facts))
             assertEquals(endpoints, drawing.observations.map { it.y })
             assertEquals(drawing.observations.first(), drawing.isolated.single())

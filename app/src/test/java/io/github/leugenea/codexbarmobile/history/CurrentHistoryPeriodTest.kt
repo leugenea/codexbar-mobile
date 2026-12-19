@@ -53,10 +53,23 @@ class CurrentHistoryPeriodTest {
     }
 
     @Test fun staleAndEndpointFailureRemainIndependentOfKnownUnexpiredIdentity() {
-        val refresh = refresh(SyntheticHistory.usage()).let { it.copy(usage = it.usage.copy(stale = true,
-            attempt = EndpointObservation(ReadOperation.USAGE, error = io.github.leugenea.codexbarmobile.transport.ReadError.FORBIDDEN))) }
-        assertNotNull(currentHistoryPeriod(SyntheticHistory.partition, refresh, WindowKind.FIVE_HOUR).window)
-        val metadata = HistoryLiveMetadata.from(refresh)
+        val weekReset = 1_800_007_200L
+        val initial = refresh(SyntheticHistory.usage(secondary =
+            SyntheticHistory.window(duration = Input.Value(604800L), absolute = Input.Value(weekReset))))
+        val boundary = SyntheticHistory.at.plusMillis(UsageRefresh.STALE_MILLIS)
+        val fresh = currentHistoryPeriods(SyntheticHistory.partition, initial.copy(evaluatedAt = boundary.minusMillis(1)))
+        val stale = initial.copy(evaluatedAt = boundary, usage = initial.usage.copy(stale = true,
+            attempt = EndpointObservation(ReadOperation.USAGE, error = io.github.leugenea.codexbarmobile.transport.ReadError.FORBIDDEN)))
+        fun periods(at: Instant) = currentHistoryPeriods(SyntheticHistory.partition, stale.copy(evaluatedAt = at))
+        val five = requireNotNull(fresh.fiveHour.window)
+        assertEquals(Instant.ofEpochSecond(weekReset), fresh.weekly.window?.resetAt)
+        assertEquals(fresh.fiveHour, periods(boundary).fiveHour)
+        assertEquals(fresh.weekly, periods(boundary).weekly)
+        assertEquals(five, periods(five.resetAt.minusNanos(1)).fiveHour.window)
+        assertNull(periods(five.resetAt).fiveHour.window)
+        assertEquals(fresh.weekly, periods(five.resetAt).weekly)
+        assertNull(periods(Instant.ofEpochSecond(weekReset)).weekly.window)
+        val metadata = HistoryLiveMetadata.from(stale)
         assertTrue(metadata.usage.stale)
         assertEquals(io.github.leugenea.codexbarmobile.transport.ReadError.FORBIDDEN, metadata.usage.error)
     }
