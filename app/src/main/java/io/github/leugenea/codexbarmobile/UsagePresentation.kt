@@ -12,7 +12,7 @@ import java.time.ZoneId
 import java.util.Locale
 
 internal enum class UsageScreenStatus(val labelResource: Int) {
-    DISCONNECTED(R.string.live_disconnected), LOADING(R.string.live_loading),
+    DISCONNECTED(R.string.live_disconnected), CONNECTING(R.string.live_loading), LOADING(R.string.live_loading),
     UNAVAILABLE(R.string.live_unavailable), CURRENT(R.string.live_current),
     STALE(R.string.live_stale), ERROR(R.string.live_error), REAUTHORIZE(R.string.live_reauthorize),
 }
@@ -53,12 +53,14 @@ internal data class PresentedUsage(
     val status: UsageScreenStatus,
     val refreshing: Boolean,
     val stale: Boolean,
-    val errorResource: Int?,
+    val error: ReadError?,
     val allowedResource: Int,
     val limitResource: Int,
     val windows: List<PresentedUsageWindow>,
     val observation: UsageObservation? = null,
-)
+) {
+    val errorResource: Int? get() = error?.let { UsagePresentation.errorResource(it) }
+}
 
 /** Pure B2 -> UI projection. No transport, cache ownership, time arithmetic or entitlement UI. */
 internal object UsagePresentation {
@@ -81,7 +83,7 @@ internal object UsagePresentation {
         return PresentedUsage(
             phaseStatus(state) ?: if (error == ReadError.REAUTHORIZE) UsageScreenStatus.REAUTHORIZE else read.status,
             refreshing, read.stale,
-            error?.let(::errorResource), flag(usage?.allowed, R.string.live_allowed, R.string.live_not_allowed),
+            error, flag(usage?.allowed, R.string.live_allowed, R.string.live_not_allowed),
             flag(usage?.limitReached, R.string.live_limit_reached, R.string.live_limit_not_reached), windows,
             usage,
         )
@@ -90,7 +92,7 @@ internal object UsagePresentation {
 
     private fun phaseStatus(state: ConnectionState): UsageScreenStatus? = when (state.phase) {
         ConnectionPhase.REAUTH_REQUIRED -> UsageScreenStatus.REAUTHORIZE
-        ConnectionPhase.RESTORING, ConnectionPhase.AUTHENTICATING, ConnectionPhase.SIGNING_OUT -> UsageScreenStatus.LOADING
+        ConnectionPhase.RESTORING, ConnectionPhase.AUTHENTICATING, ConnectionPhase.SIGNING_OUT -> UsageScreenStatus.CONNECTING
         ConnectionPhase.IDLE, ConnectionPhase.CANCELLED, ConnectionPhase.SIGNED_OUT -> UsageScreenStatus.DISCONNECTED
         ConnectionPhase.FAILED -> UsageScreenStatus.ERROR
         else -> null
@@ -130,14 +132,14 @@ internal object UsagePresentation {
         else -> no
     }
 
-    private fun errorResource(error: ReadError): Int = when (error) {
+    fun errorResource(error: ReadError, includeRetention: Boolean = true): Int = when (error) {
         ReadError.REAUTHORIZE -> R.string.live_reauthorize
         ReadError.FORBIDDEN -> R.string.live_forbidden
         ReadError.RATE_LIMITED -> R.string.live_rate_limited
-        ReadError.TRANSIENT -> R.string.live_transient
+        ReadError.TRANSIENT -> if (includeRetention) R.string.live_transient else R.string.dashboard_read_transient
         ReadError.INVALID_RESPONSE, ReadError.BODY_TOO_LARGE -> R.string.live_invalid_response
-        ReadError.CANCELLED -> R.string.live_cancelled
-        ReadError.DEADLINE_EXCEEDED -> R.string.live_deadline
+        ReadError.CANCELLED -> if (includeRetention) R.string.live_cancelled else R.string.dashboard_read_cancelled
+        ReadError.DEADLINE_EXCEEDED -> if (includeRetention) R.string.live_deadline else R.string.dashboard_read_deadline
         ReadError.OPERATION_NOT_ALLOWED -> R.string.live_operation_unsupported
     }
 

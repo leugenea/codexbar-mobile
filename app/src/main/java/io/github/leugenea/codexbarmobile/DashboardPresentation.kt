@@ -85,7 +85,8 @@ internal object DashboardPresentation {
 
     fun status(status: UsageScreenStatus): Int? = when (status) {
         UsageScreenStatus.DISCONNECTED -> R.string.dashboard_disconnected
-        UsageScreenStatus.LOADING -> R.string.dashboard_loading
+        UsageScreenStatus.CONNECTING -> R.string.dashboard_loading
+        UsageScreenStatus.LOADING -> R.string.dashboard_loading_quotas
         UsageScreenStatus.UNAVAILABLE -> R.string.dashboard_unavailable
         UsageScreenStatus.CURRENT -> null
         UsageScreenStatus.STALE -> R.string.dashboard_stale

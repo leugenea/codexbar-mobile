@@ -350,9 +350,14 @@
     <string name="drawer_connection">Full live connection details</string>
     <string name="dashboard_disconnected">Sign in to see your usage</string>
     <string name="dashboard_loading">Connecting…</string>
+    <string name="dashboard_loading_quotas">Loading quotas…</string>
     <string name="dashboard_unavailable">Usage information unavailable</string>
     <string name="dashboard_stale">Usage may be out of date</string>
     <string name="dashboard_error">Unable to update usage</string>
+    <string name="dashboard_last_known">Showing last known values</string>
+    <string name="dashboard_read_transient">Temporary provider or network failure</string>
+    <string name="dashboard_read_cancelled">Usage request cancelled</string>
+    <string name="dashboard_read_deadline">Usage request deadline exceeded</string>
     <string name="dashboard_reauthorize">Sign in again to continue</string>
     <string name="dashboard_storage_error">Local storage unavailable</string>
     <string name="dashboard_auth_error">Login failed. Try again.</string>

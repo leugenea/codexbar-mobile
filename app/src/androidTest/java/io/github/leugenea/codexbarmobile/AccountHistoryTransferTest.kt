@@ -279,7 +279,7 @@ class AccountHistoryTransferTest {
                 ollamaReads.get() == expectedHeldReads && fixture.owner.ollamaUsage.value[selected.storage]?.refreshing == true &&
                     compose.onAllNodesWithTag("ollama-from-local-history").fetchSemanticsNodes().isEmpty()
             }
-            compose.onNodeWithTag("ollama-status").assertTextEquals("Loading · usage is not yet available")
+            compose.onNodeWithTag("ollama-status").assertTextEquals("Loading quotas…")
             assertOllamaPeerImportIsolation(selected, peer, now, cutoff)
         } finally {
             release.complete(Unit)

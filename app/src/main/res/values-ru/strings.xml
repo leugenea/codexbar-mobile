@@ -360,9 +360,14 @@
     <string name="drawer_connection">Подробности подключения</string>
     <string name="dashboard_disconnected">Войдите, чтобы посмотреть данные об использовании</string>
     <string name="dashboard_loading">Подключение…</string>
+    <string name="dashboard_loading_quotas">Загрузка квот…</string>
     <string name="dashboard_unavailable">Нет данных об использовании</string>
     <string name="dashboard_stale">Данные об использовании могли устареть</string>
     <string name="dashboard_error">Не удалось обновить данные</string>
+    <string name="dashboard_last_known">Показаны последние известные значения</string>
+    <string name="dashboard_read_transient">Временная ошибка сервиса или сети</string>
+    <string name="dashboard_read_cancelled">Запрос данных отменён</string>
+    <string name="dashboard_read_deadline">Время ожидания данных истекло</string>
     <string name="dashboard_reauthorize">Войдите снова, чтобы продолжить</string>
     <string name="dashboard_storage_error">Локальное хранилище недоступно</string>
     <string name="dashboard_auth_error">Не удалось войти. Попробуйте ещё раз.</string>

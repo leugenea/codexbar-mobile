@@ -22,19 +22,44 @@ internal class UsagePageContent(val tag: String, val time: PhoneTimeConfiguratio
 
 internal class UsageRefreshControl(val eligible: Boolean, val refreshing: Boolean, val refresh: () -> Unit)
 
-internal class UsageStatusContent(val tag: String, @param:StringRes val status: Int?, val observedAt: Instant?,
-    @param:StringRes val timestamp: Int = R.string.dashboard_updated, val details: List<UsageMessage> = emptyList())
+/** Adapters supply authorized facts and provider copy; the shared status owns emphasis and retention copy. */
+internal class UsageStatusContent(val tag: String, status: UsageScreenStatus, val observedAt: Instant?, stale: Boolean,
+    hasRetainedValues: Boolean, @StringRes reason: Int? = null, @StringRes accountProblem: Int? = null,
+    @StringRes headlineResource: Int? = DashboardPresentation.status(status),
+    @param:StringRes val timestamp: Int = R.string.dashboard_updated, provenance: UsageMessage? = null) {
+    private val readFailed = status == UsageScreenStatus.ERROR && reason != null
+    val headline = headlineResource?.let { UsageMessage(it, "$tag-status", error = readFailed) }
+    val details = buildList {
+        listOfNotNull(reason, accountProblem).distinct().filter { it != headlineResource }.forEach { add(UsageMessage(it, error = true)) }
+        if (readFailed && hasRetainedValues) add(UsageMessage(R.string.dashboard_last_known, "$tag-last-known"))
+        if (readFailed && stale) add(UsageMessage(R.string.dashboard_stale, "$tag-stale"))
+        provenance?.let { add(it) }
+    }
+}
 
 internal class UsageMessage(@param:StringRes val resource: Int, val tag: String? = null, val error: Boolean = false)
 
 internal sealed interface UsageTile {
+    // History, separate endpoint data, and unavailable placeholders are not retained usage values.
+    val hasQuotaValue: Boolean get() = false
+
     data object BackgroundTip : UsageTile
     class AccountsLink(val open: () -> Unit, val accounts: Boolean) : UsageTile
-    class Percentage(@param:StringRes val title: Int, val percent: BigDecimal?, val reset: PresentedTime?, val pace: String?,
-        val cardTag: String, val valueTag: String, val chartTag: String, val chart: UsageChart?, val notice: UsageMessage?) : UsageTile
+    class Percentage(@param:StringRes val title: Int, val percent: BigDecimal?, reset: PresentedTime?, val pace: String?,
+        val cardTag: String, val valueTag: String, val chartTag: String, val chart: UsageChart?, val notice: UsageMessage?) : UsageTile {
+        val visibleReset = reset?.takeIf {
+            it.absolute != null && it.state != TimeState.UNKNOWN_CLOCK && it.snapshot != TimeSnapshot.CLOCK_BEFORE_OBSERVATION
+        }
+        override val hasQuotaValue get() = percent != null || visibleReset != null
+    }
     class BankedResets(val model: PresentedBankedResetSection) : UsageTile
-    class MonthlyAllowance(val balanceUsd: BigDecimal?, val allowanceUsd: BigDecimal?, val from: Instant?, val until: Instant?) : UsageTile
-    class PurchasedCredits(val balanceUsd: BigDecimal?) : UsageTile
+    class MonthlyAllowance(val balanceUsd: BigDecimal?, val allowanceUsd: BigDecimal?, val fromLabel: String?,
+        val untilLabel: String?) : UsageTile {
+        override val hasQuotaValue get() = balanceUsd != null || allowanceUsd != null || fromLabel != null || untilLabel != null
+    }
+    class PurchasedCredits(val balanceUsd: BigDecimal?) : UsageTile {
+        override val hasQuotaValue get() = balanceUsd != null
+    }
     class Note(val message: UsageMessage) : UsageTile
 }
 
@@ -70,8 +95,9 @@ private fun UsageTileContent(tile: UsageTile, time: PhoneTimeConfiguration) {
 /** Timestamp copy reflects the provenance supplied by the account projection. */
 @Composable
 private fun UsageStatus(model: UsageStatusContent, time: PhoneTimeConfiguration) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-        model.status?.let { Text(stringResource(it), Modifier.testTag("${model.tag}-status")) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.testTag("${model.tag}-read-status").semantics { liveRegion = LiveRegionMode.Polite }) {
+        model.headline?.let { UsageMessageText(it) }
         model.observedAt?.let { Text(stringResource(model.timestamp, chartTimeLabel(it, time.zone, time.locale, truncateToHour = false)),
             Modifier.testTag("${model.tag}-observed-at"), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -99,7 +125,7 @@ private fun PercentageQuotaCard(tile: UsageTile.Percentage, time: PhoneTimeConfi
             }
             tile.percent?.let { Text(stringResource(R.string.live_percent, quotaHeadlinePercent(it, time.locale)),
                 style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("${tile.valueTag}-percent")) }
-            DashboardReset(tile.reset, tile.valueTag)
+            tile.visibleReset?.let { DashboardReset(it, tile.valueTag) }
             tile.notice?.let { UsageMessageText(it) }
             tile.chart?.let { chart ->
                 CompactHistoryChart(chart.drawing, chart.domain, time, chartTag, chart.legend, chart.truncateToHour) {
@@ -111,14 +137,10 @@ private fun PercentageQuotaCard(tile: UsageTile.Percentage, time: PhoneTimeConfi
 }
 
 @Composable
-private fun DashboardReset(time: PresentedTime?, tag: String) {
-    val known = time ?: return
-    if (known.absolute == null) return
-    if (known.state != TimeState.UNKNOWN_CLOCK && known.snapshot != TimeSnapshot.CLOCK_BEFORE_OBSERVATION) {
-        val label = known.remaining?.let { stringResource(R.string.dashboard_next_reset, compactRemainingTimeLabel(it)) } ?: relativeLabel(known)
-        val spoken = known.remaining?.let { stringResource(R.string.dashboard_next_reset, remainingTimeLabel(it)) } ?: label
-        Text(label, Modifier.testTag("$tag-reset-relative").semantics { contentDescription = spoken })
-    }
+private fun DashboardReset(time: PresentedTime, tag: String) {
+    val label = time.remaining?.let { stringResource(R.string.dashboard_next_reset, compactRemainingTimeLabel(it)) } ?: relativeLabel(time)
+    val spoken = time.remaining?.let { stringResource(R.string.dashboard_next_reset, remainingTimeLabel(it)) } ?: label
+    Text(label, Modifier.testTag("$tag-reset-relative").semantics { contentDescription = spoken })
 }
 
 @Composable
@@ -137,8 +159,8 @@ private fun MonthlyAllowanceCard(tile: UsageTile.MonthlyAllowance, time: PhoneTi
             MoneyField(R.string.ollama_balance, usdAmount(tile.balanceUsd, time.locale))
             MoneyField(R.string.ollama_included_allowance, usdAmount(tile.allowanceUsd, time.locale))
             val unknown = stringResource(R.string.ollama_value_unavailable)
-            MoneyField(R.string.ollama_period_from, TimePresentation.timestamp(tile.from, time.zone, time.locale) ?: unknown)
-            MoneyField(R.string.ollama_period_until, TimePresentation.timestamp(tile.until, time.zone, time.locale) ?: unknown)
+            MoneyField(R.string.ollama_period_from, tile.fromLabel ?: unknown)
+            MoneyField(R.string.ollama_period_until, tile.untilLabel ?: unknown)
         }
     }
 }

@@ -15,7 +15,8 @@ class DashboardPresentationTest {
     @Test fun currentStatusHasNoRedundantHeadingWhileActionableStatesRemainExplicit() {
         assertNull(DashboardPresentation.status(UsageScreenStatus.CURRENT))
         val expected = mapOf(UsageScreenStatus.DISCONNECTED to R.string.dashboard_disconnected,
-            UsageScreenStatus.LOADING to R.string.dashboard_loading, UsageScreenStatus.UNAVAILABLE to R.string.dashboard_unavailable,
+            UsageScreenStatus.CONNECTING to R.string.dashboard_loading, UsageScreenStatus.LOADING to R.string.dashboard_loading_quotas,
+            UsageScreenStatus.UNAVAILABLE to R.string.dashboard_unavailable,
             UsageScreenStatus.STALE to R.string.dashboard_stale, UsageScreenStatus.ERROR to R.string.dashboard_error,
             UsageScreenStatus.REAUTHORIZE to R.string.dashboard_reauthorize)
         expected.forEach { (status, resource) -> assertEquals(resource, DashboardPresentation.status(status)!!) }

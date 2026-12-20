@@ -15,14 +15,14 @@ import java.util.Locale
 class UsagePresentationTest {
     @Test fun everyConnectionPhaseHasAnExplicitStatusAndNeverLeaksRetiredFacts() {
         val expected = mapOf(
-            ConnectionPhase.RESTORING to UsageScreenStatus.LOADING,
+            ConnectionPhase.RESTORING to UsageScreenStatus.CONNECTING,
             ConnectionPhase.IDLE to UsageScreenStatus.DISCONNECTED,
-            ConnectionPhase.AUTHENTICATING to UsageScreenStatus.LOADING,
+            ConnectionPhase.AUTHENTICATING to UsageScreenStatus.CONNECTING,
             ConnectionPhase.READING to UsageScreenStatus.CURRENT,
             ConnectionPhase.OBSERVED to UsageScreenStatus.CURRENT,
             ConnectionPhase.RESTORED to UsageScreenStatus.CURRENT,
             ConnectionPhase.CANCELLED to UsageScreenStatus.DISCONNECTED,
-            ConnectionPhase.SIGNING_OUT to UsageScreenStatus.LOADING,
+            ConnectionPhase.SIGNING_OUT to UsageScreenStatus.CONNECTING,
             ConnectionPhase.SIGNED_OUT to UsageScreenStatus.DISCONNECTED,
             ConnectionPhase.REAUTH_REQUIRED to UsageScreenStatus.REAUTHORIZE,
             ConnectionPhase.FAILED to UsageScreenStatus.ERROR,

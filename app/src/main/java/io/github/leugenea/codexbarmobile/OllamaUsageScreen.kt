@@ -37,38 +37,26 @@ internal fun ollamaUsage(state: OllamaUsage?, retiring: Boolean, now: TransportT
     val local = saved.lastOrNull().takeIf { canShow && live == null }
     val liveSample = remember(live) { live?.let { observed -> observed.balance?.let { OllamaObservation(observed.observedAt.wall, it) } } }
     val failure = (read?.attempt as? OllamaReadProblem.Provider)?.result
+    val reason = failure?.takeIf { canShow }?.let { ollamaFailure(it, saved = true) }
     val display = presentUsageRead(liveSample.takeIf { canShow }, refreshing = state?.refreshing == true && live == null,
-        stale = now?.let { read?.isStaleAt(it.monotonicMillis) } == true, failed = failure != null, local = local)
+        stale = now?.let { read?.isStaleAt(it.monotonicMillis) } == true, failed = reason != null, local = local)
     val shown = display.observation
-    val status = ollamaStatus(state, retiring, display, local != null, failure)
+    val headline = when {
+        retiring -> R.string.ollama_removal_pending
+        state == null -> R.string.ollama_refresh_prompt
+        state.storageFailure -> R.string.ollama_key_unavailable
+        state.unauthorized -> R.string.ollama_saved_unauthorized
+        display.status == UsageScreenStatus.UNAVAILABLE -> live?.let { R.string.ollama_balance_unavailable }
+        else -> DashboardPresentation.status(display.status)
+    }
     val writeFailed = shown === liveSample && read?.attempt == null && live?.historyWrite == OllamaHistoryWrite.UNAVAILABLE
     val observed = live?.observedAt.takeIf { shown === liveSample }
     val tiles = if (retiring) emptyList() else ollamaTiles(shown, observed, now, saved, time, writeFailed, history)
+    val status = UsageStatusContent("ollama", display.status, shown?.observedAt, display.stale,
+        hasRetainedValues = tiles.any(UsageTile::hasQuotaValue), reason = reason, headlineResource = headline,
+        timestamp = if (local != null) R.string.ollama_history_observed_at else R.string.dashboard_updated,
+        provenance = local?.let { UsageMessage(R.string.ollama_from_local_history, "ollama-from-local-history") })
     return UsagePageContent("ollama-usage", time, status, tiles, refresh)
-}
-
-private fun ollamaStatus(state: OllamaUsage?, retiring: Boolean, display: PresentedUsageRead<OllamaObservation>,
-    local: Boolean, failure: OllamaBalanceResult?): UsageStatusContent {
-    val label = ollamaStatusLabel(state, retiring, display.status, failure)
-    val timestamp = if (local) R.string.ollama_history_observed_at else R.string.dashboard_updated
-    val details = buildList {
-        if (local) add(UsageMessage(R.string.ollama_from_local_history, "ollama-from-local-history"))
-        // A failed read labels a retained live balance as last-known, even before its age threshold.
-        if (display.status == UsageScreenStatus.ERROR && !local && display.observation != null) {
-            add(UsageMessage(R.string.dashboard_stale, "ollama-stale"))
-        }
-    }
-    return UsageStatusContent("ollama", label, display.observation?.observedAt, timestamp, details)
-}
-
-private fun ollamaStatusLabel(state: OllamaUsage?, retiring: Boolean, status: UsageScreenStatus, failure: OllamaBalanceResult?): Int? = when {
-    retiring -> R.string.ollama_removal_pending
-    state == null -> R.string.ollama_refresh_prompt
-    state.storageFailure -> R.string.ollama_key_unavailable
-    status == UsageScreenStatus.ERROR -> failure?.let { ollamaFailure(it, saved = true) }
-    status == UsageScreenStatus.UNAVAILABLE -> state.read.success?.let { R.string.ollama_balance_unavailable }
-    status == UsageScreenStatus.LOADING -> status.labelResource
-    else -> DashboardPresentation.status(status)
 }
 
 @Composable
@@ -82,7 +70,8 @@ private fun ollamaTiles(shown: OllamaObservation?, observed: TransportTime?, now
             add(percentageQuotaTile(ollamaQuotaFacts(OllamaMetric.WEEKLY, shown, observed, now, saved, time), time))
         }
         is OllamaBalance.Monthly -> add(UsageTile.MonthlyAllowance(balance.includedBalanceUsd, balance.includedAllowanceUsd,
-            balance.periodFromInclusive, balance.periodUntilExclusive))
+            TimePresentation.timestamp(balance.periodFromInclusive, time.zone, time.locale),
+            TimePresentation.timestamp(balance.periodUntilExclusive, time.zone, time.locale)))
         else -> Unit
     }
     if (balance != null) add(UsageTile.PurchasedCredits(balance.purchasedBalanceUsd))

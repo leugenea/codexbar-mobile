@@ -29,8 +29,11 @@ internal fun codexUsage(state: ConnectionState, openAccountSettings: () -> Unit,
         add(weeklyTile)
         add(UsageTile.BankedResets(BankedResetPresentation.present(state, time.zone, time.locale)))
     }
-    val status = UsageStatusContent("dashboard", DashboardPresentation.status(usage.status), usage.observation?.observedAt,
-        details = listOfNotNull(usage.errorResource, DashboardPresentation.problem(state.problem)).map { UsageMessage(it, error = true) })
+    val reason = usage.error?.takeUnless { usage.status == UsageScreenStatus.REAUTHORIZE }
+        ?.let { UsagePresentation.errorResource(it, includeRetention = false) }
+    val status = UsageStatusContent("dashboard", usage.status, usage.observation?.observedAt, usage.stale,
+        hasRetainedValues = tiles.any(UsageTile::hasQuotaValue),
+        reason = reason, accountProblem = DashboardPresentation.problem(state.problem))
     return UsagePageContent("dashboard", time, status, tiles, UsageRefreshControl(UsagePresentation.refreshEligible(state), usage.refreshing, refresh))
 }
 
