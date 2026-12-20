@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797753527228,
+  "lastUpdate": 1797753530481,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -10293,6 +10293,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/9916536b6ba49234d4c84c45adbd2b90347d6187"
         },
         "date": 1797716013676,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8e3be0cbf828d246b8aecf152230f9888ef8b720",
+          "message": "Wait for the keyboard to release Back in the device sign-in test\n\nWait for the focused dialog and hidden IME before the existing Back event; preserve all cancellation and account assertions.\n\nRefs #354.",
+          "timestamp": "2026-12-20T10:58:13+03:00",
+          "tree_id": "bac3fc96b1cb3a8abb9a5ef0ee9f3f8dcd89eb4b",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/8e3be0cbf828d246b8aecf152230f9888ef8b720"
+        },
+        "date": 1797753529958,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
