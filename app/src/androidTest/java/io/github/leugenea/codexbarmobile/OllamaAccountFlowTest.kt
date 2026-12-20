@@ -61,6 +61,7 @@ import java.io.File
 import java.io.IOException
 import java.math.BigDecimal
 import java.security.KeyStore
+import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -1841,6 +1842,52 @@ class OllamaAccountFlowTest {
         assertEquals(listOf(1, 1, 1), requests.toList()) // Local readback performs no provider read.
     }
 
+    @Test fun dashboardConnectsMeasuredStrokesThroughMissingReadingsInBothWindows() {
+        fixture.prepare(entries = 0)
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        val end = Instant.parse("2027-01-15T02:30:00Z")
+        val sessionReset = Instant.parse("2027-01-15T05:00:00Z")
+        val weeklyReset = end.plusSeconds(302_400)
+        fixture.aTransport.advance(0L, wallDeltaMillis = Duration.between(fixture.aTransport.clock.now().wall, end).toMillis())
+        reply = Reply(200, """{"included":{
+            "session":{"remaining_percent":13,"resets_at":"$sessionReset"},
+            "weekly":{"remaining_percent":13,"resets_at":"$weeklyReset"}
+            }}""")
+        val address = fixture.receipt("connect and record the final live observation") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic Ollama", key(FIRST)))
+            owner.refreshOllama(requireNotNull(owner.dashboard().value)) // Verification itself does not append history.
+            currentOllama().storage
+        }
+        val remaining = listOf("85", "72", null, "20")
+        val earlier = remaining.mapIndexed { index, value ->
+            OllamaObservation(end.minusSeconds((4L - index) * 60_480),
+                OllamaBalance.Legacy(null, OllamaBalance.Window(value?.toBigDecimal(), weeklyReset), null))
+        } + remaining.mapIndexed { index, value ->
+            OllamaObservation(end.minusSeconds((4L - index) * 1_800),
+                OllamaBalance.Legacy(OllamaBalance.Window(value?.toBigDecimal(), sessionReset), null, null))
+        }
+        val rows = earlier + history(address).single()
+        fixture.receipt("import both series with a keyed missing middle reading") {
+            assertEquals(HistoryImportOutcome.Imported, owner.importOllamaHistory(address, OllamaHistoryDocument.encode(rows)) { true })
+        }
+        assertHistoryRows(rows, history(address))
+        fixture.installActivity()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitTag("ollama-usage")
+            for (window in listOf("SESSION", "WEEKLY")) {
+                val tag = "ollama-current-$window"
+                awaitTag("$tag-pace")
+                withQuotaPixels(tag) { _, pixels ->
+                    val primary = scenario.expectedRootColorScheme().primary.toArgb()
+                    pixels.sample("solid stroke before missing reading", quotaPosition(0.15, 0.215), primary, true)
+                    pixels.sample("solid bridge over missing reading", quotaPosition(0.30, 0.54), primary, true)
+                    pixels.sample("solid stroke after missing reading", quotaPosition(0.45, 0.835), primary, true)
+                }
+            }
+        }
+    }
+
     @Test fun dashboardShowsCurrentPaceWithoutJoiningOldResetsOrChangingLongHistory() {
         fixture.prepare(entries = 1)
         fixture.ollamaRead = client::await
@@ -2001,7 +2048,8 @@ class OllamaAccountFlowTest {
             }
             compose.onNodeWithTag("$tag-last").assertTextEquals(singletonLabel)
             compose.onNodeWithTag("$tag-reset-relative").assertTextEquals(fixture.context.getString(R.string.time_awaiting_refresh))
-            assertQuotaPixels(scenario, tag, 0.5, y, reference = false)
+            val priorIntercept = if (tag == session) 0.55 else 0.05
+            assertQuotaPixels(scenario, tag, 0.5, y, reference = false, expiredBridge = priorIntercept + 0.15)
             if (tag == session) assertQuotaPixels(scenario, weekly, 0.5, 0.25, reference = false, trendIntercept = 0.05, expectTrend = false)
         }
         status(R.string.dashboard_stale)
@@ -2018,8 +2066,9 @@ class OllamaAccountFlowTest {
         for (tag in tags) compose.onNodeWithTag("$tag-canvas", useUnmergedTree = true).assertExists()
     }
 
-    private fun assertQuotaPixels(scenario: ActivityScenario<MainActivity>, tag: String, x: Double, used: Double,
-        reference: Boolean, trendIntercept: Double? = null, expectTrend: Boolean = trendIntercept != null) {
+    private fun quotaPosition(x: Double, y: Double) = PlotPosition.Available(x, y, PlotRenderDetail.APPROXIMATE)
+
+    private fun withQuotaPixels(tag: String, inspect: (Color, HistoryAcceptancePixels) -> Unit) {
         val canvas = compose.onNodeWithTag("$tag-canvas", useUnmergedTree = true).performScrollTo()
             .assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
         val bitmap = canvas.captureToImage().asAndroidBitmap()
@@ -2027,31 +2076,42 @@ class OllamaAccountFlowTest {
             val density = fixture.context.resources.displayMetrics.density
             assertEquals("Entire canvas is visible", (176 * density + 0.5f).toInt(), bitmap.height)
             val pixels = HistoryAcceptancePixels(bitmap, Rect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()), density)
+            inspect(Color(bitmap.getPixel(0, 0)), pixels)
+        } finally { bitmap.recycle() }
+    }
+
+    private fun assertQuotaPixels(scenario: ActivityScenario<MainActivity>, tag: String, x: Double, used: Double,
+        reference: Boolean, trendIntercept: Double? = null, expectTrend: Boolean = trendIntercept != null,
+        expiredBridge: Double? = null) {
+        withQuotaPixels(tag) { background, pixels ->
             val colors = scenario.expectedRootColorScheme()
-            val trend = colors.primary.copy(alpha = 0.45f).compositeOver(Color(bitmap.getPixel(0, 0))).toArgb()
-            fun position(at: Double, y: Double) = PlotPosition.Available(at, y, PlotRenderDetail.APPROXIMATE)
-            if (reference) pixels.dashes(HistoryChartLine(position(0.0, 0.0), position(1.0, 1.0)), colors.onSurfaceVariant.toArgb())
+            val trend = colors.primary.copy(alpha = 0.45f).compositeOver(background).toArgb()
+            if (reference) pixels.dashes(HistoryChartLine(quotaPosition(0.0, 0.0), quotaPosition(1.0, 1.0)), colors.onSurfaceVariant.toArgb())
             else (55..85).forEach { n ->
                 val fraction = n / 100.0
-                pixels.sample("absent analytical reference", position(fraction, fraction), colors.onSurfaceVariant.toArgb(), false)
+                pixels.sample("absent analytical reference", quotaPosition(fraction, fraction), colors.onSurfaceVariant.toArgb(), false)
             }
-            pixels.sample("current measured usage", position(x, used), colors.primary.toArgb(), true)
+            val primary = colors.primary.toArgb()
+            pixels.sample("current measured usage", quotaPosition(x, used), primary, true)
             // Right of the observed range: no measured line can mask the trend's dash gaps.
             val trendHits = (54..90).count { n ->
                 val fraction = n / 100.0
                 val y = if (trendIntercept == null) used else trendIntercept + 0.4 * fraction
-                pixels.sample("observed trend", position(fraction, y), trend, null)
+                pixels.sample("observed trend", quotaPosition(fraction, y), trend, null)
             }
             if (expectTrend) {
                 assertTrue("Actual translucent trend pixels: $trendHits", trendHits >= 6)
                 assertTrue("Trend must leave actual dash gaps: $trendHits", trendHits <= 31)
             } else assertEquals("No analytical trend", 0, trendHits)
             if (trendIntercept != null) {
-                pixels.sample("earlier measured usage", position(0.25, trendIntercept + 0.1), colors.primary.toArgb(), true)
-                pixels.sample("excluded older reset", position(0.5, 0.375), colors.primary.toArgb(), false)
-                pixels.sample("gap in measured usage", position(0.375, trendIntercept + 0.15), colors.primary.toArgb(), false)
+                pixels.sample("earlier measured usage", quotaPosition(0.25, trendIntercept + 0.1), primary, true)
+                pixels.sample("excluded older reset", quotaPosition(0.5, 0.375), primary, false)
+                pixels.sample("solid bridge within current reset", quotaPosition(0.375, trendIntercept + 0.15), primary, true)
             }
-        } finally { bitmap.recycle() }
+            if (expiredBridge != null) {
+                pixels.sample("no carryover of the expired window's stroke", quotaPosition(0.375, expiredBridge), primary, false)
+            }
+        }
     }
 
     private fun assertNoStandaloneRefresh() {

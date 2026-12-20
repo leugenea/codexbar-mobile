@@ -41,8 +41,11 @@ class OllamaHistoryPlotTest {
             val facts = currentOllamaQuotaHistory(metric, window, decoded.last(), decoded, showPace = true)
             val drawing = requireNotNull(quotaChartDrawing(facts))
             assertEquals(endpoints, drawing.observations.map { it.y })
-            assertEquals(drawing.observations.first(), drawing.isolated.single())
-            assertEquals(2, drawing.measured.size)
+            val secondsFromStart = if (metric == OllamaMetric.SESSION) 0L else 586_800L
+            val span = if (metric == OllamaMetric.SESSION) 18_000.0 else 604_800.0
+            assertEquals(listOf(0L, 20L, 30L, 40L).map { (secondsFromStart + it) / span }, drawing.observations.map { it.x })
+            assertTrue(drawing.isolated.isEmpty())
+            assertEquals(drawing.observations.zipWithNext(::HistoryChartLine), drawing.measured)
             assertEquals(metric == OllamaMetric.WEEKLY, facts.trendPoints.orEmpty().contains(drawing.observations[2]))
         }
         assertEquals(encoded, OllamaHistoryDocument.encode(decoded))
