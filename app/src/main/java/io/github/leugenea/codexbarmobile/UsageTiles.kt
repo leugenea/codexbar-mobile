@@ -22,8 +22,22 @@ internal class UsagePageContent(val tag: String, val time: PhoneTimeConfiguratio
 
 internal class UsageRefreshControl(val eligible: Boolean, val refreshing: Boolean, val refresh: () -> Unit)
 
-internal class UsageStatusContent(val tag: String, @param:StringRes val status: Int?, val observedAt: Instant?,
-    @param:StringRes val timestamp: Int = R.string.dashboard_updated, val details: List<UsageMessage> = emptyList())
+/** Adapters supply authorized facts and provider copy; the shared status owns emphasis and retention copy. */
+internal class UsageStatusContent(val tag: String, status: UsageScreenStatus, val observedAt: Instant?, stale: Boolean,
+    @StringRes reason: Int? = null, @StringRes accountProblem: Int? = null,
+    @StringRes headlineResource: Int? = DashboardPresentation.status(status),
+    @param:StringRes val timestamp: Int = R.string.dashboard_updated, provenance: UsageMessage? = null) {
+    private val readFailed = status == UsageScreenStatus.ERROR && reason != null
+    val headline = headlineResource?.let { UsageMessage(it, "$tag-status", error = readFailed) }
+    val details = buildList {
+        listOfNotNull(reason, accountProblem).distinct().filter { it != headlineResource }.forEach { add(UsageMessage(it, error = true)) }
+        if (readFailed && observedAt != null) {
+            add(UsageMessage(R.string.dashboard_last_known, "$tag-last-known"))
+            if (stale) add(UsageMessage(R.string.dashboard_stale, "$tag-stale"))
+        }
+        provenance?.let { add(it) }
+    }
+}
 
 internal class UsageMessage(@param:StringRes val resource: Int, val tag: String? = null, val error: Boolean = false)
 
@@ -70,8 +84,9 @@ private fun UsageTileContent(tile: UsageTile, time: PhoneTimeConfiguration) {
 /** Timestamp copy reflects the provenance supplied by the account projection. */
 @Composable
 private fun UsageStatus(model: UsageStatusContent, time: PhoneTimeConfiguration) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-        model.status?.let { Text(stringResource(it), Modifier.testTag("${model.tag}-status")) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.testTag("${model.tag}-read-status").semantics { liveRegion = LiveRegionMode.Polite }) {
+        model.headline?.let { UsageMessageText(it) }
         model.observedAt?.let { Text(stringResource(model.timestamp, chartTimeLabel(it, time.zone, time.locale, truncateToHour = false)),
             Modifier.testTag("${model.tag}-observed-at"), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant) }

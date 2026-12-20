@@ -270,7 +270,7 @@ class OllamaAccountFlowTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitTag("ollama-usage")
             assertEquals(first.storage.id, fixture.catalog.snapshot().selected)
-            status(R.string.ollama_rate_limited)
+            readFailure(R.string.ollama_rate_limited)
             assertEquals(listOf(1, 1, 1, 1, 1, 2, 1), requests.toList())
             compose.onNodeWithTag("ollama-observed-at").assertDoesNotExist()
             compose.onNodeWithTag("ollama-purchased-credits").assertDoesNotExist()
@@ -420,7 +420,7 @@ class OllamaAccountFlowTest {
 
             reply = Reply(503)
             refreshFromAccessibility()
-            status(R.string.ollama_read_failed)
+            readFailure(R.string.ollama_read_failed)
             compose.onNodeWithTag("ollama-current-SESSION-percent").assertTextEquals("38% used")
             compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 0 USD")
             assertEquals(2, history(second.storage).size)
@@ -873,7 +873,7 @@ class OllamaAccountFlowTest {
         reopen()
         reply = Reply(503)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            status(R.string.ollama_read_failed)
+            readFailure(R.string.ollama_read_failed)
             val saved = "ollama-current-SESSION"
             awaitTag("$saved-plot")
             assertUsageCharts(saved)
@@ -886,12 +886,12 @@ class OllamaAccountFlowTest {
             assertEquals(BigDecimal("7.25"), (rows.first().balance as OllamaBalance.Monthly).includedBalanceUsd)
             assertEquals(BigDecimal("62.5"), (rows.last().balance as OllamaBalance.Legacy).session?.remainingPercent)
             pick(second)
-            status(R.string.ollama_read_failed)
+            readFailure(R.string.ollama_read_failed)
             compose.onNodeWithTag("ollama-from-local-history").assertDoesNotExist()
             assertUsageCharts()
             assertTrue(history(second.storage).isEmpty())
             pick(first)
-            status(R.string.ollama_read_failed)
+            readFailure(R.string.ollama_read_failed)
             awaitTag("$saved-plot")
             assertUsageCharts(saved)
             assertEquals(listOf(1, 1, 1, 2, 1, 2, 1), requests.toList())
@@ -899,7 +899,7 @@ class OllamaAccountFlowTest {
             awaitTag("dashboard")
             compose.onNodeWithTag("ollama-usage").assertDoesNotExist()
             pick(first)
-            status(R.string.ollama_read_failed)
+            readFailure(R.string.ollama_read_failed)
             awaitTag("$saved-plot")
             assertUsageCharts(saved)
             assertEquals(listOf(1, 1, 1, 2, 1, 2, 1, 1), requests.toList())
@@ -954,9 +954,11 @@ class OllamaAccountFlowTest {
                 assertNull(fixture.owner.ollamaUsage.value[first.storage]?.read?.success)
             } finally { release.complete(Unit) }
 
-            status(R.string.ollama_read_failed)
+            readFailure(R.string.ollama_read_failed)
             compose.onNodeWithTag("ollama-observed-at").assertTextEquals(originalLabel)
             compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 1E-2147483647 USD")
+            compose.onNodeWithTag("ollama-last-known").assertTextEquals("Showing last known values")
+            compose.onNodeWithTag("ollama-from-local-history").assertTextEquals("From local history")
             compose.onNodeWithTag("ollama-stale").assertDoesNotExist()
             assertNull(fixture.owner.ollamaUsage.value[first.storage]?.read?.success)
 
@@ -969,7 +971,7 @@ class OllamaAccountFlowTest {
 
             reply = Reply(503)
             refreshFromAccessibility()
-            status(R.string.ollama_read_failed)
+            readFailure(R.string.ollama_read_failed)
             compose.onNodeWithTag("ollama-from-local-history").assertDoesNotExist()
             compose.onNodeWithText("Included monthly quota").assertDoesNotExist()
             assertHistoryRows(saved, history(first.storage))
@@ -1036,8 +1038,9 @@ class OllamaAccountFlowTest {
             } finally { release.complete(Unit) }
             pick(first)
             awaitUi("deliberate return retries stale A without touching the fresh peer") { requests.toList() == listOf(1, 1, 2, 1, 1) }
-            status(R.string.ollama_read_failed)
+            readFailure(R.string.ollama_read_failed)
             compose.onNodeWithTag("ollama-stale").assertTextEquals(fixture.context.getString(R.string.dashboard_stale))
+            compose.onNodeWithTag("ollama-last-known").assertTextEquals("Showing last known values")
             assertRetained()
             assertEquals(1, history(first.storage).size)
 
@@ -1117,7 +1120,7 @@ class OllamaAccountFlowTest {
         reopen()
         reply = Reply(503)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            status(R.string.ollama_read_failed)
+            readFailure(R.string.ollama_read_failed)
             val weekly = "ollama-current-WEEKLY"
             awaitTag("$weekly-plot")
             assertUsageCharts(weekly)
@@ -1919,7 +1922,7 @@ class OllamaAccountFlowTest {
             compose.onNodeWithTag("account-picker").performScrollTo()
             accountReplies = mapOf(2 to Reply(503)) // A stale peer reads, but failure must keep its monthly data.
             pick(peer)
-            status(R.string.ollama_read_failed)
+            readFailure(R.string.ollama_read_failed)
             compose.onNodeWithText("Included monthly quota").assertExists()
             compose.onNodeWithText("Balance: 7.25 USD").assertExists()
             assertUsageCharts()
@@ -2116,6 +2119,15 @@ class OllamaAccountFlowTest {
             compose.onAllNodes(hasTestTag("ollama-status") and hasText(expected)).fetchSemanticsNodes().size == 1
         }
         compose.onNodeWithTag("ollama-status").assertTextEquals(expected)
+    }
+
+    private fun readFailure(reason: Int) {
+        status(R.string.dashboard_error)
+        val expected = fixture.context.getString(reason)
+        val detail = hasAnyAncestor(hasTestTag("ollama-read-status")) and hasText(expected)
+        awaitUi("render one Ollama read failure reason: $expected") {
+            compose.onAllNodes(detail, useUnmergedTree = true).fetchSemanticsNodes().size == 1
+        }
     }
 
     private fun assertUsageTimestamp(expected: String, name: String, fromHistory: Boolean) {
