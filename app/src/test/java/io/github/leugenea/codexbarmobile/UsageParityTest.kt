@@ -1,0 +1,133 @@
+package io.github.leugenea.codexbarmobile
+
+import io.github.leugenea.codexbarmobile.history.*
+import io.github.leugenea.codexbarmobile.history.SyntheticHistory.partition
+import io.github.leugenea.codexbarmobile.ollama.*
+import io.github.leugenea.codexbarmobile.transport.ReadOperation
+import io.github.leugenea.codexbarmobile.transport.TransportTime
+import io.github.leugenea.codexbarmobile.usage.M0FixtureAdapters
+import io.github.leugenea.codexbarmobile.usage.UsageResponseParser
+import io.github.leugenea.codexbarmobile.usage.WindowKind
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
+import java.io.File
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.Locale
+
+/** Pure boundaries used by the two Usage adapters. The companion native suite drives the actual routes. */
+@RunWith(Parameterized::class)
+class UsageParityTest(private val stage: String, private val count: Int) {
+    private val rows = matrix.take(count)
+    private val now = rows.last().at
+    private val codex = rows.map { M0FixtureAdapters.observation(UsageResponseParser.parse(M0FixtureAdapters.body(it.codex), it.at, it.at)) }
+    private val ollama = rows.map {
+        val parsed = OllamaBalanceParser.parse(M0FixtureAdapters.body(it.ollama)) as OllamaBalanceResult.Available
+        OllamaObservation(it.at, parsed.balance)
+    }
+    private val latest = codex.last()
+    private val endpoint = EndpointObservation(ReadOperation.USAGE, status = 200, observedAt = now, usage = latest)
+    private val refresh = UsageRefreshState(RefreshedEndpoint(endpoint, endpoint, millis(now)), evaluatedAt = now)
+    private val windows = currentHistoryPeriods(partition, refresh)
+
+    @Test fun session() = assertWindow(WindowKind.FIVE_HOUR, OllamaMetric.SESSION, 0,
+        if (stage == "rollover") listOf(0.1) else listOf(0.1, 0.2, 0.4, 0.5),
+        if (stage == "rollover") listOf(0.08) else listOf(0.15, 0.28, 0.80, 0.87),
+        if (stage == "rollover") "2027-01-16T10:00:00Z" else "2027-01-16T05:00:00Z",
+        if (stage == "rollover") RemainingTime(0, 4, 30) else RemainingTime(0, 2, 30),
+        if (stage == "rollover") PresentedPace(R.string.dashboard_reserve, "2.0") else PresentedPace(R.string.dashboard_over_pace, "37.0"))
+
+    @Test fun weekly() = assertWindow(WindowKind.WEEKLY, OllamaMetric.WEEKLY, 1,
+        listOf(295200, 297000, 298800, 300600, 302400, 313200).take(count).map { it / 604800.0 },
+        listOf(0.10, 0.13, 0.16, 0.19, 0.25, 0.31).take(count), "2027-01-19T14:30:00Z",
+        if (stage == "rollover") RemainingTime(3, 9, 0) else RemainingTime(3, 12, 0),
+        PresentedPace(R.string.dashboard_reserve, if (stage == "rollover") "20.8" else "25.0"))
+
+    @Test fun sharedWindowOrderAndAcceptedObservationTime() {
+        val presented = UsagePresentation.present(ConnectionState(ConnectionPhase.OBSERVED, refresh = refresh), ZoneOffset.UTC, Locale.US)
+        // Codex input intentionally reports the weekly period in primary, not five-hour order.
+        assertEquals(listOf(R.string.live_five_hour, R.string.live_weekly), presented.windows.map { it.labelResource })
+        assertEquals(now, presented.observation?.observedAt)
+        assertEquals(now, ollama.last().observedAt)
+        assertEquals(UsageScreenStatus.CURRENT, presented.status)
+    }
+
+    private fun assertWindow(kind: WindowKind, metric: OllamaMetric, index: Int, x: List<Double>, y: List<Double>,
+        reset: String, countdown: RemainingTime, expectedPace: PresentedPace) {
+        val key = requireNotNull(windows.forKind(kind).window)
+        val query = HistoryGraphQuery(kind = kind, window = key, currentOnly = true)
+        val page = (CurrentHistoryRead.read(history(), query) { false } as HistoryReadOutcome.Ready).snapshot
+        val source = HistoryGraphSnapshot(HistoryReadiness.READY, query = query, storage = page, latestCurrent = page.entries.last())
+        val plot = HistoryPlotInputs.project(source)
+        val series = if (index == 0) plot.fiveHour else plot.weekly
+        val codexTime = requireNotNull(series.measuredDomain).time
+        val codexPace = DashboardPresentation.paceComparison(source, latest, kind) as UsedComparison.Available
+        val codexHeadline = UsagePresentation.present(ConnectionState(ConnectionPhase.OBSERVED, refresh = refresh), ZoneOffset.UTC, Locale.US)
+            .windows[index]
+        assertEquals(countdown, codexHeadline.reset?.remaining)
+
+        val legacy = requireNotNull(metric.window(ollama.last().balance))
+        val clock = TransportTime(now, millis(now))
+        val ollamaTime = requireNotNull(currentOllamaQuotaWindow(metric, legacy, clock, clock))
+        val ollamaPace = requireNotNull(ollamaQuotaPace(ollamaTime, legacy.remainingPercent, clock, clock))
+        val ollamaDrawing = requireNotNull(quotaChartDrawing(currentOllamaQuotaHistory(metric, ollamaTime, ollama.last(), ollama, true)))
+        assertEquals(Instant.parse(reset), codexTime.last)
+        assertEquals(codexTime, ollamaTime)
+        assertEquals(codexHeadline.percent, ollamaPace.usedPercent)
+        assertEquals(y.last() * 100, ollamaPace.usedPercent.toDouble(), 1e-10)
+        assertEquals(expectedPace, DashboardPresentation.pace(codexPace.deltaPercentagePoints, Locale.US))
+        assertEquals(expectedPace, DashboardPresentation.pace(ollamaPace.delta, Locale.US))
+        assertDrawing("Codex $kind", historyChartDrawing(series), x, y)
+        assertDrawing("Ollama $metric", ollamaDrawing, x, y)
+        if (stage == "gap" && index == 0) {
+            assertEquals(rows[2].at, source.entries[2].source.observedAt)
+            assertNull(source.entries[2].windows.single().source.point)
+            assertNull(metric.value(ollama[2].balance))
+        }
+    }
+
+    private fun assertDrawing(label: String, drawing: HistoryChartDrawing, x: List<Double>, y: List<Double>) {
+        assertEquals("$label measured point count", x.size, drawing.observations.size)
+        drawing.observations.forEachIndexed { index, point ->
+            assertEquals("$label x[$index]", x[index], point.x, 1e-12)
+            assertEquals("$label y[$index]", y[index], point.y, 1e-12)
+        }
+        assertEquals("$label measured edge count", x.size - 1, drawing.measured.size)
+        assertEquals("$label measured edge endpoints", drawing.observations.zipWithNext(::HistoryChartLine), drawing.measured)
+        assertEquals("$label isolated ticks", if (x.size == 1) drawing.observations else emptyList<PlotPosition.Available>(), drawing.isolated)
+    }
+
+    private fun history(): HistoryRuntimeAccess {
+        var cursor = HistoryCursor(partition)
+        val entries = codex.map { usage ->
+            SyntheticHistory.append(cursor, usage, millis(requireNotNull(usage.observedAt))).also { cursor = it.cursor }.entry
+        }
+        return object : HistoryRuntimeAccess {
+            override val partition = SyntheticHistory.partition
+            override fun read(query: HistoryReadQuery): HistoryReadOutcome {
+                check(query.after == null && query.limit >= entries.size)
+                return HistoryReadOutcome.Ready(HistoryReadSnapshot(query, entries, entries.last().id, false))
+            }
+            override fun append(admission: HistoryAdmission): HistoryAppendOutcome = error("Read-only fixture")
+            override fun delete(partition: HistoryPartition): HistoryDeleteOutcome = error("Read-only fixture")
+            override fun revoke() = Unit
+        }
+    }
+
+    private data class Row(val at: Instant, val codex: String, val ollama: String)
+
+    companion object {
+        private const val ASSET = "src/androidTest/assets/usage-parity.tsv"
+        private val matrix = listOf(File(ASSET), File("app/$ASSET")).first { it.isFile }.readLines().map {
+            val (at, codex, ollama) = it.split('\t')
+            Row(Instant.parse(at), codex, ollama)
+        }
+        private fun millis(at: Instant) = Duration.between(matrix.first().at, at).toMillis()
+
+        @JvmStatic @Parameterized.Parameters(name = "{0}")
+        fun cases() = listOf(arrayOf<Any>("gap", 5), arrayOf<Any>("rollover", 6))
+    }
+}
