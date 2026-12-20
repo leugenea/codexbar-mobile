@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797775054933,
+  "lastUpdate": 1797775057996,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -10429,6 +10429,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/3f6471e5cf7b1f3cdd063ac0ae78d9ca52a9f589"
         },
         "date": 1797767254909,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "cfa71a5fcb385d786454e2dfe7d05160d0b11f29",
+          "message": "Connect shown measurements across gaps in Ollama Usage charts\n\nConnect displayed Ollama Legacy measurements within each quota window without adding points or joining resets. Preserve stale handling and analytical lines.\n\nPart of #357.",
+          "timestamp": "2026-12-20T16:57:03+03:00",
+          "tree_id": "03b65226cbf2727a819f55d18663e90c5b936c1a",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/cfa71a5fcb385d786454e2dfe7d05160d0b11f29"
+        },
+        "date": 1797775057566,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
