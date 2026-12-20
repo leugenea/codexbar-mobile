@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797789757050,
+  "lastUpdate": 1797789759851,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -10497,6 +10497,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/cfa71a5fcb385d786454e2dfe7d05160d0b11f29"
         },
         "date": 1797775057566,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "70aac48ce664cba0c0613070179b8f1a891d52ec",
+          "message": "Add cross-provider Usage parity tests\n\nCompare both real Usage paths using shared fixed-clock cases and narrow English and Russian Compose tests. Verified that a one-sided Ollama line regression fails and that all parity cases pass again on the restored tree.\n\nPart of #350.",
+          "timestamp": "2026-12-20T21:02:05+03:00",
+          "tree_id": "bf80368d0538181db077e5a367674a5bbfa84be5",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/70aac48ce664cba0c0613070179b8f1a891d52ec"
+        },
+        "date": 1797789759458,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
