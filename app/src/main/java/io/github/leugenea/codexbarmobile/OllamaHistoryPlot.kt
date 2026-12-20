@@ -81,7 +81,6 @@ private fun ollamaRuns(metric: OllamaMetric, observations: List<OllamaObservatio
     points: List<PlotPosition.Available?>): List<List<PlotPosition.Available>> = buildList<MutableList<PlotPosition.Available>> {
     var previous: OllamaObservation? = null
     points.forEachIndexed { index, point ->
-        if (point == null) previous = null
         if (point != null) {
             val observation = observations[index]
             if (previous?.let { metric.connects(it, observation) } != true) {
