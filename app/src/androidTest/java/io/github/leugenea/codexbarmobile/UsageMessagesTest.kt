@@ -146,7 +146,29 @@ class UsageMessagesTest {
         transport.usageStatus = 200
         transport.usageBody = NavigationTransport.USAGE.replace("12.375", "27")
         refresh()
-        assertNotEquals(original, view.current(27))
+        val recovered = view.current(27)
+        assertNotEquals(original, recovered)
+
+        val quotaValues = hasTestTag("live-five-hour-percent") or hasTestTag("live-five-hour-reset-relative") or
+            hasTestTag("live-weekly-percent") or hasTestTag("live-weekly-reset-relative")
+        transport.usageBody = "{}"
+        // Distinguish observation minutes without waking the monotonic poll/retry scheduler.
+        transport.advance(0, wallDeltaMillis = UsageRefresh.POLL_MILLIS)
+        refresh()
+        val empty = view.currentWithoutValues(quotaValues)
+        assertNotEquals(recovered, empty)
+
+        transport.usageStatus = 503
+        transport.heldPath = path
+        transport.advance(0, wallDeltaMillis = UsageRefresh.POLL_MILLIS)
+        refresh()
+        compose.waitUntil("Codex: failed refresh after empty success reaches transport", 10_000) {
+            transport.liveHeldCall(path) != null
+        }
+        transport.releaseHeld()
+        view.failure(copy.codexReason)
+        assertEquals(empty, view.timestamp())
+        compose.onAllNodes(quotaValues, useUnmergedTree = true).assertCountEquals(0)
     }
 
     private fun refresh() {
@@ -189,6 +211,15 @@ class UsageMessagesTest {
             return timestamp().also { assertTrue(it.startsWith(copy.updated)) }
         }
 
+        fun currentWithoutValues(values: SemanticsMatcher): String {
+            await("empty success rendered with an observation time") {
+                count(values) == 0 && count(hasTestTag(observedAt)) == 1 && count(refreshing) == 0
+            }
+            assertPolite()
+            assertNoWarning()
+            return timestamp().also { assertTrue(it.startsWith(copy.updated)) }
+        }
+
         fun hold(percent: Int, original: String, held: () -> Boolean = { true }) {
             await("refresh is held while data remains visible") { held() && count(refreshing) == 1 }
             assertPolite()
@@ -213,7 +244,7 @@ class UsageMessagesTest {
             compose.onNodeWithTag("$tag-from-local-history").assertDoesNotExist()
         }
 
-        private fun timestamp() = compose.onNodeWithTag(observedAt).fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        fun timestamp() = compose.onNodeWithTag(observedAt).fetchSemanticsNode().config[SemanticsProperties.Text].single().text
         private fun assertNoWarning() = listOf(copy.loading, copy.failure, copy.lastKnown, copy.stale, copy.codexReason, copy.ollamaReason)
             .forEach { assertEquals(it, 0, count(text(it))) }
     }

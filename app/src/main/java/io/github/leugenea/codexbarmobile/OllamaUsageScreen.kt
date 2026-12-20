@@ -50,7 +50,7 @@ internal fun ollamaUsage(state: OllamaUsage?, retiring: Boolean, now: TransportT
         else -> DashboardPresentation.status(display.status)
     }
     val status = UsageStatusContent("ollama", display.status, shown?.observedAt, display.stale,
-        reason = reason, headlineResource = headline,
+        hasRetainedValues = shown != null, reason = reason, headlineResource = headline,
         timestamp = if (local != null) R.string.ollama_history_observed_at else R.string.dashboard_updated,
         provenance = local?.let { UsageMessage(R.string.ollama_from_local_history, "ollama-from-local-history") })
     val writeFailed = shown === liveSample && read?.attempt == null && live?.historyWrite == OllamaHistoryWrite.UNAVAILABLE

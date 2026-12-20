@@ -24,17 +24,15 @@ internal class UsageRefreshControl(val eligible: Boolean, val refreshing: Boolea
 
 /** Adapters supply authorized facts and provider copy; the shared status owns emphasis and retention copy. */
 internal class UsageStatusContent(val tag: String, status: UsageScreenStatus, val observedAt: Instant?, stale: Boolean,
-    @StringRes reason: Int? = null, @StringRes accountProblem: Int? = null,
+    hasRetainedValues: Boolean, @StringRes reason: Int? = null, @StringRes accountProblem: Int? = null,
     @StringRes headlineResource: Int? = DashboardPresentation.status(status),
     @param:StringRes val timestamp: Int = R.string.dashboard_updated, provenance: UsageMessage? = null) {
     private val readFailed = status == UsageScreenStatus.ERROR && reason != null
     val headline = headlineResource?.let { UsageMessage(it, "$tag-status", error = readFailed) }
     val details = buildList {
         listOfNotNull(reason, accountProblem).distinct().filter { it != headlineResource }.forEach { add(UsageMessage(it, error = true)) }
-        if (readFailed && observedAt != null) {
-            add(UsageMessage(R.string.dashboard_last_known, "$tag-last-known"))
-            if (stale) add(UsageMessage(R.string.dashboard_stale, "$tag-stale"))
-        }
+        if (readFailed && hasRetainedValues) add(UsageMessage(R.string.dashboard_last_known, "$tag-last-known"))
+        if (readFailed && stale) add(UsageMessage(R.string.dashboard_stale, "$tag-stale"))
         provenance?.let { add(it) }
     }
 }
@@ -44,8 +42,13 @@ internal class UsageMessage(@param:StringRes val resource: Int, val tag: String?
 internal sealed interface UsageTile {
     data object BackgroundTip : UsageTile
     class AccountsLink(val open: () -> Unit, val accounts: Boolean) : UsageTile
-    class Percentage(@param:StringRes val title: Int, val percent: BigDecimal?, val reset: PresentedTime?, val pace: String?,
-        val cardTag: String, val valueTag: String, val chartTag: String, val chart: UsageChart?, val notice: UsageMessage?) : UsageTile
+    class Percentage(@param:StringRes val title: Int, val percent: BigDecimal?, reset: PresentedTime?, val pace: String?,
+        val cardTag: String, val valueTag: String, val chartTag: String, val chart: UsageChart?, val notice: UsageMessage?) : UsageTile {
+        val visibleReset = reset?.takeIf {
+            it.absolute != null && it.state != TimeState.UNKNOWN_CLOCK && it.snapshot != TimeSnapshot.CLOCK_BEFORE_OBSERVATION
+        }
+        val hasQuotaValue get() = percent != null || visibleReset != null
+    }
     class BankedResets(val model: PresentedBankedResetSection) : UsageTile
     class MonthlyAllowance(val balanceUsd: BigDecimal?, val allowanceUsd: BigDecimal?, val from: Instant?, val until: Instant?) : UsageTile
     class PurchasedCredits(val balanceUsd: BigDecimal?) : UsageTile
@@ -114,7 +117,7 @@ private fun PercentageQuotaCard(tile: UsageTile.Percentage, time: PhoneTimeConfi
             }
             tile.percent?.let { Text(stringResource(R.string.live_percent, quotaHeadlinePercent(it, time.locale)),
                 style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("${tile.valueTag}-percent")) }
-            DashboardReset(tile.reset, tile.valueTag)
+            tile.visibleReset?.let { DashboardReset(it, tile.valueTag) }
             tile.notice?.let { UsageMessageText(it) }
             tile.chart?.let { chart ->
                 CompactHistoryChart(chart.drawing, chart.domain, time, chartTag, chart.legend, chart.truncateToHour) {
@@ -126,14 +129,10 @@ private fun PercentageQuotaCard(tile: UsageTile.Percentage, time: PhoneTimeConfi
 }
 
 @Composable
-private fun DashboardReset(time: PresentedTime?, tag: String) {
-    val known = time ?: return
-    if (known.absolute == null) return
-    if (known.state != TimeState.UNKNOWN_CLOCK && known.snapshot != TimeSnapshot.CLOCK_BEFORE_OBSERVATION) {
-        val label = known.remaining?.let { stringResource(R.string.dashboard_next_reset, compactRemainingTimeLabel(it)) } ?: relativeLabel(known)
-        val spoken = known.remaining?.let { stringResource(R.string.dashboard_next_reset, remainingTimeLabel(it)) } ?: label
-        Text(label, Modifier.testTag("$tag-reset-relative").semantics { contentDescription = spoken })
-    }
+private fun DashboardReset(time: PresentedTime, tag: String) {
+    val label = time.remaining?.let { stringResource(R.string.dashboard_next_reset, compactRemainingTimeLabel(it)) } ?: relativeLabel(time)
+    val spoken = time.remaining?.let { stringResource(R.string.dashboard_next_reset, remainingTimeLabel(it)) } ?: label
+    Text(label, Modifier.testTag("$tag-reset-relative").semantics { contentDescription = spoken })
 }
 
 @Composable
