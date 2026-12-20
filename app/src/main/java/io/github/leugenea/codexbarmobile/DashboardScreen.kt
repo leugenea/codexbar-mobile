@@ -13,20 +13,19 @@ internal fun codexUsage(state: ConnectionState, openAccountSettings: () -> Unit,
     observer: HistoryUiObserver?, selection: DashboardSelection, refresh: () -> Unit): UsagePageContent {
     val time = phoneTimeConfiguration()
     val usage = UsagePresentation.present(state, time.zone, time.locale)
-    val five = currentHistoryForDisplay(source, current, WindowKind.FIVE_HOUR, authority)
-    val weekly = currentHistoryForDisplay(source, current, WindowKind.WEEKLY, authority)
+    val displays = usage.windows.associate { it.kind to currentHistoryForDisplay(source, current, it.kind, authority) }
     SideEffect {
         observer?.dashboardProjected(selection, usage)
-        observer?.projectedCurrent(source, five, weekly, state.refresh.evaluatedAt)
+        observer?.projectedCurrent(source, displays.getValue(WindowKind.FIVE_HOUR), displays.getValue(WindowKind.WEEKLY),
+            state.refresh.evaluatedAt)
     }
-    val fiveHourTile = percentageQuotaTile(codexQuotaFacts(usage.windows[0], five, WindowKind.FIVE_HOUR, usage.observation), time)
-    val weeklyTile = percentageQuotaTile(codexQuotaFacts(usage.windows[1], weekly, WindowKind.WEEKLY, usage.observation), time)
     val tiles = buildList {
         // The confirmed selection excludes the empty dashboard and uncommitted Add candidates.
         if (selection.id != null) add(UsageTile.BackgroundTip)
         if (DashboardPresentation.loginVisible(state.phase)) add(UsageTile.AccountsLink(openAccountSettings, accounts))
-        add(fiveHourTile)
-        add(weeklyTile)
+        addAll(percentageQuotaTiles(usage.windows, time) { window ->
+            codexQuotaFacts(window, displays.getValue(window.kind), usage.observation)
+        })
         add(UsageTile.BankedResets(BankedResetPresentation.present(state, time.zone, time.locale)))
     }
     val reason = usage.error?.takeUnless { usage.status == UsageScreenStatus.REAUTHORIZE }
@@ -38,11 +37,15 @@ internal fun codexUsage(state: ConnectionState, openAccountSettings: () -> Unit,
 }
 
 @Composable
-private fun codexQuotaFacts(window: PresentedUsageWindow, display: HistoryGraphSnapshot, kind: WindowKind,
+private fun codexQuotaFacts(window: PresentedUsageWindow, display: HistoryGraphSnapshot,
     observation: UsageObservation?): PercentageQuotaFacts {
-    val plot = remember { HistoryPlotCache() }.project(display)
-    val series = if (kind == WindowKind.FIVE_HOUR) plot.fiveHour else plot.weekly
-    val chartTag = if (kind == WindowKind.FIVE_HOUR) "history-chart-five-hour" else "history-chart-weekly"
+    val kind = window.kind
+    val plot = remember(kind) { HistoryPlotCache() }.project(display)
+    val (series, chartTag) = when (kind) {
+        WindowKind.FIVE_HOUR -> plot.fiveHour to "history-chart-five-hour"
+        WindowKind.WEEKLY -> plot.weekly to "history-chart-weekly"
+        else -> error("Not a displayed Codex quota: $kind")
+    }
     val history = remember(series) {
         if (DashboardPresentation.hasChart(series)) {
             QuotaChartFacts(series.measuredDomain?.time, continuousChartRuns(series), historyReferenceLines(series))

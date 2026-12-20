@@ -66,8 +66,9 @@ private fun ollamaTiles(shown: OllamaObservation?, observed: TransportTime?, now
     val balance = shown?.balance
     when (balance) {
         is OllamaBalance.Legacy -> {
-            add(percentageQuotaTile(ollamaQuotaFacts(OllamaMetric.SESSION, shown, observed, now, saved, time), time))
-            add(percentageQuotaTile(ollamaQuotaFacts(OllamaMetric.WEEKLY, shown, observed, now, saved, time), time))
+            addAll(percentageQuotaTiles(listOf(OllamaMetric.SESSION, OllamaMetric.WEEKLY), time) { metric ->
+                ollamaQuotaFacts(metric, shown, observed, now, saved, time)
+            })
         }
         is OllamaBalance.Monthly -> add(UsageTile.MonthlyAllowance(balance.includedBalanceUsd, balance.includedAllowanceUsd,
             TimePresentation.timestamp(balance.periodFromInclusive, time.zone, time.locale),
@@ -129,7 +130,10 @@ private fun ollamaQuotaFacts(metric: OllamaMetric, sample: OllamaObservation, ob
     }
     val used = pace?.usedPercent ?: window?.remainingPercent?.let(::ollamaUsedPercent)
     val tag = "ollama-current-${metric.name}"
-    val title = if (metric == OllamaMetric.SESSION) R.string.live_five_hour else R.string.live_weekly
+    val title = when (metric) {
+        OllamaMetric.SESSION -> R.string.live_five_hour
+        OllamaMetric.WEEKLY -> R.string.live_weekly
+    }
     return PercentageQuotaFacts(title, used, reset, "$tag-card", tag, tag, history, pace, chartNotice = null,
         noChartNotice = UsageMessage(R.string.dashboard_no_history, "$tag-no-info"))
 }

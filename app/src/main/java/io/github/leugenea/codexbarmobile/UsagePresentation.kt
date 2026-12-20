@@ -4,6 +4,7 @@ import io.github.leugenea.codexbarmobile.transport.ReadError
 import io.github.leugenea.codexbarmobile.usage.Field
 import io.github.leugenea.codexbarmobile.usage.Knowledge
 import io.github.leugenea.codexbarmobile.usage.SelectionState
+import io.github.leugenea.codexbarmobile.usage.WindowKind
 import io.github.leugenea.codexbarmobile.usage.WindowSelection
 import io.github.leugenea.codexbarmobile.usage.UsageObservation
 import java.math.BigDecimal
@@ -40,6 +41,7 @@ internal enum class UsageWindowStatus(val labelResource: Int) {
 }
 
 internal data class PresentedUsageWindow(
+    val kind: WindowKind,
     val labelResource: Int,
     val tag: String,
     val status: UsageWindowStatus,
@@ -77,8 +79,8 @@ internal object UsagePresentation {
         val read = presentUsageRead(refresh.usage.success?.usage.takeIf { connected }, refreshing, refresh.usage.stale, error != null)
         val usage = read.observation
         val windows = listOf(
-            window(usage?.fiveHour, R.string.live_five_hour, "live-five-hour", refresh, zone, locale),
-            window(usage?.weekly, R.string.live_weekly, "live-weekly", refresh, zone, locale),
+            window(WindowKind.FIVE_HOUR, usage, refresh, zone, locale),
+            window(WindowKind.WEEKLY, usage, refresh, zone, locale),
         )
         return PresentedUsage(
             phaseStatus(state) ?: if (error == ReadError.REAUTHORIZE) UsageScreenStatus.REAUTHORIZE else read.status,
@@ -98,14 +100,19 @@ internal object UsagePresentation {
         else -> null
     }
 
-    private fun window(selection: WindowSelection?, label: Int, tag: String, refresh: UsageRefreshState,
+    private fun window(kind: WindowKind, usage: UsageObservation?, refresh: UsageRefreshState,
         zone: ZoneId, locale: Locale): PresentedUsageWindow {
+        val (selection, label, tag) = when (kind) {
+            WindowKind.FIVE_HOUR -> Triple(usage?.fiveHour, R.string.live_five_hour, "live-five-hour")
+            WindowKind.WEEKLY -> Triple(usage?.weekly, R.string.live_weekly, "live-weekly")
+            else -> error("Not a displayed Codex quota: $kind")
+        }
         val source = selection?.takeIf { it.state != SelectionState.AMBIGUOUS }?.candidates?.singleOrNull()
         val percent = source?.usedPercent?.takeIf { it.knowledge == Knowledge.KNOWN }?.value
         val status = if (percent != null) {
             if (percent.compareTo(BigDecimal(100)) == 0) UsageWindowStatus.EXHAUSTED else UsageWindowStatus.AVAILABLE
         } else missingStatus(selection, source?.usedPercent)
-        return PresentedUsageWindow(label, tag, status, percent,
+        return PresentedUsageWindow(kind, label, tag, status, percent,
             percent?.toFloat()?.div(100f), source?.let { refresh.reset(it, zone, locale) },
             selection?.state == SelectionState.MALFORMED)
     }

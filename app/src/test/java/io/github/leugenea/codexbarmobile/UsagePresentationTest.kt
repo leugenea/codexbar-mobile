@@ -101,6 +101,7 @@ class UsagePresentationTest {
     @Test fun weeklyOnlyPrimaryIsLabelledWeeklyAndFiveHourStaysUnavailable() {
         val usage = observation(seconds = 604800)
         val windows = model(usage).windows
+        assertEquals(listOf(WindowKind.FIVE_HOUR, WindowKind.WEEKLY), windows.map { it.kind })
         assertEquals(R.string.live_five_hour, windows[0].labelResource)
         assertEquals("live-five-hour", windows[0].tag)
         assertEquals(UsageWindowStatus.UNAVAILABLE, windows[0].status)
