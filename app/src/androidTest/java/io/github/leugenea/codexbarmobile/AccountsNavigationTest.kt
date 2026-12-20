@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.text.AnnotatedString
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
@@ -635,12 +636,23 @@ class AccountsNavigationTest {
         launch().use {
             openAccounts(compose)
             click("accounts-add")
-            submit("Abandoned local alias")
-            waitForTag("add-open-browser")
+            // Use the alias field's accessibility edit without performTextReplacement's focus request.
+            // This test needs Back to dismiss the dialog, not to interact with a keyboard.
+            val alias = AnnotatedString("Abandoned local alias")
+            val name = compose.onNodeWithTag("add-account-name").assertIsNotFocused()
+            name.performSemanticsAction(SemanticsActions.SetText) { assertTrue(it(alias)) }
+            name.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, alias)).assertIsNotFocused()
+            click("add-account-submit")
+            compose.waitUntil("Device sign-in offers the browser", 8_000) {
+                compose.onAllNodesWithTag("add-open-browser").fetchSemanticsNodes().size == 1
+            }
             fixture.await("exact candidate poll is held") { fixture.aTransport.liveHeldCall(poll) != null }
             val held = requireNotNull(fixture.aTransport.liveHeldCall(poll))
             awaitDeviceSignInBackTarget()
             pressBack()
+            compose.waitUntil("Back dismisses the device sign-in dialog", 8_000) {
+                compose.onAllNodesWithTag("add-account-dialog").fetchSemanticsNodes().isEmpty()
+            }
             compose.onNodeWithTag("add-account-dialog").assertDoesNotExist()
             fixture.await("dismissed candidate is cancelled and removed") { held.cancelled && fixture.catalog.snapshot().candidate == null }
             assertEquals(listOf(fixture.a.storage.id), fixture.catalog.snapshot().entries.map { it.storage.id })
@@ -921,14 +933,14 @@ class AccountsNavigationTest {
         compose.waitForIdle()
     }
     private fun awaitDeviceSignInBackTarget() {
-        // Submit requests a keyboard hide; the sign-in code can appear before it settles.
+        // Check the dialog's own window. Hidden insets are a sanity check, not an IME hide receipt.
         val dialog = compose.onNodeWithTag("add-account-dialog").fetchSemanticsNode()
         val view = (dialog.root as ViewRootForTest).view
         var attached = false
         var focused = false
         var imeVisible: Boolean? = null
         try {
-            compose.waitUntil(8_000) {
+            compose.waitUntil("Device sign-in dialog is focused without a keyboard", 8_000) {
                 compose.runOnUiThread {
                     attached = view.isAttachedToWindow
                     focused = view.hasWindowFocus()
