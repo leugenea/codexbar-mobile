@@ -29,12 +29,12 @@ internal enum class OllamaMetric {
         } == true
 }
 
-/** Use adjacent same-reset measurements only, without turning a gap or another reset into a point. */
+/** Connect the shown same-reset measurements without turning missing readings into points. */
 internal fun currentOllamaQuotaHistory(metric: OllamaMetric, window: PlotTimeDomain?, current: OllamaObservation,
     saved: List<OllamaObservation>, showPace: Boolean): QuotaChartFacts {
     val time = window ?: PlotTimeDomain(current.observedAt, current.observedAt)
     val observations = if (window == null) listOf(current) else withCurrent(metric, current, saved, window.last)
-    // Keep masked rows in place: a missing measurement or another reset breaks the run.
+    // Keep values aligned with the source rows for projection and trend eligibility.
     val values = observations.map { row ->
         metric.value(row.balance)?.takeIf {
             window == null || (metric.window(row.balance)?.resetsAt == window.last && row.observedAt in window.first..current.observedAt)
@@ -79,12 +79,15 @@ private fun plottedPoints(observations: List<OllamaObservation>, values: List<Bi
 
 private fun ollamaRuns(metric: OllamaMetric, observations: List<OllamaObservation>,
     points: List<PlotPosition.Available?>): List<List<PlotPosition.Available>> = buildList<MutableList<PlotPosition.Available>> {
+    var previous: OllamaObservation? = null
     points.forEachIndexed { index, point ->
         if (point != null) {
-            if (points.getOrNull(index - 1) == null || !metric.connects(observations[index - 1], observations[index])) {
+            val observation = observations[index]
+            if (previous?.let { metric.connects(it, observation) } != true) {
                 add(mutableListOf())
             }
             last().add(point)
+            previous = observation
         }
     }
 }

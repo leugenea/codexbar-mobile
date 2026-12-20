@@ -320,8 +320,10 @@ Ollama uses the same filled percentage cards, compact reset countdowns and
 compact charts as Codex. Its long-dashed even-usage reference belongs only to that
 window and is not a forecast. The short-dashed least-squares trend fits only eligible
 measurements inside the exact current reset window for the selected account, and
-requires at least two distinct measured times. Neither line fills gaps in measured
-usage. Without a qualifying window, Usage keeps a single measured-only chart for a
+requires at least two distinct measured times. The solid line connects successive
+shown measurements across missing readings within the same reset window, without
+inserting points, joining different resets or connecting non-increasing observation
+times. Without a qualifying window, Usage keeps a single measured-only chart for a
 known live value. The latest attempt and the last successful observation are separate:
 pending reads and transient errors retain the exact observation and its timestamp.
 Observation age uses the shared monotonic freshness boundary. Before a successful

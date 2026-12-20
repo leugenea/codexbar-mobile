@@ -63,7 +63,7 @@ class OllamaQuotaPaceTest {
         assertNull(paceFor(OllamaMetric.SESSION, balance, max, younger))
     }
 
-    @Test fun currentReferenceNeverConnectsDifferentResetOrMissingSamples() {
+    @Test fun currentChartConnectsOnlyShownMeasurementsFromItsResetWindow() {
         val metric = OllamaMetric.WEEKLY
         fun point(at: Long, remaining: String?, reset: Long) =
             OllamaObservation(t.plusSeconds(at), OllamaBalance.Legacy(null, window(remaining, reset), null))
@@ -72,10 +72,9 @@ class OllamaQuotaPaceTest {
             point(-80, null, 302_400), point(-70, "85", 302_400), point(-60, "80", 302_400), latest)
         val pace = requireNotNull(paceFor(metric, latest.balance, observed, observed))
         val chart = requireNotNull(quotaChartDrawing(currentOllamaQuotaHistory(metric, pace.time, latest, saved, showPace = true)))
-        assertEquals(5, chart.observations.size)
-        assertEquals(2, chart.measured.size)
-        assertEquals(2, chart.isolated.size)
-        assertEquals(0.25, chart.observations.last().y, 0.0)
+        assertArrayEquals(doubleArrayOf(0.01, 0.05, 0.15, 0.20, 0.25), chart.observations.map { it.y }.toDoubleArray(), 1e-12)
+        assertEquals(chart.observations.zipWithNext(::HistoryChartLine), chart.measured)
+        assertTrue(chart.isolated.isEmpty())
         val line = chart.nominal.single()
         assertEquals(listOf(0.0, 0.0, 1.0, 1.0), listOf(line.start.x, line.start.y, line.end.x, line.end.y))
         assertEquals(historyTrend(chart.observations), chart.trend)
@@ -89,7 +88,7 @@ class OllamaQuotaPaceTest {
         assertNull(differentReset.trend)
     }
 
-    @Test fun currentFitUsesOnlyEligibleTimesAndNeverBridgesMeasuredGaps() {
+    @Test fun currentFitAndSolidStrokeUseOnlyEligibleMeasurements() {
         val metric = OllamaMetric.SESSION
         fun point(at: Long, remaining: String?, reset: Long?) =
             OllamaObservation(t.plusSeconds(at), OllamaBalance.Legacy(window(remaining, reset), null, null))
@@ -100,8 +99,8 @@ class OllamaQuotaPaceTest {
         val invalid = listOf(point(-9_001, "0", 9_000), point(1, "100", 9_000), point(-600, "0", 8_000), point(-300, "10", null))
         val chart = requireNotNull(quotaChartDrawing(currentOllamaQuotaHistory(metric, pace.time, current, listOf(earlier, unknown) + invalid, showPace = true)))
         assertEquals(listOf(0.25, 0.5), chart.observations.map { it.x })
-        assertTrue(chart.measured.isEmpty())
-        assertEquals(chart.observations, chart.isolated)
+        assertEquals(listOf(HistoryChartLine(chart.observations.first(), chart.observations.last())), chart.measured)
+        assertTrue(chart.isolated.isEmpty())
         val trend = requireNotNull(chart.trend)
         assertEquals(0.55, trend.start.y, 1e-12)
         assertEquals(0.95, trend.end.y, 1e-12)
@@ -119,7 +118,7 @@ class OllamaQuotaPaceTest {
         assertNull(measuredOnly.trend)
     }
 
-    @Test fun bothMeasuredWindowsKeepExactPointsAndGapsAtStalenessButExpireAtTheirOwnReset() {
+    @Test fun bothMeasuredWindowsKeepExactPointsAndEdgesAtStalenessButExpireAtTheirOwnReset() {
         val sessionReset = 9_000L
         val weeklyReset = 302_400L
         fun sample(at: Long, session: String?, weekly: String?) = OllamaObservation(t.plusSeconds(at),
@@ -141,23 +140,28 @@ class OllamaQuotaPaceTest {
             val stale = chart(boundary)
             val domain = requireNotNull(stale.time)
             assertEquals(reset, domain.last)
-            assertEquals(listOf(2, 1), stale.runs.map { it.size })
+            val points = stale.runs.single()
+            assertEquals(3, points.size)
             assertEquals(fresh.runs, stale.runs)
             val span = if (metric == OllamaMetric.SESSION) 18_000.0 else 604_800.0
-            assertEquals(0.5 - 7_200 / span, stale.runs.first().first().x, 1e-12)
-            assertEquals(0.5, stale.runs.last().single().x, 0.0)
-            assertEquals(ollamaUsedPercent(remaining).toDouble() / 100, stale.runs.last().single().y, 0.0)
+            assertEquals(0.5 - 7_200 / span, points.first().x, 1e-12)
+            assertEquals(0.5, points.last().x, 0.0)
+            assertEquals(ollamaUsedPercent(remaining).toDouble() / 100, points.last().y, 0.0)
             val freshDrawing = requireNotNull(quotaChartDrawing(fresh))
             assertNotNull(freshDrawing.trend)
             assertEquals(1, freshDrawing.nominal.size)
             val staleDrawing = requireNotNull(quotaChartDrawing(stale))
+            assertEquals(points.zipWithNext(::HistoryChartLine), staleDrawing.measured)
+            assertEquals(freshDrawing.measured, staleDrawing.measured)
             assertNull(staleDrawing.trend)
             assertTrue(staleDrawing.nominal.isEmpty())
             assertEquals(stale.runs, chart(boundary.copy(wall = reset.minusNanos(1))).runs)
             val resetChart = chart(boundary.copy(wall = reset))
             assertEquals(t, resetChart.time?.first)
             assertEquals(t, resetChart.time?.last)
-            assertEquals(stale.runs.last().single().y, resetChart.runs.single().single().y, 0.0)
+            val resetDrawing = requireNotNull(quotaChartDrawing(resetChart))
+            assertEquals(points.last().y, resetDrawing.isolated.single().y, 0.0)
+            assertTrue(resetDrawing.measured.isEmpty())
         }
     }
 
