@@ -49,13 +49,13 @@ internal fun ollamaUsage(state: OllamaUsage?, retiring: Boolean, now: TransportT
         display.status == UsageScreenStatus.UNAVAILABLE -> live?.let { R.string.ollama_balance_unavailable }
         else -> DashboardPresentation.status(display.status)
     }
-    val status = UsageStatusContent("ollama", display.status, shown?.observedAt, display.stale,
-        hasRetainedValues = shown != null, reason = reason, headlineResource = headline,
-        timestamp = if (local != null) R.string.ollama_history_observed_at else R.string.dashboard_updated,
-        provenance = local?.let { UsageMessage(R.string.ollama_from_local_history, "ollama-from-local-history") })
     val writeFailed = shown === liveSample && read?.attempt == null && live?.historyWrite == OllamaHistoryWrite.UNAVAILABLE
     val observed = live?.observedAt.takeIf { shown === liveSample }
     val tiles = if (retiring) emptyList() else ollamaTiles(shown, observed, now, saved, time, writeFailed, history)
+    val status = UsageStatusContent("ollama", display.status, shown?.observedAt, display.stale,
+        hasRetainedValues = tiles.any(UsageTile::hasQuotaValue), reason = reason, headlineResource = headline,
+        timestamp = if (local != null) R.string.ollama_history_observed_at else R.string.dashboard_updated,
+        provenance = local?.let { UsageMessage(R.string.ollama_from_local_history, "ollama-from-local-history") })
     return UsagePageContent("ollama-usage", time, status, tiles, refresh)
 }
 
@@ -70,7 +70,8 @@ private fun ollamaTiles(shown: OllamaObservation?, observed: TransportTime?, now
             add(percentageQuotaTile(ollamaQuotaFacts(OllamaMetric.WEEKLY, shown, observed, now, saved, time), time))
         }
         is OllamaBalance.Monthly -> add(UsageTile.MonthlyAllowance(balance.includedBalanceUsd, balance.includedAllowanceUsd,
-            balance.periodFromInclusive, balance.periodUntilExclusive))
+            TimePresentation.timestamp(balance.periodFromInclusive, time.zone, time.locale),
+            TimePresentation.timestamp(balance.periodUntilExclusive, time.zone, time.locale)))
         else -> Unit
     }
     if (balance != null) add(UsageTile.PurchasedCredits(balance.purchasedBalanceUsd))

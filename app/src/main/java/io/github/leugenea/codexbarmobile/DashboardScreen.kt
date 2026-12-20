@@ -32,7 +32,7 @@ internal fun codexUsage(state: ConnectionState, openAccountSettings: () -> Unit,
     val reason = usage.error?.takeUnless { usage.status == UsageScreenStatus.REAUTHORIZE }
         ?.let { UsagePresentation.errorResource(it, includeRetention = false) }
     val status = UsageStatusContent("dashboard", usage.status, usage.observation?.observedAt, usage.stale,
-        hasRetainedValues = fiveHourTile.hasQuotaValue || weeklyTile.hasQuotaValue,
+        hasRetainedValues = tiles.any(UsageTile::hasQuotaValue),
         reason = reason, accountProblem = DashboardPresentation.problem(state.problem))
     return UsagePageContent("dashboard", time, status, tiles, UsageRefreshControl(UsagePresentation.refreshEligible(state), usage.refreshing, refresh))
 }

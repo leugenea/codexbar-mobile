@@ -40,6 +40,9 @@ internal class UsageStatusContent(val tag: String, status: UsageScreenStatus, va
 internal class UsageMessage(@param:StringRes val resource: Int, val tag: String? = null, val error: Boolean = false)
 
 internal sealed interface UsageTile {
+    // History, separate endpoint data, and unavailable placeholders are not retained usage values.
+    val hasQuotaValue: Boolean get() = false
+
     data object BackgroundTip : UsageTile
     class AccountsLink(val open: () -> Unit, val accounts: Boolean) : UsageTile
     class Percentage(@param:StringRes val title: Int, val percent: BigDecimal?, reset: PresentedTime?, val pace: String?,
@@ -47,11 +50,16 @@ internal sealed interface UsageTile {
         val visibleReset = reset?.takeIf {
             it.absolute != null && it.state != TimeState.UNKNOWN_CLOCK && it.snapshot != TimeSnapshot.CLOCK_BEFORE_OBSERVATION
         }
-        val hasQuotaValue get() = percent != null || visibleReset != null
+        override val hasQuotaValue get() = percent != null || visibleReset != null
     }
     class BankedResets(val model: PresentedBankedResetSection) : UsageTile
-    class MonthlyAllowance(val balanceUsd: BigDecimal?, val allowanceUsd: BigDecimal?, val from: Instant?, val until: Instant?) : UsageTile
-    class PurchasedCredits(val balanceUsd: BigDecimal?) : UsageTile
+    class MonthlyAllowance(val balanceUsd: BigDecimal?, val allowanceUsd: BigDecimal?, val fromLabel: String?,
+        val untilLabel: String?) : UsageTile {
+        override val hasQuotaValue get() = balanceUsd != null || allowanceUsd != null || fromLabel != null || untilLabel != null
+    }
+    class PurchasedCredits(val balanceUsd: BigDecimal?) : UsageTile {
+        override val hasQuotaValue get() = balanceUsd != null
+    }
     class Note(val message: UsageMessage) : UsageTile
 }
 
@@ -151,8 +159,8 @@ private fun MonthlyAllowanceCard(tile: UsageTile.MonthlyAllowance, time: PhoneTi
             MoneyField(R.string.ollama_balance, usdAmount(tile.balanceUsd, time.locale))
             MoneyField(R.string.ollama_included_allowance, usdAmount(tile.allowanceUsd, time.locale))
             val unknown = stringResource(R.string.ollama_value_unavailable)
-            MoneyField(R.string.ollama_period_from, TimePresentation.timestamp(tile.from, time.zone, time.locale) ?: unknown)
-            MoneyField(R.string.ollama_period_until, TimePresentation.timestamp(tile.until, time.zone, time.locale) ?: unknown)
+            MoneyField(R.string.ollama_period_from, tile.fromLabel ?: unknown)
+            MoneyField(R.string.ollama_period_until, tile.untilLabel ?: unknown)
         }
     }
 }

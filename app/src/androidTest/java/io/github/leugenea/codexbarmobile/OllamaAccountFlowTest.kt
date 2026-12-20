@@ -910,6 +910,34 @@ class OllamaAccountFlowTest {
         }
     }
 
+    @Test fun resetOnlyLocalFallbackKeepsProvenanceButDoesNotClaimValuesAfterReadFailure() {
+        fixture.prepare(entries = 0)
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        val at = fixture.aTransport.clock.now().wall.minusSeconds(3_600)
+        val saved = OllamaObservation(at, OllamaBalance.Legacy(OllamaBalance.Window(null, at.plusSeconds(7_200)), null, null))
+        val name = "Synthetic first"
+        fixture.receipt("import a valid reset-only history row") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama(name, key(FIRST)))
+            val rows = OllamaHistoryDocument.encode(listOf(saved))
+            assertEquals(HistoryImportOutcome.Imported, owner.importOllamaHistory(currentOllama().storage, rows) { true })
+        }
+        reopen()
+        reply = Reply(503)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            readFailure(R.string.ollama_read_failed)
+            assertUsageTimestamp(observedLabel(scenario, at, "Observed at: "), name, fromHistory = true)
+            compose.onNodeWithTag("ollama-last-known").assertDoesNotExist()
+            compose.onNodeWithTag("ollama-stale").assertDoesNotExist()
+            for (window in listOf("SESSION", "WEEKLY")) {
+                compose.onNodeWithTag("ollama-current-$window-percent").assertDoesNotExist()
+                compose.onNodeWithTag("ollama-current-$window-reset-relative").assertDoesNotExist()
+            }
+            compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: Unavailable")
+            assertEquals("Only the validation and failed cold read reach the provider", listOf(1, 1), requests.toList())
+        }
+    }
+
     @Test fun importedColdMonthlyRowIsLocalOnlyAndSuccessfulNoDataSupersedesIt() {
         fixture.prepare(entries = 0)
         val held = AtomicBoolean(false)
