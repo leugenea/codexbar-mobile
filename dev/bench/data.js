@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797767255406,
+  "lastUpdate": 1797775054933,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -5196,6 +5196,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 16.881409823965477,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 25,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "cfa71a5fcb385d786454e2dfe7d05160d0b11f29",
+          "message": "Connect shown measurements across gaps in Ollama Usage charts\n\nConnect displayed Ollama Legacy measurements within each quota window without adding points or joining resets. Preserve stale handling and analytical lines.\n\nPart of #357.",
+          "timestamp": "2026-12-20T16:57:03+03:00",
+          "tree_id": "03b65226cbf2727a819f55d18663e90c5b936c1a",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/cfa71a5fcb385d786454e2dfe7d05160d0b11f29"
+        },
+        "date": 1797775054159,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 16.884112980235518,
             "unit": "%"
           },
           {
