@@ -2,7 +2,6 @@ package io.github.leugenea.codexbarmobile
 
 import android.app.LocaleManager
 import android.os.LocaleList
-import androidx.annotation.RequiresApi
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -28,7 +27,6 @@ import java.math.BigDecimal
 
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 33)
-@RequiresApi(33)
 class UsageMessagesTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val fixture = AccountSelectionFixture()
@@ -120,9 +118,19 @@ class UsageMessagesTest {
         transport.releaseHeld()
         view.failure(copy.codexReason)
         view.noObservation()
+        val failed = fixture.runtime(fixture.a).state.value.refresh
+        assertFalse("First Codex 503 flight must have settled: $failed", failed.refreshing)
+        val retryAt = requireNotNull(failed.usage.attempt?.notBeforeMillis) { "Missing Codex 503 retry floor: $failed" }
+        val remaining = retryAt - transport.clock.now().monotonicMillis
+        assertTrue("Frozen fake clock must precede the Codex retry floor: $remaining ms", remaining > 0)
+        val path = ReadOperation.USAGE.path
+        val readsBeforeRecovery = transport.counts().getValue(path)
         transport.usageStatus = 200
+        // The fake retry pause does not advance the clock; open the exact admission boundary.
+        transport.advance(remaining)
         refresh()
         val original = view.current(12)
+        assertEquals("Codex recovery must admit exactly one usage GET", readsBeforeRecovery + 1, transport.counts().getValue(path))
 
         transport.usageStatus = 503
         transport.heldPath = ReadOperation.USAGE.path
