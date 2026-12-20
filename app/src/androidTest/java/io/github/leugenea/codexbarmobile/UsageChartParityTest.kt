@@ -1,0 +1,341 @@
+package io.github.leugenea.codexbarmobile
+
+import android.app.LocaleManager
+import android.os.LocaleList
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.leugenea.codexbarmobile.account.AccountCatalog
+import io.github.leugenea.codexbarmobile.account.AccountType
+import io.github.leugenea.codexbarmobile.account.CatalogEntry
+import io.github.leugenea.codexbarmobile.history.*
+import io.github.leugenea.codexbarmobile.ollama.*
+import io.github.leugenea.codexbarmobile.transport.ReadOperation
+import io.github.leugenea.codexbarmobile.transport.TransportResult
+import io.github.leugenea.codexbarmobile.usage.PayloadResult
+import io.github.leugenea.codexbarmobile.usage.UsageResponseParser
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+
+@RunWith(AndroidJUnit4::class)
+@SdkSuppress(minSdkVersion = 33)
+class UsageChartParityTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private val fixture = AccountSelectionFixture()
+    private val settings = HistoryAcceptanceSettings()
+    private val transport get() = fixture.aTransport
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val ollamaReads = AtomicInteger()
+    @Volatile private var reply = CompletableDeferred<OllamaBalanceResult>()
+    private val failure = OllamaBalanceResult.HttpFailure(503)
+    private val path = ReadOperation.USAGE.path
+
+    @After fun cleanup() { try { fixture.cleanup() } finally { settings.restore() } }
+
+    @Test fun englishNarrowUsageParity() = exercise("en-US", "Refresh", "Five-hour window", "Weekly window", "%s%% used")
+    @Test fun russianNarrowUsageParity() = exercise("ru-RU", "Обновить", "Пятичасовой период", "Недельный период", "Использовано %s\u00a0%%")
+
+    private fun exercise(language: String, refreshLabel: String, fiveTitle: String, weekTitle: String, percent: String) {
+        val matrix = instrumentation.context.assets.open("usage-parity.tsv").bufferedReader().useLines { lines ->
+            lines.map { line ->
+                val (at, codex, ollama) = line.split('\t')
+                Row(Instant.parse(at), codex, ollama)
+            }.toList()
+        }
+        val active = matrix[4]
+        val rollover = matrix[5]
+        val peer = prepare(matrix, active)
+        settings.narrowPhone()
+        settings.apply(dark = false, font = 2f)
+        val locales = instrumentation.targetContext.getSystemService(LocaleManager::class.java)
+        val previous = locales.applicationLocales
+        val observer = fixture.observer()
+        try {
+            locales.applicationLocales = LocaleList.forLanguageTags(language)
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                try {
+                    settings.observe(compose, scenario, landscape = false, dark = false, font = 2f)
+                    compose.waitUntil("real Activity locale $language", 10_000) {
+                        var actual: String? = null
+                        scenario.onActivity { actual = it.resources.configuration.locales[0].toLanguageTag() }
+                        actual == language
+                    }
+                    var density = 0f
+                    scenario.onActivity { density = it.resources.displayMetrics.density }
+                    val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.width / density
+                    assertTrue("Actual narrow native root is 320dp: $width", width in 319f..321f)
+                    val primary = scenario.expectedRootColorScheme().primary.toArgb()
+                    val ollama = Quotas("ollama", "ollama-current-SESSION", "ollama-current-WEEKLY")
+                    val codex = Quotas("dashboard", "history-chart-five-hour", "history-chart-weekly", "live-five-hour", "live-weekly")
+                    val loading = copy(scenario, R.string.dashboard_loading_quotas)
+
+                    firstLoad(ollama, loading) { ollamaReads.get() == 1 }
+                    reply.complete(active.balance())
+                    fresh(ollama, refreshLabel)
+                    val original = copy(scenario, R.string.dashboard_updated, observedLabel(scenario, active.at))
+                    assertEquals(original, timestamp(ollama))
+                    fixture.receipt("import original Ollama rows including the unmeasured row") {
+                        val encoded = OllamaHistoryDocument.encode(matrix.take(5).map { row ->
+                            OllamaObservation(row.at, (row.balance() as OllamaBalanceResult.Available).balance)
+                        })
+                        assertEquals(HistoryImportOutcome.Imported, fixture.owner.importOllamaHistory(peer.storage, encoded) { true })
+                    }
+                    // The rendered trend is an observable receipt that the imported rows reached this Canvas.
+                    awaitText("Ollama imported plot", "${ollama.five}-plot", copy(scenario, R.string.history_chart_legend), description = true)
+                    freshWindows(scenario, ollama, fiveTitle, weekTitle, percent)
+                    bridge(ollama, density, primary)
+                    node("ollama-purchased-balance").assertTextEquals(copy(scenario, R.string.ollama_field,
+                        copy(scenario, R.string.ollama_balance), "7 ${copy(scenario, R.string.ollama_currency)}"))
+
+                    reply = CompletableDeferred()
+                    heldFailure(scenario, ollama, refreshLabel, original, percent, { ollamaReads.get().toLong() },
+                        release = { reply.complete(failure) })
+                    stale(scenario, ollama, original, density, primary)
+                    assertEquals("Ollama controls never read the unselected Codex account", 0L, codexReads())
+
+                    // Evaluate the newly selected account at the same wall instant; never rewind the monotonic counter.
+                    moveWall(active.at)
+                    transport.heldPath = path
+                    pick(fixture.a)
+                    firstLoad(codex, loading) { transport.liveHeldCall(path) != null }
+                    node("ollama-observed-at").assertDoesNotExist()
+                    node("${ollama.five}-canvas").assertDoesNotExist()
+                    assertEquals(2, ollamaReads.get())
+                    transport.releaseHeld()
+                    fresh(codex, refreshLabel)
+                    assertEquals(original, timestamp(codex))
+                    awaitText("Codex admitted matching observation", "${codex.five}-pace", copy(scenario, R.string.dashboard_over_pace, amount(scenario, "37")))
+                    freshWindows(scenario, codex, fiveTitle, weekTitle, percent)
+                    bridge(codex, density, primary)
+
+                    transport.usageStatus = 503
+                    transport.heldPath = path
+                    heldFailure(scenario, codex, refreshLabel, original, percent, ::codexReads, release = transport::releaseHeld)
+                    stale(scenario, codex, original, density, primary)
+                    assertEquals("Codex controls never read the unselected Ollama account", 2, ollamaReads.get())
+
+                    // The next response belongs to a different five-hour key but the same weekly key.
+                    transport.usageStatus = 200
+                    transport.usageBody = rollover.codex
+                    reply = CompletableDeferred(rollover.balance())
+                    transport.advance(Duration.between(transport.clock.now().wall, rollover.at).toMillis())
+                    refresh(refreshLabel)
+                    rolled(scenario, codex, original, density, primary, percent)
+                    val successorTime = timestamp(codex)
+                    assertEquals(copy(scenario, R.string.dashboard_updated, observedLabel(scenario, rollover.at)), successorTime)
+                    pick(peer)
+                    rolled(scenario, ollama, original, density, primary, percent)
+                    node("dashboard-observed-at").assertDoesNotExist()
+                    assertEquals("Both providers display the successor's observation time", successorTime, timestamp(ollama))
+                } finally {
+                    reply.complete(failure)
+                    transport.releaseHeld()
+                }
+            }
+        } finally {
+            try { fixture.stop(observer) } finally { locales.applicationLocales = previous }
+        }
+    }
+
+    private fun prepare(matrix: List<Row>, active: Row): CatalogEntry {
+        fixture.prepare(entries = 1)
+        moveWall(active.at)
+        transport.usageBody = active.codex
+        SQLiteHistoryStore(fixture.a.storage.historyDirectory(fixture.directory)).use { store ->
+            val access = (store.restorePartition() as HistoryLifetimeOutcome.Bound).access
+            val page = (access.read(HistoryReadQuery(access.partition, 32)) as HistoryReadOutcome.Ready).snapshot
+            val last = requireNotNull(page.lastAdmitted).ordinal
+            matrix.take(4).forEachIndexed { index, row ->
+                val usage = (UsageResponseParser.parse(body(row.codex), row.at, row.at) as PayloadResult.Decoded).observation
+                val clock = HistoryClock(ClockEpoch(UUID(0, 98)), Duration.between(matrix.first().at, row.at).toMillis())
+                val admission = HistoryAdmission(access.partition, ObservationId(last + index + 1), clock, HistoryEvent.Observed(usage))
+                assertTrue("Stored Codex source row ${row.at}", access.append(admission) is HistoryAppendOutcome.Stored)
+            }
+        }
+        fixture.ollamaRead = { active.balance() }
+        val first = fixture.start()
+        val peer = fixture.receipt("verify synthetic Ollama key without writing an observation") {
+            val key = requireNotNull("synthetic-usage-parity-not-for-network".toOllamaKey())
+            assertEquals(OllamaConnectResult.Added, first.connectOllama("Synthetic Ollama", key))
+            fixture.catalog.snapshot().entries.single { it.type == AccountType.OLLAMA_CLOUD }.also { first.shutdown() }
+        }
+        fixture.catalog = AccountCatalog.open(fixture.directory, { error("existing catalog") })
+        fixture.ollamaRead = { ollamaReads.incrementAndGet(); reply.await() }
+        fixture.start()
+        fixture.installActivity()
+        return peer
+    }
+
+    private fun firstLoad(quota: Quotas, loading: String, admitted: () -> Boolean) {
+        compose.waitUntil("${quota.status}: first selected read held", 10_000) {
+            admitted() && exists("dashboard-refresh-indicator") && exists("${quota.status}-status", loading)
+        }
+        node("${quota.status}-observed-at").assertDoesNotExist()
+        node("${quota.fiveValue}-percent").assertDoesNotExist()
+        node("${quota.weekValue}-percent").assertDoesNotExist()
+        disabledRefresh()
+    }
+
+    private fun fresh(quota: Quotas, refreshLabel: String) {
+        compose.waitUntil("${quota.status}: accepted fresh observation published", 10_000) {
+            exists("${quota.status}-observed-at") && !exists("dashboard-refresh-indicator")
+        }
+        node("${quota.status}-status").assertDoesNotExist()
+        node("${quota.status}-from-local-history").assertDoesNotExist()
+        action(refreshLabel)
+    }
+
+    private fun freshWindows(scenario: ActivityScenario<MainActivity>, quota: Quotas, fiveTitle: String, weekTitle: String, percent: String) {
+        val titles = compose.onAllNodes(hasTestTag("${quota.five}-title") or hasTestTag("${quota.week}-title"))
+        assertEquals(listOf(fiveTitle, weekTitle), titles.fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].single().text })
+        val layout = HistoryAcceptanceCapture(compose)
+        for ((tag, valueTag, used) in listOf(Triple(quota.five, quota.fiveValue, 87), Triple(quota.week, quota.weekValue, 25))) {
+            val session = tag == quota.five
+            node("$valueTag-percent").assertTextEquals(value(percent, used))
+            val pace = if (session) copy(scenario, R.string.dashboard_over_pace, amount(scenario, "37"))
+                else copy(scenario, R.string.dashboard_reserve, amount(scenario, "25"))
+            node("$tag-pace").assertTextEquals(pace)
+            val time = if (session) "${copy(scenario, R.string.dashboard_hours_short, 2)} ${copy(scenario, R.string.dashboard_minutes_short, 30)}"
+                else "${copy(scenario, R.string.dashboard_days_short, 3)} ${copy(scenario, R.string.dashboard_hours_short, 12)}"
+            node("$valueTag-reset-relative").assertTextEquals(copy(scenario, R.string.dashboard_next_reset, time))
+            listOf("$tag-title", "$tag-pace", "$valueTag-percent", "$valueTag-reset-relative").forEach { label ->
+                assertEquals("$label rendered with large native font scale", 2f, layout.label(label).layoutInput.density.fontScale, 0f)
+            }
+        }
+    }
+
+    private fun heldFailure(scenario: ActivityScenario<MainActivity>, quota: Quotas, refreshLabel: String, original: String,
+        percent: String, reads: () -> Long, release: () -> Unit) {
+        val before = reads()
+        val request = action(refreshLabel)
+        if (quota.status == "ollama") pullDashboardRefresh(compose) else compose.runOnIdle { assertTrue(request()) }
+        compose.waitUntil("${quota.status}: exactly one selected refresh entered transport", 10_000) {
+            reads() == before + 1 && exists("dashboard-refresh-indicator")
+        }
+        disabledRefresh()
+        pullDashboardRefresh(compose)
+        assertEquals("Held gesture must not start another read", before + 1, reads())
+        assertRetained(quota, original, percent)
+        node("${quota.status}-status").assertDoesNotExist()
+        release()
+        awaitText("failed refresh settled", "${quota.status}-status", copy(scenario, R.string.dashboard_error))
+        compose.waitUntil("${quota.status}: failed read cleared refresh indicator", 10_000) { !exists("dashboard-refresh-indicator") }
+        action(refreshLabel)
+        node("${quota.status}-last-known").assertTextEquals(copy(scenario, R.string.dashboard_last_known))
+        node("${quota.status}-stale").assertDoesNotExist()
+        val reason = if (quota.status == "ollama") R.string.ollama_read_failed else R.string.dashboard_read_transient
+        compose.onNode(hasAnyAncestor(hasTestTag("${quota.status}-read-status")) and hasText(copy(scenario, reason)),
+            useUnmergedTree = true).assertExists()
+        assertRetained(quota, original, percent)
+        // Codex owns two bounded transport retries within this one admitted 503 cycle; Ollama does not.
+        val expectedReads = if (quota.status == "dashboard") 3 else 1
+        assertEquals("Only the admitted refresh and its provider retries reached transport", before + expectedReads, reads())
+    }
+
+    private fun stale(scenario: ActivityScenario<MainActivity>, quota: Quotas, original: String, density: Float, primary: Int) {
+        transport.advance(UsageRefresh.STALE_MILLIS)
+        awaitText("stale before the original reset", "${quota.status}-stale", copy(scenario, R.string.dashboard_stale))
+        assertEquals(original, timestamp(quota))
+        node("${quota.week}-canvas").assertExists()
+        bridge(quota, density, primary)
+        // Codex can match C1's independently admitted headline; Ollama requires a fresh live read for analytical pace.
+        if (quota.status == "dashboard") node("${quota.five}-pace").assertExists()
+        else node("${quota.five}-pace").assertDoesNotExist()
+    }
+
+    private fun rolled(scenario: ActivityScenario<MainActivity>, quota: Quotas, original: String, density: Float, primary: Int, percent: String) {
+        awaitText("rollover headline", "${quota.fiveValue}-percent", value(percent, 8))
+        awaitText("rollover drawing admitted", "${quota.five}-pace", copy(scenario, R.string.dashboard_reserve, amount(scenario, "2")))
+        node("${quota.weekValue}-percent").assertTextEquals(value(percent, 31))
+        node("${quota.week}-canvas").assertExists()
+        assertNotEquals(original, timestamp(quota))
+        pixels(quota, density) {
+            sample("successor singleton tick", position(0.1, 0.08), primary, true)
+            sample("old reset's stroke is not carried into the successor", position(0.3, 0.54), primary, false)
+        }
+    }
+
+    private fun bridge(quota: Quotas, density: Float, primary: Int) = pixels(quota, density) {
+        sample("solid stroke before missing reading", position(0.15, 0.215), primary, true)
+        sample("solid bridge over missing reading", position(0.30, 0.54), primary, true)
+        sample("solid stroke after missing reading", position(0.45, 0.835), primary, true)
+    }
+
+    private fun pixels(quota: Quotas, density: Float, check: HistoryAcceptancePixels.() -> Unit) {
+        val canvas = node("${quota.five}-canvas").performScrollTo().assertIsDisplayed()
+        val bitmap = canvas.captureToImage().asAndroidBitmap()
+        try {
+            assertEquals("Entire Canvas is visible", (176 * density + 0.5f).toInt(), bitmap.height)
+            HistoryAcceptancePixels(bitmap, Rect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()), density).check()
+        } finally { bitmap.recycle() }
+    }
+
+    private fun assertRetained(quota: Quotas, original: String, percent: String) {
+        assertEquals(original, timestamp(quota))
+        node("${quota.fiveValue}-percent").assertTextEquals(value(percent, 87))
+        node("${quota.weekValue}-percent").assertTextEquals(value(percent, 25))
+    }
+
+    private fun moveWall(at: Instant) = transport.advance(0L, Duration.between(transport.clock.now().wall, at).toMillis())
+    private fun codexReads() = transport.counts()[path] ?: 0L
+    private fun pick(entry: CatalogEntry) {
+        node("account-picker").performScrollTo().performClick()
+        node("account-pick-${entry.storage.id}").performClick()
+    }
+
+    private fun refresh(label: String) = action(label).let { run -> compose.runOnIdle { assertTrue(run()) } }
+    private fun action(label: String): () -> Boolean = node("dashboard-refresh").assertIsEnabled().fetchSemanticsNode()
+        .config[SemanticsActions.CustomActions].single().also { assertEquals(label, it.label) }.action
+    private fun disabledRefresh() = node("dashboard-refresh").assertIsNotEnabled().assert(SemanticsMatcher.keyNotDefined(SemanticsActions.CustomActions))
+    private fun timestamp(quota: Quotas) = node("${quota.status}-observed-at").fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+    private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+    private fun exists(tag: String, text: String? = null) = compose.onAllNodes(
+        if (text == null) hasTestTag(tag) else hasTestTag(tag) and hasText(text), useUnmergedTree = true).fetchSemanticsNodes().size == 1
+    private fun awaitText(step: String, tag: String, text: String, description: Boolean = false) = compose.waitUntil("$step: $tag = $text", 10_000) {
+        if (description) compose.onAllNodes(hasTestTag(tag) and hasContentDescription(text)).fetchSemanticsNodes().size == 1
+        else exists(tag, text)
+    }
+
+    private fun copy(scenario: ActivityScenario<MainActivity>, resource: Int, vararg args: Any): String {
+        var text = ""
+        scenario.onActivity { text = it.getString(resource, *args) }
+        return text
+    }
+    private fun observedLabel(scenario: ActivityScenario<MainActivity>, at: Instant): String {
+        var label = ""
+        scenario.onActivity { activity ->
+            val locale = activity.resources.configuration.locales[0]
+            val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMdHHmm")
+            label = requireNotNull(TimePresentation.chartTime(at, java.time.ZoneId.systemDefault(), locale, pattern, truncateToHour = false))
+        }
+        return label
+    }
+    private fun amount(scenario: ActivityScenario<MainActivity>, integer: String): String {
+        var separator = '.'
+        scenario.onActivity { separator = java.text.DecimalFormatSymbols.getInstance(it.resources.configuration.locales[0]).decimalSeparator }
+        return "$integer${separator}0"
+    }
+    private fun value(format: String, used: Int) = String.format(java.util.Locale.ROOT, format, used)
+    private fun position(x: Double, y: Double) = PlotPosition.Available(x, y, PlotRenderDetail.APPROXIMATE)
+    private fun body(json: String) = (TransportResult.Response.bounded(200, json.toByteArray()) as TransportResult.Response).body
+    private inner class Row(val at: Instant, val codex: String, private val ollama: String) {
+        fun balance() = OllamaBalanceParser.parse(body(ollama))
+    }
+    private class Quotas(val status: String, val five: String, val week: String, val fiveValue: String = five, val weekValue: String = week)
+}
