@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.view.KeyEvent
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -638,6 +639,7 @@ class AccountsNavigationTest {
             waitForTag("add-open-browser")
             fixture.await("exact candidate poll is held") { fixture.aTransport.liveHeldCall(poll) != null }
             val held = requireNotNull(fixture.aTransport.liveHeldCall(poll))
+            awaitDeviceSignInBackTarget()
             pressBack()
             compose.onNodeWithTag("add-account-dialog").assertDoesNotExist()
             fixture.await("dismissed candidate is cancelled and removed") { held.cancelled && fixture.catalog.snapshot().candidate == null }
@@ -917,6 +919,26 @@ class AccountsNavigationTest {
     private fun pressBack() {
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.waitForIdle()
+    }
+    private fun awaitDeviceSignInBackTarget() {
+        // Submit requests a keyboard hide; the sign-in code can appear before it settles.
+        val dialog = compose.onNodeWithTag("add-account-dialog").fetchSemanticsNode()
+        val view = (dialog.root as ViewRootForTest).view
+        var attached = false
+        var focused = false
+        var imeVisible: Boolean? = null
+        try {
+            compose.waitUntil(8_000) {
+                compose.runOnUiThread {
+                    attached = view.isAttachedToWindow
+                    focused = view.hasWindowFocus()
+                    imeVisible = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime())
+                }
+                attached && focused && imeVisible == false
+            }
+        } catch (failure: ComposeTimeoutException) {
+            throw AssertionError("Device sign-in dialog is not ready for Back: attached=$attached, focused=$focused, imeVisible=$imeVisible", failure)
+        }
     }
     private fun awaitActivityBackTarget(scenario: ActivityScenario<MainActivity>) {
         var focused = false
