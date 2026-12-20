@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797753530481,
+  "lastUpdate": 1797767252053,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -5167,6 +5167,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin CCN > 10",
             "value": 23,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3f6471e5cf7b1f3cdd063ac0ae78d9ca52a9f589",
+          "message": "Unify Usage loading and last-known error messages\n\nShare localized Usage messages for equivalent Codex and Ollama reads. Show last-known copy only for rendered values and keep time, provenance and staleness independent.\n\nPart of #347.",
+          "timestamp": "2026-12-20T14:47:05+03:00",
+          "tree_id": "b7845f39c78f5cd7fdb6e2e7fb9e8c80e74d84e6",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/3f6471e5cf7b1f3cdd063ac0ae78d9ca52a9f589"
+        },
+        "date": 1797767251105,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 16.881409823965477,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 25,
             "unit": "functions"
           }
         ]
