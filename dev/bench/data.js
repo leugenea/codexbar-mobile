@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797828145744,
+  "lastUpdate": 1797828148946,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -10565,6 +10565,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/70aac48ce664cba0c0613070179b8f1a891d52ec"
         },
         "date": 1797789759458,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "86e5d02c6a3542ad8ecde50ff72cd053cb5ccf87",
+          "message": "Stabilize Back dispatch in the device sign-in cancellation test\n\nKeep the keyboard out of the cancellation fixture without replacing the real Back event or changing application behavior. Verified three consecutive native runs. Part of #361.",
+          "timestamp": "2026-12-21T07:41:51+03:00",
+          "tree_id": "009ecb8bc3aef61662c0f6f45e6c5f51a11387ab",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/86e5d02c6a3542ad8ecde50ff72cd053cb5ccf87"
+        },
+        "date": 1797828148491,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
