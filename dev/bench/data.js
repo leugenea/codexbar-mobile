@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797828148946,
+  "lastUpdate": 1797887445487,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -5298,6 +5298,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 16.884112980235518,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 25,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "18e683f70be6f2ebfaba41b4bd10efd96f9ef313",
+          "message": "Build Usage tiles from ordered typed quota windows\n\nBind the shared percentage-tile iteration to window identity while preserving provider facts, ordering, extras, and refresh ownership.\n\nPart of #348.",
+          "timestamp": "2026-12-22T00:10:19+03:00",
+          "tree_id": "016ea9ade57b3029546fa0f02ae4757e15db8128",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/18e683f70be6f2ebfaba41b4bd10efd96f9ef313"
+        },
+        "date": 1797887444490,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 16.856603495673404,
             "unit": "%"
           },
           {
