@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
@@ -204,6 +205,12 @@ class UsageChartParityTest {
     private fun freshWindows(scenario: ActivityScenario<MainActivity>, quota: Quotas, fiveTitle: String, weekTitle: String, percent: String) {
         val titles = compose.onAllNodes(hasTestTag("${quota.five}-title") or hasTestTag("${quota.week}-title"))
         assertEquals(listOf(fiveTitle, weekTitle), titles.fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].single().text })
+        val extra = if (quota.status == "ollama") "ollama-purchased-credits-title" else "banked-disclosure-title"
+        val order = listOf("${quota.five}-title", "${quota.week}-title", extra)
+        val ordered = compose.onAllNodes(SemanticsMatcher("quota and trailing extra titles") {
+            it.config.getOrNull(SemanticsProperties.TestTag) in order
+        }, useUnmergedTree = true)
+        assertEquals(order, ordered.fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag] })
         val layout = HistoryAcceptanceCapture(compose)
         for ((tag, valueTag, used) in listOf(Triple(quota.five, quota.fiveValue, 87), Triple(quota.week, quota.weekValue, 25))) {
             val session = tag == quota.five

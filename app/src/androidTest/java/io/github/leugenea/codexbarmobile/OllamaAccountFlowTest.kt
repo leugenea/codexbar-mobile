@@ -978,6 +978,8 @@ class OllamaAccountFlowTest {
                 compose.onNodeWithText("Period ends (exclusive): Unavailable").assertExists()
                 compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 1E-2147483647 USD")
                 compose.onNodeWithText("Balance: 44 USD").assertDoesNotExist()
+                compose.onNodeWithTag("ollama-current-SESSION-card").assertDoesNotExist()
+                compose.onNodeWithTag("ollama-current-WEEKLY-card").assertDoesNotExist()
                 assertUsageCharts()
                 assertEquals("Only the selected cold account reads", listOf(1, 1), requests.toList())
                 assertNull(fixture.owner.ollamaUsage.value[first.storage]?.read?.success)

@@ -2,6 +2,7 @@ package io.github.leugenea.codexbarmobile
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import io.github.leugenea.codexbarmobile.history.EvenDistribution
@@ -29,7 +30,14 @@ internal sealed interface QuotaPaceFacts {
 }
 
 @Composable
-internal fun percentageQuotaTile(facts: PercentageQuotaFacts, time: PhoneTimeConfiguration): UsageTile.Percentage {
+internal fun <Window> percentageQuotaTiles(windows: List<Window>, time: PhoneTimeConfiguration,
+    facts: @Composable (Window) -> PercentageQuotaFacts): List<UsageTile.Percentage> = windows.map { window ->
+    val quota = facts(window)
+    key(quota.cardTag) { percentageQuotaTile(quota, time) }
+}
+
+@Composable
+private fun percentageQuotaTile(facts: PercentageQuotaFacts, time: PhoneTimeConfiguration): UsageTile.Percentage {
     val chart = facts.history?.let { history ->
         remember(history) { quotaChartDrawing(history) }?.let { quotaChart(history, it, facts.chartNotes) }
     }
