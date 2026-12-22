@@ -153,29 +153,25 @@ private fun compactRemainingTimeLabel(remaining: RemainingTime): String {
 
 @Composable
 private fun MonthlyAllowanceCard(tile: UsageTile.MonthlyAllowance, time: PhoneTimeConfiguration) {
-    OutlinedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.ollama_monthly), style = MaterialTheme.typography.titleSmall)
-            MoneyField(R.string.ollama_balance, usdAmount(tile.balanceUsd, time.locale))
-            MoneyField(R.string.ollama_included_allowance, usdAmount(tile.allowanceUsd, time.locale))
-            val unknown = stringResource(R.string.ollama_value_unavailable)
-            MoneyField(R.string.ollama_period_from, tile.fromLabel ?: unknown)
-            MoneyField(R.string.ollama_period_until, tile.untilLabel ?: unknown)
-        }
+    UsageDetailsCard(stringResource(R.string.ollama_monthly), "ollama-monthly-allowance") {
+        MoneyField(R.string.ollama_balance, usdAmount(tile.balanceUsd, time.locale))
+        MoneyField(R.string.ollama_included_allowance, usdAmount(tile.allowanceUsd, time.locale))
+        val unknown = stringResource(R.string.ollama_value_unavailable)
+        MoneyField(R.string.ollama_period_from, tile.fromLabel ?: unknown)
+        MoneyField(R.string.ollama_period_until, tile.untilLabel ?: unknown)
     }
 }
 
 @Composable
 private fun PurchasedCreditsCard(tile: UsageTile.PurchasedCredits, time: PhoneTimeConfiguration) {
-    val balance = stringResource(R.string.ollama_field, stringResource(R.string.ollama_balance), usdAmount(tile.balanceUsd, time.locale))
     UsageDetailsCard(stringResource(R.string.ollama_purchased), "ollama-purchased-credits") {
-        Text(balance, Modifier.testTag("ollama-purchased-balance"))
+        MoneyField(R.string.ollama_balance, usdAmount(tile.balanceUsd, time.locale), Modifier.testTag("ollama-purchased-balance"))
     }
 }
 
 @Composable
-private fun MoneyField(@StringRes label: Int, value: String) {
-    Text(stringResource(R.string.ollama_field, stringResource(label), value), style = MaterialTheme.typography.bodyMedium)
+private fun MoneyField(@StringRes label: Int, value: String, modifier: Modifier = Modifier) {
+    Text(stringResource(R.string.ollama_field, stringResource(label), value), modifier)
 }
 
 @Composable
