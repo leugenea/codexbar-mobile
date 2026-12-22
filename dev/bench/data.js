@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797887449025,
+  "lastUpdate": 1797937085532,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -5332,6 +5332,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 16.856603495673404,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 25,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "184077109778fcbdacf640bc11bef9a302f0f6df",
+          "message": "Align the Monthly allowance card with Usage details\n\nReuse the shared Usage details surface and heading for Monthly allowance. Keep USD values and period bounds visible without disclosure or changing provider behavior.\n\nPart of #349.",
+          "timestamp": "2026-12-22T13:57:43+03:00",
+          "tree_id": "3575c09b8d984d62fd681eddaeb168a2c3b1ada0",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/184077109778fcbdacf640bc11bef9a302f0f6df"
+        },
+        "date": 1797937085011,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 16.85861814329275,
             "unit": "%"
           },
           {
