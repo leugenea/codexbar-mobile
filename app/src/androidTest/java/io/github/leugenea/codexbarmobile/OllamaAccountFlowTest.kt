@@ -480,7 +480,7 @@ class OllamaAccountFlowTest {
                         captureClosedPicker(prefix, "codex", "Codex (Synthetic A)")
                         val banked = captureDetailsCard(prefix, "banked-disclosure", "Banked resets (1)", "banked-disclosure-status")
                         assertEquals(banked, purchased)
-                        compose.onNodeWithTag("banked-disclosure-item-0").assertIsDisplayed()
+                        compose.onNodeWithTag("banked-disclosure-item-0").assertIsDisplayed().assertHasNoClickAction()
 
                         compose.onNodeWithTag("open-drawer").performScrollTo()
                         openAccounts(compose)
@@ -504,6 +504,96 @@ class OllamaAccountFlowTest {
                 assertTrue(edit.commit())
             }
         }
+    }
+
+    @SdkSuppress(minSdkVersion = 33)
+    @Test fun monthlyAllowanceMatchesUsageDetailsAtNarrowLargeText() {
+        if (Build.VERSION.SDK_INT >= 33) exerciseMonthlyAllowanceLayout()
+    }
+
+    @RequiresApi(33)
+    private fun exerciseMonthlyAllowanceLayout() {
+        val device = HistoryAcceptanceSettings()
+        fixture.prepare(entries = 0)
+        reply = Reply(200, """{"included":{"balance_usd":7.25,"allowance_usd":20,"period":{
+            "from":"2027-01-01T00:00:00Z","until":"2027-02-01T00:00:00Z"}},"purchased":{"balance_usd":11.5}}""")
+        fixture.ollamaRead = client::await
+        val owner = fixture.start()
+        fixture.receipt("add a synthetic account with monthly allowance and purchased credits") {
+            assertEquals(OllamaConnectResult.Added, owner.connectOllama("Synthetic Ollama", key(FIRST)))
+        }
+        fixture.installActivity()
+        val locales = fixture.context.getSystemService(LocaleManager::class.java)
+        val original = locales.applicationLocales
+        try {
+            device.narrowPhone()
+            for (locale in listOf(Locale.US, Locale.forLanguageTag("ru-RU"))) {
+                locales.applicationLocales = LocaleList(locale)
+                for (dark in listOf(false, true)) {
+                    device.apply(dark, 2f)
+                    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                        device.observe(compose, scenario, landscape = false, dark = dark, font = 2f)
+                        scenario.onActivity { assertEquals(locale, it.resources.configuration.locales[0]) }
+                        assertMonthlyAllowanceLayout(locale, dark)
+                    }
+                }
+            }
+        } finally {
+            try { locales.applicationLocales = original } finally { device.restore() }
+        }
+    }
+
+    private fun assertMonthlyAllowanceLayout(locale: Locale, dark: Boolean) {
+        val tag = "ollama-monthly-allowance"
+        awaitTag(tag)
+        val russian = locale.language == "ru"
+        val zone = ZoneId.systemDefault()
+        val start = requireNotNull(TimePresentation.timestamp(Instant.parse("2027-01-01T00:00:00Z"), zone, locale))
+        val end = requireNotNull(TimePresentation.timestamp(Instant.parse("2027-02-01T00:00:00Z"), zone, locale))
+        val expected = if (russian) listOf("Включено в месячную квоту", "Остаток: 7,25 USD", "Лимит: 20 USD",
+            "Начало периода: $start", "Конец периода (не включительно): $end")
+        else listOf("Included monthly quota", "Balance: 7.25 USD", "Allowance: 20 USD",
+            "Period starts: $start", "Period ends (exclusive): $end")
+        val inside = hasAnyAncestor(hasTestTag(tag))
+        val actions = hasClickAction() or SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)
+        val card = compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assert(!actions)
+        compose.onAllNodes(inside and actions, useUnmergedTree = true).assertCountEquals(0)
+        assertEquals(expected, compose.onAllNodes(inside and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
+            .fetchSemanticsNodes().flatMap { it.config[SemanticsProperties.Text] }.map { it.text })
+
+        val layout = HistoryAcceptanceCapture(compose)
+        val header = compose.onNodeWithTag("$tag-title").assertTextEquals(expected.first())
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        val titleStyle = layout.layout(header).layoutInput
+        val density = titleStyle.density.density
+        assertEquals(2f, titleStyle.density.fontScale, 0f)
+        assertEquals(320f, compose.onRoot().fetchSemanticsNode().boundsInRoot.width / density, 3f)
+        val cardBounds = card.fetchSemanticsNode().boundsInRoot
+        var previousBottom = header.fetchSemanticsNode().boundsInRoot.bottom
+        val detailStyles = expected.drop(1).map { text ->
+            val node = compose.onNode(inside and hasText(text))
+            val details = layout.layout(node)
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            assertEquals("Gap before $text", 12 * density, bounds.top - previousBottom, 1f)
+            assertEquals("Left inset of $text", 20 * density, bounds.left - cardBounds.left, 1f)
+            assertTrue("Right inset of $text", cardBounds.right - bounds.right >= 20 * density - 1f)
+            previousBottom = bounds.bottom
+            details.layoutInput.style
+        }
+        val prefix = "monthly-allowance-${locale.language}-narrow-${if (dark) "dark" else "light"}"
+        assertPlatformScreenshot(compose, prefix, "$tag-title")
+        assertUsageCharts()
+
+        val purchased = compose.onNodeWithTag("ollama-purchased-credits").performScrollTo().assertIsDisplayed().assert(!actions)
+        val purchasedTitle = compose.onNodeWithTag("ollama-purchased-credits-title")
+            .assertTextEquals(if (russian) "Купленные кредиты" else "Purchased credits")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        val purchasedBalance = compose.onNodeWithTag("ollama-purchased-balance").assert(!actions)
+            .assertTextEquals(if (russian) "Остаток: 11,5 USD" else "Balance: 11.5 USD")
+        assertEquals(titleStyle.style, layout.layout(purchasedTitle).layoutInput.style)
+        val purchasedStyle = layout.layout(purchasedBalance).layoutInput.style
+        detailStyles.forEach { assertEquals(purchasedStyle, it) }
+        assertTrue(card.fetchSemanticsNode().positionInRoot.y < purchased.fetchSemanticsNode().positionInRoot.y)
     }
 
     @SdkSuppress(minSdkVersion = 33)
@@ -974,8 +1064,9 @@ class OllamaAccountFlowTest {
                 compose.onNodeWithTag("ollama-observed-at").assertTextEquals(originalLabel)
                 compose.onNodeWithText("Included monthly quota").assertExists()
                 compose.onNodeWithText("Balance: 8.125 USD").assertExists()
-                compose.onNodeWithText("Allowance: Unavailable").assertExists()
-                compose.onNodeWithText("Period ends (exclusive): Unavailable").assertExists()
+                val insideMonthly = hasAnyAncestor(hasTestTag("ollama-monthly-allowance"))
+                compose.onNode(insideMonthly and hasText("Allowance: Unavailable")).assertExists()
+                compose.onNode(insideMonthly and hasText("Period ends (exclusive): Unavailable")).assertExists()
                 compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 1E-2147483647 USD")
                 compose.onNodeWithText("Balance: 44 USD").assertDoesNotExist()
                 compose.onNodeWithTag("ollama-current-SESSION-card").assertDoesNotExist()
