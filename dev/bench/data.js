@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797937085532,
+  "lastUpdate": 1797937087979,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -10701,6 +10701,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/18e683f70be6f2ebfaba41b4bd10efd96f9ef313"
         },
         "date": 1797887448464,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "184077109778fcbdacf640bc11bef9a302f0f6df",
+          "message": "Align the Monthly allowance card with Usage details\n\nReuse the shared Usage details surface and heading for Monthly allowance. Keep USD values and period bounds visible without disclosure or changing provider behavior.\n\nPart of #349.",
+          "timestamp": "2026-12-22T13:57:43+03:00",
+          "tree_id": "3575c09b8d984d62fd681eddaeb168a2c3b1ada0",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/184077109778fcbdacf640bc11bef9a302f0f6df"
+        },
+        "date": 1797937087738,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
