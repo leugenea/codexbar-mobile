@@ -31,6 +31,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -176,9 +180,11 @@ class UsageChartParityTest {
         settings.apply(dark = false, font = 2f)
         val locales = instrumentation.targetContext.getSystemService(LocaleManager::class.java)
         val previous = locales.applicationLocales
+        val previousZone = TimeZone.getDefault()
         val observer = fixture.observer()
         try {
             locales.applicationLocales = LocaleList.forLanguageTags(language)
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 try {
                     settings.observe(compose, scenario, landscape = false, dark = false, font = 2f)
@@ -254,14 +260,83 @@ class UsageChartParityTest {
                     rolled(scenario, ollama, original, density, primary, percent)
                     node("dashboard-observed-at").assertDoesNotExist()
                     assertEquals("Both providers display the successor's observation time", successorTime, timestamp(ollama))
+
+                    // The translated windows have identical usage and time-to-reset, but different endpoint precision.
+                    val locale = Locale.forLanguageTag(language)
+                    val aligned = matrix.single { it.at == Instant.parse("2027-01-20T09:30:00Z") }
+                    val minute = matrix.single { it.at == Instant.parse("2027-01-21T10:07:59Z") }
+                    val alignedAxes = AxisCopy(locale, "2027-01-20T07:00", "2027-01-13T12:00", "2027-01-20T12:00", "2027-01-20T09:30")
+                    val minuteAxes = AxisCopy(locale, "2027-01-21T07:37", "2027-01-14T12:37", "2027-01-21T12:37", "2027-01-21T10:07")
+                    precisionRow(aligned)
+                    refresh(refreshLabel)
+                    precisionAxes(ollama, alignedAxes)
+                    pick(fixture.a)
+                    precisionAxes(codex, alignedAxes)
+                    precisionRow(minute)
+                    refresh(refreshLabel)
+                    precisionAxes(codex, minuteAxes, capture = true)
+                    pick(peer)
+                    precisionAxes(ollama, minuteAxes, capture = true)
                 } finally {
                     reply.complete(failure)
                     transport.releaseHeld()
                 }
             }
         } finally {
-            try { fixture.stop(observer) } finally { locales.applicationLocales = previous }
+            try { fixture.stop(observer) } finally {
+                try { locales.applicationLocales = previous } finally { TimeZone.setDefault(previousZone) }
+            }
         }
+    }
+
+    private fun precisionRow(row: Row) {
+        transport.usageBody = row.codex
+        reply = CompletableDeferred(row.balance())
+        transport.advance(UsageRefresh.STALE_MILLIS, Duration.between(transport.clock.now().wall, row.at).toMillis())
+    }
+
+    private fun precisionAxes(quota: Quotas, copy: AxisCopy, capture: Boolean = false) {
+        awaitText("Updated remains independent of the Usage axis", "${quota.status}-observed-at", copy.updated)
+        compose.waitUntil("${quota.status}: precision case read settled", 10_000) { !exists("dashboard-refresh-indicator") }
+        for ((tag, start) in listOf(quota.five to copy.fiveStart, quota.week to copy.weekStart)) {
+            val first = axisLabel("$tag-first", start, "${copy.start}: $start")
+            val last = axisLabel("$tag-last", copy.end, "${copy.finish}: ${copy.end}")
+            val firstNode = first.fetchSemanticsNode()
+            val lastNode = last.fetchSemanticsNode()
+            val canvas = node("$tag-canvas").assertIsDisplayed().fetchSemanticsNode()
+            assertEquals("$tag endpoints share one row", firstNode.positionInRoot.y, lastNode.positionInRoot.y, 0f)
+            assertTrue("$tag start is left of end", firstNode.boundsInRoot.right < lastNode.boundsInRoot.left)
+            assertTrue("$tag endpoints are below the plot", canvas.positionInRoot.y + canvas.size.height <= firstNode.positionInRoot.y)
+            if (capture) {
+                val provider = if (quota.status == "dashboard") "codex" else "ollama"
+                val window = if (tag == quota.five) "five-hour" else "weekly"
+                assertPlatformScreenshot(compose, "usage-parity-${copy.language}-$provider-$window-minute", "$tag-last", last)
+            }
+        }
+    }
+
+    private fun axisLabel(tag: String, visible: String, spoken: String): SemanticsNodeInteraction {
+        awaitText("localized Usage axis endpoint", tag, visible)
+        val label = compose.onNodeWithTag(tag).performScrollTo().assertTextEquals(visible)
+            .assertContentDescriptionEquals(spoken)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.HideFromAccessibility))
+        val layout = HistoryAcceptanceCapture(compose).layout(label)
+        assertEquals("$tag native font scale", 2f, layout.layoutInput.density.fontScale, 0f)
+        return label
+    }
+
+    private class AxisCopy(locale: Locale, five: String, week: String, reset: String, observed: String) {
+        val language = locale.language
+        private val russian = language == "ru"
+        val start = if (russian) "Начало оси времени" else "Time axis start"
+        val finish = if (russian) "Конец оси времени" else "Time axis end"
+        // Android owns the locale pattern; the expected local date/hour/minute is literal,
+        // independent of source instants, zone conversion, truncation and the production formatter.
+        private val formatter = DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(locale, "MMMdHHmm"), locale)
+        val fiveStart = formatter.format(LocalDateTime.parse(five))
+        val weekStart = formatter.format(LocalDateTime.parse(week))
+        val end = formatter.format(LocalDateTime.parse(reset))
+        val updated = "${if (russian) "Данные на" else "Updated"} ${formatter.format(LocalDateTime.parse(observed))}"
     }
 
     private fun prepare(matrix: List<Row>, active: Row): CatalogEntry {

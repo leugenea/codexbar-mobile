@@ -66,7 +66,7 @@ internal sealed interface UsageTile {
 }
 
 internal class UsageChart(val drawing: HistoryChartDrawing, val domain: PlotTimeDomain?, @param:StringRes val legend: Int,
-    val truncateToHour: Boolean = true, val notes: List<UsageMessage> = emptyList())
+    val notes: List<UsageMessage> = emptyList())
 
 @Composable
 internal fun UsagePage(header: @Composable () -> Unit, usage: UsagePageContent?, openAccounts: () -> Unit) {
@@ -130,7 +130,7 @@ private fun PercentageQuotaCard(tile: UsageTile.Percentage, time: PhoneTimeConfi
             tile.visibleReset?.let { DashboardReset(it, tile.valueTag) }
             tile.notice?.let { UsageMessageText(it) }
             tile.chart?.let { chart ->
-                CompactHistoryChart(chart.drawing, chart.domain, time, chartTag, chart.legend, chart.truncateToHour) {
+                CompactHistoryChart(chart.drawing, chart.domain, time, chartTag, chart.legend) {
                     chart.notes.forEach { UsageMessageText(it) }
                 }
             }

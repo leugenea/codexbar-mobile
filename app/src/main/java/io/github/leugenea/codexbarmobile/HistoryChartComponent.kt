@@ -103,8 +103,8 @@ private fun HistoryAxisTime(at: Instant, resource: Int, zone: ZoneId, locale: Lo
 }
 
 /** Shared yearless locale skeleton with the existing phone zone and repeated-hour offsets.
- * Axes default to containing-hour labels; Updated disables truncateToHour to floor only
- * seconds/nanos and retain the observation minute (08:37:59 becomes 08:37, never 08:38).
+ * Detail axes default to the containing hour; compact Usage axes and Updated retain the
+ * local minute (08:37:59 becomes 08:37, never 08:38).
  * Source instants stay exact; second-precision details use TimePresentation.timestamp.
  */
 @Composable

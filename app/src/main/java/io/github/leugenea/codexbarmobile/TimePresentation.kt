@@ -157,8 +157,8 @@ object TimePresentation {
     }
 
     /** Yearless label using the platform's locale-aware MMMdHHmm skeleton pattern.
-     * Axes default to the containing hour. Observation headers disable truncateToHour
-     * to retain the source minute, flooring seconds/nanos without rounding up.
+     * The default is the containing hour. Compact Usage axes and observation headers
+     * retain the local minute, flooring seconds/nanos without rounding up.
      * Both preserve the existing repeated-hour offset policy and original source instant.
      * The pattern is injected so pure JVM tests need no Android formatting implementation.
      */

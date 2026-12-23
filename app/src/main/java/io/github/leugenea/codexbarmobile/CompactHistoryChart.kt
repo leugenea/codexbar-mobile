@@ -14,11 +14,11 @@ import io.github.leugenea.codexbarmobile.history.PlotTimeDomain
 /** Same measured/reference geometry and paint; compact equivalent, no admission/detail dump. */
 @Composable
 internal fun CompactHistoryChart(drawing: HistoryChartDrawing, domain: PlotTimeDomain?, time: PhoneTimeConfiguration,
-    tag: String, @StringRes legendResource: Int, truncateToHour: Boolean, notes: @Composable () -> Unit) {
+    tag: String, @StringRes legendResource: Int, notes: @Composable () -> Unit) {
     val legend = stringResource(legendResource)
     Column(Modifier.fillMaxWidth().testTag(tag), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         HistoryPercentPlot(drawing, tag, Modifier.testTag("$tag-plot").semantics { contentDescription = legend })
-        domain?.let { HistoryAxisTimes(it.first, it.last, time.zone, time.locale, tag, showPrefixes = false, truncateToHour = truncateToHour) }
+        domain?.let { HistoryAxisTimes(it.first, it.last, time.zone, time.locale, tag, showPrefixes = false, truncateToHour = false) }
         notes()
     }
 }
