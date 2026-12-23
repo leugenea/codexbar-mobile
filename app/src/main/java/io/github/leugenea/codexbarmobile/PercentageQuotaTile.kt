@@ -19,7 +19,7 @@ internal class PercentageQuotaFacts(@param:StringRes val title: Int, val usedPer
 /** A paint run has no measured breaks. Trend and nominal reference are independent of these runs. */
 internal class QuotaChartFacts(val time: PlotTimeDomain?, val runs: List<List<PlotPosition.Available>>,
     val reference: List<HistoryChartLine>, val trendPoints: List<PlotPosition.Available>? = null,
-    val truncateToHour: Boolean = true, @param:StringRes val measuredOnly: Int = R.string.history_chart_legend,
+    @param:StringRes val measuredOnly: Int = R.string.history_chart_legend,
     @param:StringRes val measuredWithReference: Int = measuredOnly)
 
 internal sealed interface QuotaPaceFacts {
@@ -55,7 +55,7 @@ private fun quotaChart(facts: QuotaChartFacts, drawing: HistoryChartDrawing, not
         drawing.nominal.isNotEmpty() -> facts.measuredWithReference
         else -> facts.measuredOnly
     }
-    return UsageChart(drawing, facts.time, legend, facts.truncateToHour, notes)
+    return UsageChart(drawing, facts.time, legend, notes)
 }
 
 @Composable

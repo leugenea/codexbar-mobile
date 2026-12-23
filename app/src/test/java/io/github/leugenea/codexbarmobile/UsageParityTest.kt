@@ -19,6 +19,7 @@ import java.io.File
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Locale
 
@@ -209,6 +210,48 @@ class UsageResetRollbackParityTest {
         val parsed = OllamaBalanceParser.parse(M0FixtureAdapters.body(row.ollama)) as OllamaBalanceResult.Available
         return OllamaLiveObservation(parsed.balance, TransportTime(row.at, 0))
     }
+}
+
+class UsageChartPrecisionParityTest {
+    @Test fun equivalentWindowsKeepExactBoundsAndDisplayTheirLocalMinutes() {
+        checkAxes("2027-01-20T09:30:00Z", "2027-01-20T12:00:00Z", "2027-01-20T07:00:00Z", "2027-01-13T12:00:00Z",
+            english = listOf("Jan 20, 07:00", "Jan 13, 12:00", "Jan 20, 12:00"),
+            russian = listOf("20 января, 07:00", "13 января, 12:00", "20 января, 12:00"))
+        checkAxes("2027-01-21T10:07:59Z", "2027-01-21T12:37:59Z", "2027-01-21T07:37:59Z", "2027-01-14T12:37:59Z",
+            english = listOf("Jan 21, 07:37", "Jan 14, 12:37", "Jan 21, 12:37"),
+            russian = listOf("21 января, 07:37", "14 января, 12:37", "21 января, 12:37"))
+    }
+
+    private fun checkAxes(observed: String, reset: String, sessionStart: String, weekStart: String,
+        english: List<String>, russian: List<String>) {
+        val row = matrix.single { it.at == Instant.parse(observed) }
+        val usage = M0FixtureAdapters.observation(UsageResponseParser.parse(M0FixtureAdapters.body(row.codex), row.at, row.at))
+        val balance = (OllamaBalanceParser.parse(M0FixtureAdapters.body(row.ollama)) as OllamaBalanceResult.Available).balance
+        val accepted = EndpointObservation(ReadOperation.USAGE, status = 200, observedAt = row.at, usage = usage)
+        val periods = currentHistoryPeriods(partition, UsageRefreshState(RefreshedEndpoint(accepted, accepted, 0), evaluatedAt = row.at))
+        val time = TransportTime(row.at, 0)
+        val windows = listOf(WindowKind.FIVE_HOUR to OllamaMetric.SESSION, WindowKind.WEEKLY to OllamaMetric.WEEKLY)
+        windows.forEachIndexed { index, (kind, metric) ->
+            val codex = requireNotNull(historyPlotTimeDomain(periods.forKind(kind).window, listOf(row.at), emptyList(), authoritative = true))
+            val ollama = requireNotNull(currentOllamaQuotaWindow(metric, metric.window(balance), time, time))
+            val bounds = PlotTimeDomain(Instant.parse(if (index == 0) sessionStart else weekStart), Instant.parse(reset))
+            for (domain in listOf(codex, ollama)) {
+                assertEquals(bounds, domain)
+                assertEquals(if (index == 0) 0.5 else 595800.0 / 604800.0, HistoryPlotCoordinates.timeFraction(domain, row.at), 1e-12)
+                val endpoints = listOf(domain.first, domain.last)
+                assertEquals(listOf(english[index], english.last()), endpoints.map { minuteLabel(it, Locale.US, "MMM d, HH:mm") })
+                assertEquals(listOf(russian[index], russian.last()), endpoints.map { minuteLabel(it, Locale.forLanguageTag("ru-RU"), "d MMMM, HH:mm") })
+            }
+            if (index == 0 && reset == "2027-01-21T12:37:59Z") {
+                val zone = ZoneId.of("Pacific/Marquesas")
+                assertEquals("Jan 20, 22:07", minuteLabel(codex.first, Locale.US, "MMM d, HH:mm", zone))
+                assertEquals("Jan 21, 03:07", minuteLabel(codex.last, Locale.US, "MMM d, HH:mm", zone))
+            }
+        }
+    }
+
+    private fun minuteLabel(at: Instant, locale: Locale, pattern: String, zone: ZoneId = ZoneOffset.UTC): String? =
+        TimePresentation.chartTime(at, zone, locale, pattern, truncateToHour = false)
 }
 
 private data class Row(val at: Instant, val codex: String, val ollama: String)

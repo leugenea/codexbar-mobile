@@ -47,7 +47,7 @@ internal fun currentOllamaQuotaHistory(metric: OllamaMetric, window: PlotTimeDom
         values[index]?.let(::ollamaPacePercent) != null
     }.filterNotNull()
     val reference = analyticalWindow?.let { listOf(ollamaNominalLine(it)) }.orEmpty()
-    return QuotaChartFacts(time, runs, reference, trendPoints, truncateToHour = false,
+    return QuotaChartFacts(time, runs, reference, trendPoints,
         measuredOnly = R.string.ollama_chart_measured_only, measuredWithReference = R.string.ollama_chart_measured_with_reference)
 }
 
