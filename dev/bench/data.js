@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798057835799,
+  "lastUpdate": 1798057838041,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -10837,6 +10837,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/ff7dc14c8baccea2edd90c913890f70ce1d1bab9"
         },
         "date": 1798031240385,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8319524004e0453b98506e7c41f1b9816184f47e",
+          "message": "Align time-axis precision across Codex and Ollama Usage charts\n\nUse one minute-precision rule for visible and spoken endpoints in both percentage Usage charts. Preserve plot geometry and data, reset calculations, Updated, Monthly and detail-screen precision.\n\nPart of #366.",
+          "timestamp": "2026-12-23T23:30:05+03:00",
+          "tree_id": "821e9f3e7c532f439885c7c4a3e38902f7dccabd",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/8319524004e0453b98506e7c41f1b9816184f47e"
+        },
+        "date": 1798057837849,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
