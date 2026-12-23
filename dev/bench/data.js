@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797937087979,
+  "lastUpdate": 1798031237488,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -5366,6 +5366,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 16.85861814329275,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 25,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ff7dc14c8baccea2edd90c913890f70ce1d1bab9",
+          "message": "Hide the Usage reset countdown after a clock rollback\n\nKeep freshness status separate from whether wall time supports a reliable reset countdown. Hide the countdown from text and accessibility after rollback without changing retained quota values, observation time, stale/error messages, or refresh behavior.\n\nPart of #365.",
+          "timestamp": "2026-12-23T16:06:40+03:00",
+          "tree_id": "d3d711d848da1c059fad4ab2b7ba33322ab41959",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/ff7dc14c8baccea2edd90c913890f70ce1d1bab9"
+        },
+        "date": 1798031236032,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 16.85826629097677,
             "unit": "%"
           },
           {
