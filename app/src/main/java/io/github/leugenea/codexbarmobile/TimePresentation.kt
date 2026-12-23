@@ -56,6 +56,7 @@ data class PresentedTime(
     val snapshot: TimeSnapshot,
     val targetKnowledge: Knowledge,
     val targetReason: Reason?,
+    val clockBeforeObservation: Boolean,
 )
 
 /**
@@ -90,9 +91,10 @@ object TimePresentation {
         val absolute = instant?.let { absolute(it, zone, locale) }
         val state = state(instant, absolute, kind, now, targetDiscrepant)
         val remaining = if (state == TimeState.FUTURE) remaining(instant!!, now!!) else null
+        val chronology = snapshot(instant, observedAt, now)
         return PresentedTime(
-            kind, state, absolute, remaining, snapshot(instant, observedAt, now, staleSnapshot),
-            target.knowledge, target.reason,
+            kind, state, absolute, remaining, if (staleSnapshot) TimeSnapshot.STALE else chronology,
+            target.knowledge, target.reason, clockBeforeObservation = chronology == TimeSnapshot.CLOCK_BEFORE_OBSERVATION,
         )
     }
 
@@ -131,8 +133,7 @@ object TimePresentation {
         return RemainingTime(minutes / 1440, ((minutes / 60) % 24).toInt(), (minutes % 60).toInt())
     }
 
-    private fun snapshot(target: Instant?, observed: Instant?, now: Instant?, stale: Boolean): TimeSnapshot = when {
-        stale -> TimeSnapshot.STALE
+    private fun snapshot(target: Instant?, observed: Instant?, now: Instant?): TimeSnapshot = when {
         observed == null || now == null -> TimeSnapshot.UNKNOWN
         now < observed -> TimeSnapshot.CLOCK_BEFORE_OBSERVATION
         target != null && observed < target && target <= now -> TimeSnapshot.STALE

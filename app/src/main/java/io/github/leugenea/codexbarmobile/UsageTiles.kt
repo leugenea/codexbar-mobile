@@ -47,10 +47,12 @@ internal sealed interface UsageTile {
     class AccountsLink(val open: () -> Unit, val accounts: Boolean) : UsageTile
     class Percentage(@param:StringRes val title: Int, val percent: BigDecimal?, reset: PresentedTime?, val pace: String?,
         val cardTag: String, val valueTag: String, val chartTag: String, val chart: UsageChart?, val notice: UsageMessage?) : UsageTile {
-        val visibleReset = reset?.takeIf {
+        private val quotaReset = reset?.takeIf {
             it.absolute != null && it.state != TimeState.UNKNOWN_CLOCK && it.snapshot != TimeSnapshot.CLOCK_BEFORE_OBSERVATION
         }
-        override val hasQuotaValue get() = percent != null || visibleReset != null
+        // A stale snapshot can still retain quota facts, but cannot make a rolled-back clock credible.
+        val visibleReset = quotaReset?.takeUnless { it.clockBeforeObservation }
+        override val hasQuotaValue get() = percent != null || quotaReset != null
     }
     class BankedResets(val model: PresentedBankedResetSection) : UsageTile
     class MonthlyAllowance(val balanceUsd: BigDecimal?, val allowanceUsd: BigDecimal?, val fromLabel: String?,
