@@ -52,13 +52,123 @@ class UsageChartParityTest {
     @Test fun englishNarrowUsageParity() = exercise("en-US", "Refresh", "Five-hour window", "Weekly window", "%s%% used")
     @Test fun russianNarrowUsageParity() = exercise("ru-RU", "Обновить", "Пятичасовой период", "Недельный период", "Использовано %s\u00a0%%")
 
-    private fun exercise(language: String, refreshLabel: String, fiveTitle: String, weekTitle: String, percent: String) {
-        val matrix = instrumentation.context.assets.open("usage-parity.tsv").bufferedReader().useLines { lines ->
-            lines.map { line ->
-                val (at, codex, ollama) = line.split('\t')
-                Row(Instant.parse(at), codex, ollama)
-            }.toList()
+    @Test fun codexCountdownSurvivesOnlyCredibleWallTime() = rollback(codexSelected = true)
+    @Test fun ollamaCountdownSurvivesOnlyCredibleWallTime() = rollback(codexSelected = false)
+
+    private fun matrix() = instrumentation.context.assets.open("usage-parity.tsv").bufferedReader().useLines { lines ->
+        lines.map { line ->
+            val (at, codex, ollama) = line.split('\t')
+            Row(Instant.parse(at), codex, ollama)
+        }.toList()
+    }
+
+    private fun rollback(codexSelected: Boolean) {
+        val matrix = matrix()
+        val active = matrix.single { it.at == Instant.parse("2027-01-16T10:00:00Z") }
+        val recovery = matrix.single { it.at == active.at.plusSeconds(60) }
+        prepare(matrix, active)
+        reply.complete(active.balance())
+        val quota = if (codexSelected) Quotas("dashboard", "history-chart-five-hour", "history-chart-weekly", "live-five-hour", "live-weekly")
+            else Quotas("ollama", "ollama-current-SESSION", "ollama-current-WEEKLY")
+        val locales = instrumentation.targetContext.getSystemService(LocaleManager::class.java)
+        val previous = locales.applicationLocales
+        val observer = fixture.observer()
+        try {
+            locales.applicationLocales = LocaleList.forLanguageTags("en-US")
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                if (codexSelected) pick(fixture.a)
+                fresh(quota, "Refresh")
+                val original = copy(scenario, R.string.dashboard_updated, observedLabel(scenario, active.at))
+                val reads = transport.counts() to ollamaReads.get()
+                assertRetained(quota, original, "%s%% used")
+                assertCountdown(quota, 37)
+
+                val beforeCutoff = UsageRefresh.STALE_MILLIS - 1
+                transport.advance(beforeCutoff, -60_000L)
+                awaitNoCountdown(quota, "rollback at 14:59.999")
+                node("${quota.status}-status").assertDoesNotExist()
+                assertRetained(quota, original, "%s%% used")
+
+                transport.advance(1, 60_000L)
+                val stale = copy(scenario, R.string.dashboard_stale)
+                awaitText("merely stale at 15:00", "${quota.status}-status", stale)
+                assertCountdown(quota, 37)
+                moveWall(active.at.minusSeconds(60))
+                awaitNoCountdown(quota, "rollback at 15:00 with stale banner")
+                node("${quota.status}-status").assertTextEquals(stale)
+                assertRetained(quota, original, "%s%% used")
+                assertEquals("Display ticks must not perform provider reads", reads, transport.counts() to ollamaReads.get())
+
+                failAndRecover(scenario, quota, codexSelected, original, recovery)
+            }
+        } finally {
+            try { fixture.stop(observer) } finally { locales.applicationLocales = previous }
         }
+    }
+
+    private fun failAndRecover(scenario: ActivityScenario<MainActivity>, quota: Quotas, codexSelected: Boolean,
+        original: String, recovery: Row) {
+        val before = codexReads() to ollamaReads.get()
+        transport.usageStatus = 503
+        reply = CompletableDeferred(failure)
+        refresh("Refresh")
+        awaitText("failed refresh retained original observation", "${quota.status}-status", copy(scenario, R.string.dashboard_error))
+        awaitText("retained error remains stale", "${quota.status}-stale", copy(scenario, R.string.dashboard_stale))
+        node("${quota.status}-last-known").assertTextEquals(copy(scenario, R.string.dashboard_last_known))
+        val reason = if (codexSelected) R.string.dashboard_read_transient else R.string.ollama_read_failed
+        compose.onNode(hasAnyAncestor(hasTestTag("${quota.status}-read-status")) and hasText(copy(scenario, reason)),
+            useUnmergedTree = true).assertExists()
+        assertRetained(quota, original, "%s%% used")
+        awaitNoCountdown(quota, "rollback during retained failure")
+        compose.waitUntil("failed refresh indicator cleared", 10_000) { !exists("dashboard-refresh-indicator") }
+        val afterFailure = if (codexSelected) (before.first + 3) to before.second else before.first to (before.second + 1)
+        assertEquals("Only manual failure and its provider retry policy read", afterFailure, codexReads() to ollamaReads.get())
+
+        transport.usageStatus = 200
+        transport.usageBody = recovery.codex
+        reply = CompletableDeferred(recovery.balance())
+        if (codexSelected) {
+            val retryAt = requireNotNull(fixture.runtime(fixture.a).state.value.refresh.usage.attempt?.notBeforeMillis)
+            transport.advance((retryAt - transport.clock.now().monotonicMillis).coerceAtLeast(0), 0)
+        }
+        moveWall(recovery.at)
+        refresh("Refresh")
+        val updated = copy(scenario, R.string.dashboard_updated, observedLabel(scenario, recovery.at))
+        awaitText("new live observation", "${quota.status}-observed-at", updated)
+        fresh(quota, "Refresh")
+        node("${quota.status}-last-known").assertDoesNotExist()
+        node("${quota.status}-stale").assertDoesNotExist()
+        node("${quota.fiveValue}-percent").assertTextEquals("8% used")
+        node("${quota.weekValue}-percent").assertTextEquals("31% used")
+        assertCountdown(quota, 36)
+        val afterRecovery = if (codexSelected) (afterFailure.first + 1) to afterFailure.second
+            else afterFailure.first to (afterFailure.second + 1)
+        assertEquals("Recovery must perform exactly one selected usage read", afterRecovery, codexReads() to ollamaReads.get())
+    }
+
+    private fun assertCountdown(quota: Quotas, minutes: Int) {
+        for (window in listOf(quota.fiveValue, quota.weekValue)) {
+            val tag = "$window-reset-relative"
+            val visible = "Resets in 2h ${minutes}m"
+            awaitText("credible relative countdown", tag, visible)
+            node(tag).performScrollTo().assertIsDisplayed().assertTextEquals(visible)
+                .assertContentDescriptionEquals("Resets in 2 hours $minutes minutes")
+        }
+    }
+
+    private fun awaitNoCountdown(quota: Quotas, step: String) {
+        val tagged = hasTestTag("${quota.fiveValue}-reset-relative") or hasTestTag("${quota.weekValue}-reset-relative")
+        val visibleOrSpoken = hasText("Resets in", substring = true) or hasContentDescription("Resets in", substring = true)
+        // Catch leakage even if the time node is removed but its description survives on a parent.
+        val countdown = tagged or visibleOrSpoken
+        compose.waitUntil("${quota.status}: $step suppresses both visible and spoken countdowns", 10_000) {
+            compose.onAllNodes(countdown, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodes(countdown).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    private fun exercise(language: String, refreshLabel: String, fiveTitle: String, weekTitle: String, percent: String) {
+        val matrix = matrix()
         val active = matrix[4]
         val rollover = matrix[5]
         val peer = prepare(matrix, active)

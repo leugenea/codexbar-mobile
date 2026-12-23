@@ -3,8 +3,11 @@ package io.github.leugenea.codexbarmobile
 import io.github.leugenea.codexbarmobile.history.*
 import io.github.leugenea.codexbarmobile.history.SyntheticHistory.partition
 import io.github.leugenea.codexbarmobile.ollama.*
+import io.github.leugenea.codexbarmobile.transport.ReadError
 import io.github.leugenea.codexbarmobile.transport.ReadOperation
 import io.github.leugenea.codexbarmobile.transport.TransportTime
+import io.github.leugenea.codexbarmobile.usage.Field
+import io.github.leugenea.codexbarmobile.usage.Knowledge
 import io.github.leugenea.codexbarmobile.usage.M0FixtureAdapters
 import io.github.leugenea.codexbarmobile.usage.UsageResponseParser
 import io.github.leugenea.codexbarmobile.usage.WindowKind
@@ -13,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 import java.io.File
+import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
@@ -117,17 +121,100 @@ class UsageParityTest(private val stage: String, private val count: Int) {
         }
     }
 
-    private data class Row(val at: Instant, val codex: String, val ollama: String)
-
     companion object {
-        private const val ASSET = "src/androidTest/assets/usage-parity.tsv"
-        private val matrix = listOf(File(ASSET), File("app/$ASSET")).first { it.isFile }.readLines().map {
-            val (at, codex, ollama) = it.split('\t')
-            Row(Instant.parse(at), codex, ollama)
-        }
         private fun millis(at: Instant) = Duration.between(matrix.first().at, at).toMillis()
 
         @JvmStatic @Parameterized.Parameters(name = "{0}")
         fun cases() = listOf(arrayOf<Any>("gap", 5), arrayOf<Any>("rollover", 6))
     }
+}
+
+class UsageResetRollbackParityTest {
+    private val observed = Instant.parse("2027-01-16T10:00:00Z")
+    private val original = matrix.single { it.at == observed }
+    private val recovery = matrix.single { it.at == observed.plusSeconds(60) }
+    private val rollback = observed.minusSeconds(60)
+
+    @Test fun codexResetVisibilityIsIndependentOfMonotonicStaleness() {
+        val endpoint = codexEndpoint(original)
+        val read = RefreshedEndpoint().succeeded(endpoint, endpoint, 0)
+        val failed = read.failed(EndpointObservation(ReadOperation.USAGE, error = ReadError.TRANSIENT))
+        fun project(at: Instant, age: Long, retained: RefreshedEndpoint, status: UsageScreenStatus,
+            expected: RemainingTime?, expectedValues: List<Int> = listOf(87, 25)) {
+            val stale = age >= UsageRefresh.STALE_MILLIS
+            val refresh = UsageRefreshState(retained.copy(stale = retained.isStaleAt(age)), evaluatedAt = at)
+            val usage = UsagePresentation.present(ConnectionState(ConnectionPhase.OBSERVED, refresh = refresh), ZoneOffset.UTC, Locale.US)
+            assertEquals(status, usage.status)
+            assertEquals(stale, usage.stale)
+            assertSame(retained.success?.usage, usage.observation)
+            assertEquals(retained.success?.observedAt, usage.observation?.observedAt)
+            assertEquals(retained.attempt?.error, usage.error)
+            assertWindows(usage.windows.map { it.percent to it.reset }, expectedValues, expected)
+            if (stale) assertTrue(usage.windows.all { it.reset?.snapshot == TimeSnapshot.STALE })
+        }
+        val cutoff = UsageRefresh.STALE_MILLIS
+        project(rollback, cutoff - 1, read, UsageScreenStatus.CURRENT, null)
+        project(observed, cutoff, read, UsageScreenStatus.STALE, RemainingTime(0, 2, 37))
+        project(rollback, cutoff, read, UsageScreenStatus.STALE, null)
+        project(rollback, cutoff, failed, UsageScreenStatus.ERROR, null)
+        val successor = codexEndpoint(recovery)
+        project(recovery.at, 0, failed.succeeded(successor, successor, 0), UsageScreenStatus.CURRENT,
+            RemainingTime(0, 2, 36), listOf(8, 31))
+    }
+
+    @Test fun ollamaResetVisibilityIsIndependentOfMonotonicStaleness() {
+        val read = OllamaUsage().observed(ollamaObservation(original)).read
+        val failure = OllamaReadProblem.Provider(OllamaBalanceResult.HttpFailure(503))
+        fun project(at: Instant, age: Long, retained: UsageReadState<OllamaLiveObservation, OllamaReadProblem>,
+            status: UsageScreenStatus, expected: RemainingTime?, expectedValues: List<Int> = listOf(87, 25)) {
+            val live = requireNotNull(retained.success)
+            val usage = presentUsageRead(live, refreshing = false, stale = retained.isStaleAt(age), failed = retained.attempt != null)
+            assertEquals(status, usage.status)
+            assertEquals(age >= UsageRefresh.STALE_MILLIS, usage.stale)
+            assertSame(live, usage.observation)
+            val windows = listOf(OllamaMetric.SESSION, OllamaMetric.WEEKLY).map { metric ->
+                val window = requireNotNull(metric.window(requireNotNull(live.balance)))
+                val reset = TimePresentation.present(Field(Knowledge.KNOWN, window.resetsAt), TimeKind.PERIODIC_RESET,
+                    live.observedAt.wall, at, ZoneOffset.UTC, Locale.US)
+                window.remainingPercent?.let(::ollamaUsedPercent) to reset
+            }
+            assertWindows(windows, expectedValues, expected)
+        }
+        val cutoff = UsageRefresh.STALE_MILLIS
+        project(rollback, cutoff - 1, read, UsageScreenStatus.CURRENT, null)
+        project(observed, cutoff, read, UsageScreenStatus.STALE, RemainingTime(0, 2, 37))
+        project(rollback, cutoff, read, UsageScreenStatus.STALE, null)
+        project(rollback, cutoff, read.failed(failure), UsageScreenStatus.ERROR, null)
+        project(recovery.at, 0, read.succeeded(ollamaObservation(recovery), null, 0), UsageScreenStatus.CURRENT,
+            RemainingTime(0, 2, 36), listOf(8, 31))
+    }
+
+    private fun assertWindows(windows: List<Pair<BigDecimal?, PresentedTime?>>, values: List<Int>, expected: RemainingTime?) {
+        assertEquals(values, windows.map { it.first?.intValueExact() })
+        for ((percent, reset) in windows) {
+            assertEquals("Absolute reset stays unchanged", AbsoluteTime("Jan 16, 2027", "12:00", null), reset?.absolute)
+            val tile = UsageTile.Percentage(R.string.live_five_hour, percent, reset, null, "card", "value", "chart", null, null)
+            assertTrue(tile.hasQuotaValue)
+            if (expected == null) assertNull("Rollback must hide the live relative reset", tile.visibleReset)
+            else assertEquals(expected, tile.visibleReset?.remaining)
+        }
+    }
+
+    private fun codexEndpoint(row: Row): EndpointObservation {
+        val usage = M0FixtureAdapters.observation(UsageResponseParser.parse(M0FixtureAdapters.body(row.codex), row.at, row.at))
+        return EndpointObservation(ReadOperation.USAGE, status = 200, observedAt = row.at, usage = usage)
+    }
+
+    private fun ollamaObservation(row: Row): OllamaLiveObservation {
+        val parsed = OllamaBalanceParser.parse(M0FixtureAdapters.body(row.ollama)) as OllamaBalanceResult.Available
+        return OllamaLiveObservation(parsed.balance, TransportTime(row.at, 0))
+    }
+}
+
+private data class Row(val at: Instant, val codex: String, val ollama: String)
+
+private const val ASSET = "src/androidTest/assets/usage-parity.tsv"
+private val matrix = listOf(File(ASSET), File("app/$ASSET")).first { it.isFile }.readLines().map {
+    val (at, codex, ollama) = it.split('\t')
+    Row(Instant.parse(at), codex, ollama)
 }
