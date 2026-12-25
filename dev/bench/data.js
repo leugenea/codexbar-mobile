@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798057838041,
+  "lastUpdate": 1798216334927,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -5434,6 +5434,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 16.85826629097677,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 25,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a7c5eaaf533682a4cc3cc632f368834355b56590",
+          "message": "Simplify account navigation with a single Accounts bottom sheet\n\nUse one Material 3 account sheet with separate selection and addressed Settings actions. Preserve direct Add for empty Usage and serialize Settings dialogs against history import.\n\nPart of #373.",
+          "timestamp": "2026-12-25T19:31:48+03:00",
+          "tree_id": "701e94914c19f8e6c1bf6ccd8238fba60bb6a6ae",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/a7c5eaaf533682a4cc3cc632f368834355b56590"
+        },
+        "date": 1798216333997,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 19.46317172350265,
             "unit": "%"
           },
           {
