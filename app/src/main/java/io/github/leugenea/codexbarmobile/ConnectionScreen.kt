@@ -42,7 +42,7 @@ internal object NativeConnection {
 
     /** Instrumentation only: install a test factory, then drain the previous owner's durable work. */
     @VisibleForTesting(otherwise = VisibleForTesting.NONE)
-    @Synchronized internal fun resetForTests() {
+    @Synchronized internal fun resetForTests(transfers: HistoryTransfers? = null) {
         check(factory !== productionFactory || rootFactory != null) { "Test factory required" }
         controller?.let { old -> kotlinx.coroutines.runBlocking {
             kotlinx.coroutines.withTimeout(5_000) { old.shutdown() }
@@ -54,7 +54,7 @@ internal object NativeConnection {
         controller = null
         injectedDashboard = null
         historyTransfers.close()
-        historyTransfers = HistoryTransfers()
+        historyTransfers = transfers ?: HistoryTransfers()
     }
 
     @Synchronized internal fun dashboard(context: Context): kotlinx.coroutines.flow.StateFlow<DashboardSelection?> {

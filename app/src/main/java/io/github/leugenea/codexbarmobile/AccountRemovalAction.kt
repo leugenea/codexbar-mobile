@@ -11,17 +11,19 @@ import androidx.compose.ui.res.stringResource
 
 /** The dialog is ephemeral and its callback never reacquires successor permission. */
 @Composable
-internal fun AccountRemovalAction(phase: ConnectionPhase, controller: ConnectionController) {
+internal fun AccountRemovalAction(phase: ConnectionPhase, controller: ConnectionController, importer: HistoryImporter? = null) {
     val removal by controller.accountRemovalPermissions.collectAsState()
     val displayedRemoval = removal
     val enabled = phase !in setOf(ConnectionPhase.RESTORING, ConnectionPhase.SIGNING_OUT, ConnectionPhase.SIGNED_OUT) &&
         (phase !in setOf(ConnectionPhase.REAUTH_REQUIRED, ConnectionPhase.IDLE) || controller.hasSavedAccount)
-    var confirming by remember(controller, removal, enabled) { mutableStateOf(false) }
-    OutlinedButton(onClick = { confirming = true }, enabled = enabled,
+    val canShowDialog = importer?.settingsDialogsBlocked != true
+    var confirming by remember(controller, removal, enabled, canShowDialog) { mutableStateOf(false) }
+    OutlinedButton(onClick = { if (importer?.canOpenSettingsDialog?.invoke() != false) confirming = true },
+        enabled = enabled && canShowDialog,
         modifier = Modifier.testTag("remove-account")) {
         Text(stringResource(R.string.account_remove))
     }
-    if (confirming && enabled) AccountRemovalDialog({ confirming = false }) {
+    if (confirming && enabled && canShowDialog) AccountRemovalDialog({ confirming = false }) {
         if (confirming) {
             controller.signOut(displayedRemoval)
             confirming = false
