@@ -40,7 +40,7 @@ internal class DashboardCapture(private val compose: ComposeTestRule) {
             val compactCopy = if (kind != null) compactCopy(kind) else JSONObject.NULL
             if (header) compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("route-header"))
             val observed = compose.onNodeWithTag(label)
-            val layouts = HistoryAcceptanceCapture(compose).layout(if (header || name == "dashboard-drawer-portrait-dark") observed else observed.performScrollTo())
+            val layouts = HistoryAcceptanceCapture(compose).layout(if (header) observed else observed.performScrollTo())
             val hierarchy = if (header) headerHierarchy() else JSONObject.NULL
             val observedLabel = observed.fetchSemanticsNode().config[SemanticsProperties.TestTag]
             val tag = if (kind == WindowKind.WEEKLY) "history-chart-weekly-canvas" else "history-chart-five-hour-canvas"
@@ -72,8 +72,6 @@ internal class DashboardCapture(private val compose: ComposeTestRule) {
                 data.put("inventoryRows", frame.state.refresh.inventory.success?.inventory?.items?.size ?: 0)
                 if (kind != null) chart(data, bitmap, frame, kind, tag, scenario.expectedRootColorScheme())
                 if (name == "dashboard-banked-table-portrait-light") data.put("bankedTableRows", bankedTableRows())
-                if (name == "dashboard-drawer-portrait-dark") data.put("drawerLabels", JSONArray(listOf(
-                    text("drawer-LOCAL_HISTORY_DETAILS"), text("drawer-CONNECTION_DETAILS"), text("drawer-ACCOUNT_SETTINGS"))))
                 revalidate(frame, scenario, fixture.owner)
                 save(name, bitmap, data)
             } finally { bitmap.recycle() }
@@ -87,7 +85,7 @@ internal class DashboardCapture(private val compose: ComposeTestRule) {
         val titleLayout = native.layout(title)
         val density = titleLayout.layoutInput.density.density
         val titleBounds = title.fetchSemanticsNode().boundsInRoot
-        val menu = compose.onNodeWithTag("open-drawer").assertHasClickAction().assertContentDescriptionEquals("Open details menu")
+        val menu = compose.onNodeWithTag("open-diagnostics").assertHasClickAction().assertContentDescriptionEquals("Open details menu")
             .fetchSemanticsNode()
         val brand = compose.onNodeWithTag("chatgpt-brand", useUnmergedTree = true).assertHasNoClickAction()
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility)).fetchSemanticsNode()
@@ -97,14 +95,15 @@ internal class DashboardCapture(private val compose: ComposeTestRule) {
         assertEquals(menu.boundsInRoot.center.y, titleBounds.center.y, 1f)
         assertEquals(menu.boundsInRoot.center.y, brand.boundsInRoot.center.y, 1f)
         assertEquals(menu.boundsInRoot.width, brand.boundsInRoot.width, 1f)
-        assertTrue(menu.boundsInRoot.right <= titleBounds.left && titleBounds.right <= brand.boundsInRoot.left)
+        assertTrue(titleBounds.right <= brand.boundsInRoot.left && brand.boundsInRoot.right <= menu.boundsInRoot.left)
         val updated = compose.onNodeWithTag("dashboard-observed-at")
         val updatedLayout = native.layout(updated)
         val updatedBounds = updated.fetchSemanticsNode().boundsInRoot
         val headerBounds = compose.onNodeWithTag("route-header").fetchSemanticsNode().boundsInRoot
         val card = compose.onNodeWithTag("dashboard-FIVE_HOUR").fetchSemanticsNode().boundsInRoot
         assertTrue(updatedBounds.top >= headerBounds.bottom && updatedBounds.top - headerBounds.bottom <= 5 * density)
-        assertTrue(card.top >= updatedBounds.bottom && card.top - updatedBounds.bottom <= 13 * density)
+        assertTrue("First quota card directly follows the update: card=$card, update=$updatedBounds, density=$density",
+            card.top >= updatedBounds.bottom && card.top - updatedBounds.bottom <= 13 * density)
         val percent = native.layout(compose.onNodeWithTag("live-five-hour-percent"))
         assertEquals("The main percentage keeps headlineMedium", 28f, percent.layoutInput.style.fontSize.value, 0f)
         assertTrue(updatedLayout.layoutInput.style.fontSize.value < percent.layoutInput.style.fontSize.value)
@@ -135,8 +134,6 @@ internal class DashboardCapture(private val compose: ComposeTestRule) {
         val roots = listOf("connection-screen", "dashboard", "connection-history", "connection-details").filter {
             compose.onAllNodesWithTag(it).fetchSemanticsNodes().size == 1
         }.toMutableList()
-        try { compose.onNodeWithTag("details-drawer").assertIsDisplayed(); roots += "details-drawer" }
-        catch (_: AssertionError) { /* A closed drawer is composed off-screen; it is not visible evidence. */ }
         assertTrue("Actual production root is mounted", "connection-screen" in roots)
         return roots
     }

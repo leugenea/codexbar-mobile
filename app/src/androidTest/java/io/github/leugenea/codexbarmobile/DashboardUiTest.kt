@@ -247,25 +247,19 @@ class DashboardUiTest {
         }
     }
 
-    @Test fun drawerHasExactTwoLabelsBackPrecedenceAndDetailsReturnToDashboard() {
+    @Test fun debugOverflowHasExactlyTwoDestinationsAndBackReturnsToUsage() {
         assertTrue("Development UI is bound to the actual debug build type", BuildConfig.DEBUG)
         assertEquals("io.github.leugenea.codexbarmobile.dev", BuildConfig.APPLICATION_ID)
         settings.apply(true, 1f)
         launch(dark = true).use { scenario ->
             login()
-            click("open-drawer")
-            compose.onNodeWithTag("drawer-LOCAL_HISTORY_DETAILS").assertTextEquals("Full local history details")
-            compose.onNodeWithTag("drawer-CONNECTION_DETAILS").assertTextEquals("Full live connection details")
-            compose.onNodeWithTag("drawer-ACCOUNT_SETTINGS").assertTextEquals("Account settings").assertIsDisplayed()
-            compose.onAllNodes(hasTestTag("drawer-LOCAL_HISTORY_DETAILS") or hasTestTag("drawer-CONNECTION_DETAILS") or hasTestTag("drawer-ACCOUNT_SETTINGS")).assertCountEquals(3)
-            val connection = compose.onNodeWithTag("drawer-CONNECTION_DETAILS").fetchSemanticsNode().boundsInRoot
-            val account = compose.onNodeWithTag("drawer-ACCOUNT_SETTINGS").fetchSemanticsNode().boundsInRoot
-            val sheet = compose.onNodeWithTag("details-drawer").fetchSemanticsNode().boundsInRoot
-            assertTrue("Account settings is the bottom drawer item", account.top > connection.bottom && account.bottom <= sheet.bottom)
-            assertTrue("The account item is anchored to the drawer bottom", sheet.bottom - account.bottom <= 24 * scenarioDensity(scenario))
-            capture.capture("dashboard-drawer-portrait-dark", scenario, fixture, "drawer-LOCAL_HISTORY_DETAILS")
-            pressActivityBack(scenario, "open drawer Back")
-            awaitDrawerClosed()
+            click("open-diagnostics")
+            compose.onNodeWithTag("diagnostics-LOCAL_HISTORY_DETAILS").assertTextEquals("Full local history details")
+            compose.onNodeWithTag("diagnostics-CONNECTION_DETAILS").assertTextEquals("Full live connection details")
+            compose.onAllNodes(hasAnyAncestor(hasTestTag("diagnostics-menu")) and hasClickAction()).assertCountEquals(2)
+            assertPlatformScreenshot(compose, "dashboard-diagnostics-portrait-dark", "diagnostics-LOCAL_HISTORY_DETAILS")
+            pressFocusedBack(compose, "diagnostics-menu")
+            compose.awaitRoute("diagnostics-menu", false, "Back dismisses diagnostics before leaving Usage")
             compose.onNodeWithTag("dashboard").assertExists()
             openDetailRoute(compose, owner, DashboardRoute.LOCAL_HISTORY_DETAILS)
             pressActivityBack(scenario, "local history details Back")
@@ -296,7 +290,7 @@ class DashboardUiTest {
                 HistoryAcceptanceCapture(compose).label(it)
             }
             compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("route-header"))
-            val menu = compose.onNodeWithTag("open-drawer").assertHasClickAction().fetchSemanticsNode()
+            val menu = compose.onNodeWithTag("open-diagnostics").assertHasClickAction().fetchSemanticsNode()
             assertTrue(menu.size.height >= 48 * scenarioDensity(scenario))
             assertDashboardRefreshAction(compose, enabled = true)
             assertBankedTableReadable()
@@ -346,8 +340,8 @@ class DashboardUiTest {
                 }
                 val before = fixture.transport.counts()
                 compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("route-header"))
-                compose.onNodeWithTag("open-drawer").performClick()
-                compose.onNodeWithTag("drawer-LOCAL_HISTORY_DETAILS").assertIsDisplayed().performClick()
+                compose.onNodeWithTag("open-diagnostics").performClick()
+                compose.onNodeWithTag("diagnostics-LOCAL_HISTORY_DETAILS").assertIsDisplayed().performClick()
                 returnDashboard(compose, owner)
                 assertEquals(before, fixture.transport.counts())
             }
@@ -399,8 +393,8 @@ class DashboardUiTest {
     }
     private fun click(tag: String) {
         if (tag == "connect") openDetailRoute(compose, owner, DashboardRoute.ACCOUNT_SETTINGS)
-        if (tag == "open-drawer" || tag == "details-back") {
-            compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag(if (tag == "open-drawer") "route-header" else tag))
+        if (tag == "open-diagnostics" || tag == "details-back") {
+            compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag(if (tag == "open-diagnostics") "route-header" else tag))
             compose.onNodeWithTag(tag).performClick()
         } else compose.onNodeWithTag(tag).performScrollTo().performClick()
         compose.waitForIdle()
@@ -417,18 +411,10 @@ class DashboardUiTest {
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.waitForIdle()
     }
-    private fun awaitDrawerClosed() {
-        var lastAssertion: AssertionError? = null
-        await("Back closes drawer before leaving dashboard", { "drawer=$lastAssertion; ${owner.state.value}" }) {
-            try { compose.onNodeWithTag("details-drawer").assertIsNotDisplayed(); true }
-            catch (error: AssertionError) { lastAssertion = error; false }
-        }
-        compose.onNodeWithTag("details-drawer").assertIsNotDisplayed()
-    }
     private fun await(step: String, lastState: () -> Any? = {
         "${owner.state.value}, request=${owner.historySnapshots.value.request}, ready=${owner.historySnapshots.value.readiness}"
     }, predicate: () -> Boolean) {
-        try { compose.waitUntil(10_000, predicate) }
+        try { compose.waitUntil(step, 10_000, predicate) }
         catch (error: ComposeTimeoutException) { throw AssertionError("$step: last=${lastState()}", error) }
     }
     companion object {

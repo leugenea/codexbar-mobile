@@ -45,7 +45,7 @@ class HistoryAssembledAcceptanceTest {
             compose.onNodeWithTag("live-weekly-percent").assertDoesNotExist()
             capture.label("dashboard-no-info-FIVE_HOUR")
             compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("route-header"))
-            capture.capture("history-assembled-fresh-portrait-light", scenario, fixture, listOf("open-drawer", "open-account-settings"))
+            capture.capture("history-assembled-fresh-portrait-light", scenario, fixture, listOf("open-diagnostics", "open-account-settings"))
             assertEquals(0L, fixture.transport.requests.get())
         }
         seedDormant(fresh = false)

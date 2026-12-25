@@ -42,7 +42,7 @@ internal object NativeConnection {
 
     /** Instrumentation only: install a test factory, then drain the previous owner's durable work. */
     @VisibleForTesting(otherwise = VisibleForTesting.NONE)
-    @Synchronized internal fun resetForTests() {
+    @Synchronized internal fun resetForTests(transfers: HistoryTransfers? = null) {
         check(factory !== productionFactory || rootFactory != null) { "Test factory required" }
         controller?.let { old -> kotlinx.coroutines.runBlocking {
             kotlinx.coroutines.withTimeout(5_000) { old.shutdown() }
@@ -54,7 +54,7 @@ internal object NativeConnection {
         controller = null
         injectedDashboard = null
         historyTransfers.close()
-        historyTransfers = HistoryTransfers()
+        historyTransfers = transfers ?: HistoryTransfers()
     }
 
     @Synchronized internal fun dashboard(context: Context): kotlinx.coroutines.flow.StateFlow<DashboardSelection?> {
@@ -172,15 +172,15 @@ internal object NativeConnection {
 }
 
 @Composable
-internal fun ConnectionContent(state: ConnectionState, controller: ConnectionController, openAccountSettings: () -> Unit,
-    accounts: Boolean, readUsage: (Boolean) -> Unit) {
+internal fun ConnectionContent(state: ConnectionState, controller: ConnectionController, openLegacySettings: (() -> Unit)?,
+    readUsage: (Boolean) -> Unit) {
     LiveUsageScreen(state)
     Text(stringResource(R.string.gate_identity))
     Text(stringResource(R.string.gate_boundary))
     Text(stringResource(R.string.gate_lifecycle))
     ConnectionStatusText(state, Modifier.testTag("gate-state"))
     if (state.auth is AuthState.Connected) Text(stringResource(R.string.gate_exchange_completed))
-    if (DashboardPresentation.loginVisible(state.phase)) AccountSettingsLink(openAccountSettings, accounts)
+    if (openLegacySettings != null) AccountSettingsLink(openLegacySettings, DashboardPresentation.loginVisible(state.phase))
     OutlinedButton(onClick = { readUsage(false) }, enabled = !state.busy && controller.session.snapshot() is SessionResult.Ready,
         modifier = Modifier.testTag("read-usage")) { Text(stringResource(R.string.gate_read)) }
     OutlinedButton(onClick = { readUsage(true) },

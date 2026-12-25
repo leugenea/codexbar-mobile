@@ -355,7 +355,6 @@
     <string name="background_refresh_got_it">Понятно</string>
     <string name="background_refresh_manual_directions">В настройках Android откройте «Приложения» → «%1$s» → «Батарея».</string>
     <string name="dashboard_menu">Открыть меню</string>
-    <string name="dashboard_back">Назад на экран «Использование»</string>
     <string name="drawer_history">Подробности локальной истории</string>
     <string name="drawer_connection">Подробности подключения</string>
     <string name="dashboard_disconnected">Войдите, чтобы посмотреть данные об использовании</string>
@@ -432,15 +431,12 @@
     <string name="history_export_account_success">История аккаунта «%1$s» экспортирована</string>
     <string name="history_export_account_failure">Не удалось экспортировать историю аккаунта «%1$s». Попробуйте ещё раз.</string>
     <string name="accounts_title">Аккаунты</string>
-    <string name="accounts_required">Добавьте аккаунт или откройте список аккаунтов, чтобы посмотреть данные об использовании.</string>
     <string name="accounts_empty">Нет сохранённых аккаунтов</string>
     <string name="accounts_unavailable">Сохранённые аккаунты недоступны.</string>
     <string name="account_settings_resolving">Открываем сохранённый аккаунт…</string>
     <string name="account_unavailable">Этот аккаунт больше недоступен.</string>
-    <string name="accounts_back">Назад к аккаунтам</string>
     <string name="account_codex_label">Codex (%1$s)</string>
-    <string name="account_picker">Переключить аккаунт на экране использования</string>
-    <string name="account_picker_current">Переключить аккаунт на экране использования · выбран: %1$s</string>
+    <string name="account_picker_current">Открыть список аккаунтов · выбран: %1$s</string>
     <string name="account_picker_failed">Не удалось переключить аккаунт на экране использования.</string>
     <string name="account_add_prompt">Придумайте локальное имя для этого аккаунта Codex.</string>
     <string name="account_add_name_limit">Обязательное поле · до 80 символов</string>
@@ -515,4 +511,6 @@
     <string name="ollama_from_local_history">Из локальной истории</string>
     <string name="ollama_remove_scope">С устройства будут удалены сохранённый ключ API и локальная запись аккаунта. Ключ не будет отозван, а аккаунт Ollama Cloud не будет удалён.</string>
     <string name="ollama_remove_failed">Не удалось завершить удаление аккаунта. Повторите попытку.</string>
+    <string name="account_settings_for">Настройки аккаунта: %1$s</string>
+    <string name="dashboard_up">Перейти назад</string>
 </resources>

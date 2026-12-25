@@ -488,7 +488,7 @@ class UsageChartParityTest {
     private fun codexReads() = transport.counts()[path] ?: 0L
     private fun pick(entry: CatalogEntry) {
         node("account-picker").performScrollTo().performClick()
-        node("account-pick-${entry.storage.id}").performClick()
+        node("account-row-${entry.storage.id}").performClick()
     }
 
     private fun refresh(label: String) = action(label).let { run -> compose.runOnIdle { assertTrue(run()) } }

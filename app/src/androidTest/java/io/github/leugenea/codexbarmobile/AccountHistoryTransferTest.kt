@@ -177,7 +177,7 @@ class AccountHistoryTransferTest {
         compose.onNodeWithTag("remove-account").performScrollTo().performClick()
         compose.onNodeWithTag("remove-account-confirm").performClick()
         compose.waitUntil(8_000) { fixture.catalog.snapshots.value.entries.none { it.storage == target.storage } }
-        compose.waitUntil(8_000) { compose.onAllNodesWithTag("accounts-screen").fetchSemanticsNodes().size == 1 }
+        compose.awaitRoute("accounts-sheet", true, "Removing the addressed Ollama account reopens Accounts")
         assertNull(fixture.catalog.entry(target.storage.id))
         val successor = addOllama(requireNotNull(target.name))
         assertNotEquals(target.storage, successor.storage)
@@ -648,6 +648,92 @@ class AccountHistoryTransferTest {
         } finally { hold.gate.release() }
     }
 
+    @Test fun returnedImportReservesSettingsDialogsUntilConfirmationAndStillAllowsAddressedRemoval() {
+        val readReady = CompletableDeferred<Unit>()
+        val releaseRead = CompletableDeferred<Unit>()
+        launch(activate = false, importTransfers = HistoryTransfers { context, uri, maxBytes ->
+            val text = readHistoryDocument(context, uri, maxBytes)
+            readReady.complete(Unit)
+            releaseRead.await()
+            text
+        })
+        try {
+            fixture.phase(a, ConnectionPhase.RESTORED)
+            settings(b)
+            fixture.phase(b, ConnectionPhase.RESTORED)
+            val target = fixture.b
+            val controller = b
+            val lifetime = fixture.ready(controller)
+            val beforeA = fixture.bytes(fixture.a)
+            val epoch = fixture.catalog.selectionEpoch.value
+            val file = replacement(target)
+            fun assertImportedHistory() {
+                val readback = fixture.receipt("read back B through its dormant local history port", controller) {
+                    controller.exportLocalHistory("replacement", Instant.EPOCH) { it === lifetime.generation }
+                }
+                assertEquals(file.readText(), readback)
+            }
+            compose.onNodeWithTag("remove-account").assertIsEnabled()
+            val request = startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT)
+            val pending = transfers.importPicker.pending as HistoryImportPicker.Codex
+            assertSame(controller, pending.access.controller)
+            assertSame(lifetime.generation, pending.target.generation)
+            assertEquals(target.partition, pending.target.partition)
+            deliver(request, file)
+            compose.waitUntil("B's original picker delivered and the document read is held", 8_000) { readReady.isCompleted }
+            assertTrue(transfers.importPicker.busy.value)
+            assertNull(transfers.importPicker.pending)
+            assertNull(transfers.confirmation.value)
+            assertTrue(pending.isCurrent())
+
+            fun assertRemovalBlocked() {
+                compose.onNodeWithTag("settings-address-${target.storage.id}").assertExists()
+                val remove = compose.onNodeWithTag("remove-account").performScrollTo().assertIsDisplayed()
+                remove.performTouchInput { click() }
+                compose.onNodeWithTag("remove-account-confirm").assertDoesNotExist()
+                remove.assertIsNotEnabled()
+                compose.onNodeWithTag("account-name-edit").assertIsNotEnabled()
+                compose.onNodeWithTag("history-import-confirm").assertDoesNotExist()
+            }
+            assertRemovalBlocked()
+            scenario.recreate()
+            awaitConnectionScreen(compose, a)
+            assertRestoredWithoutCustomNonConfig(emptySet())
+            settings(controller)
+            assertRemovalBlocked()
+            assertTrue(transfers.importPicker.busy.value && pending.isCurrent())
+            assertSame(epoch, fixture.catalog.selectionEpoch.value)
+
+            releaseRead.complete(Unit)
+            compose.awaitRoute("history-import-confirm", true, "Held B document reaches its original confirmation")
+            assertSame(pending, requireNotNull(transfers.confirmation.value).picker)
+            compose.onNodeWithTag("remove-account").assertIsNotEnabled()
+            compose.onNodeWithTag("remove-account-confirm").assertDoesNotExist()
+            compose.onNodeWithTag("history-import-confirm").performClick()
+            compose.waitUntil("B's confirmed document settles and releases the import slot", 10_000) {
+                !transfers.importPicker.busy.value && !transfers.importing.value && transfers.confirmation.value == null
+            }
+            compose.awaitRoute("history-import-confirm", false, "B import finishes without a competing dialog")
+            assertImportedHistory()
+            assertSame(lifetime, fixture.ready(controller))
+            assertEquals(beforeA, fixture.bytes(fixture.a))
+
+            compose.onNodeWithTag("remove-account").performScrollTo().assertIsEnabled().performClick()
+            compose.awaitRoute("remove-account-confirm", true, "Removal can open after import settles")
+            compose.onNodeWithTag("remove-account-cancel").performClick()
+            compose.awaitRoute("remove-account-confirm", false, "Cancel preserves the imported account")
+            assertImportedHistory()
+            compose.onNodeWithTag("remove-account").performClick()
+            compose.onNodeWithTag("remove-account-confirm").performClick()
+            fixture.phase(controller, ConnectionPhase.SIGNED_OUT)
+            fixture.await("B's addressed removal is published") { fixture.catalog.entry(target.storage.id) == null }
+            fixture.assertRemoved(target)
+            assertEquals(fixture.a.storage.id, fixture.catalog.snapshot().selected)
+            assertEquals(beforeA, fixture.bytes(fixture.a))
+            assertTrue(fixture.aTransport.counts().isEmpty() && fixture.bTransport.counts().isEmpty())
+        } finally { releaseRead.complete(Unit) }
+    }
+
     @Test fun nonselectedSettingsExportAndImportUseOnlyBLocalStorageAndRemainBoundAcrossBackAndRecreation() {
         launch(activate = false)
         fixture.phase(a, ConnectionPhase.RESTORED)
@@ -671,6 +757,8 @@ class AccountHistoryTransferTest {
         assertEquals(detached.text, destination.readText())
         deliver(request, file)
         awaitConfirmation()
+        compose.onNodeWithTag("accounts-sheet").assertDoesNotExist()
+        compose.onNodeWithTag("add-account-dialog").assertDoesNotExist()
         compose.onNodeWithText(fixture.context.getString(R.string.history_import_account_confirmation, fixture.b.name))
             .assertIsDisplayed()
         compose.onNodeWithTag("history-import-confirm").performClick()
@@ -869,9 +957,9 @@ class AccountHistoryTransferTest {
         const val OLLAMA_KEY = "synthetic-history-transfer-key"
     }
 
-    private fun launch(activate: Boolean = true) {
+    private fun launch(activate: Boolean = true, importTransfers: HistoryTransfers? = null) {
         fixture.start()
-        fixture.installActivity()
+        fixture.installActivity(transfers = importTransfers)
         // Recreation is not a last-observer STOP/START, which would legitimately refresh quota.
         fixture.observer()
         scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -925,8 +1013,8 @@ class AccountHistoryTransferTest {
         awaitConfirmation()
     }
 
-    private fun replacement(): File {
-        val partition = fixture.a.partition!!
+    private fun replacement(entry: CatalogEntry = fixture.a): File {
+        val partition = requireNotNull(entry.partition)
         val reduced = WindowHistory.append(HistoryCursor(partition), HistoryAdmission(partition,
             ObservationId(1), HistoryClock(ClockEpoch(java.util.UUID(0, 88)), 1_000),
             HistoryEvent.Gap(HistoryGap.READ_ERROR))) as HistoryReduction.Applied

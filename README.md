@@ -26,11 +26,10 @@ Android 12 or earlier), the app follows the device language, falling back to Eng
 
 - Default connection/live screen with truthful disconnected, loading, reauthorization,
   error and unknown states; recreation keeps the same process owner.
-- **Accounts**, at the bottom of the drawer: each saved row shows a service icon and
-  `Codex (local name)`. Tap a row to manage that entry without switching the Usage dashboard.
-  The fixed **+ Add account** button starts Codex device sign-in; a successful, saved Add
-  selects the new entry. To switch between saved entries, use the dashboard's top-right
-  account picker. Switching saves the selection and requests that entry's quotas.
+- With a saved account, tap the account selector on **Usage** to open the **Accounts** sheet.
+  Tap a row to select that account and refresh its quotas; tap its gear to open settings
+  without changing whose Usage is shown. Choose **Add account** at the bottom of the sheet,
+  or directly on Usage when no accounts are saved. A successful Add selects the new entry.
 - Serialized session refresh/rotation with durable save before publication, bounded
   401 recovery, re-auth on terminal/write failures, and generation-isolated local logout.
 - Explicit stored-session read/refresh controls; no invented token TTL.

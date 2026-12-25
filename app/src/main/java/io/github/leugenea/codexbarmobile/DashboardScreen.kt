@@ -8,7 +8,7 @@ import io.github.leugenea.codexbarmobile.usage.UsageObservation
 import io.github.leugenea.codexbarmobile.usage.WindowKind
 
 @Composable
-internal fun codexUsage(state: ConnectionState, openAccountSettings: () -> Unit, accounts: Boolean,
+internal fun codexUsage(state: ConnectionState, openLegacySettings: (() -> Unit)?,
     source: HistoryGraphSnapshot, current: HistoryPresentationRequest.Current, authority: HistoryDisplayContext?,
     observer: HistoryUiObserver?, selection: DashboardSelection, refresh: () -> Unit): UsagePageContent {
     val time = phoneTimeConfiguration()
@@ -19,14 +19,17 @@ internal fun codexUsage(state: ConnectionState, openAccountSettings: () -> Unit,
         observer?.projectedCurrent(source, displays.getValue(WindowKind.FIVE_HOUR), displays.getValue(WindowKind.WEEKLY),
             state.refresh.evaluatedAt)
     }
+    val showLoginPrompt = DashboardPresentation.loginVisible(state.phase)
     val tiles = buildList {
         // The confirmed selection excludes the empty dashboard and uncommitted Add candidates.
         if (selection.id != null) add(UsageTile.BackgroundTip)
-        if (DashboardPresentation.loginVisible(state.phase)) add(UsageTile.AccountsLink(openAccountSettings, accounts))
+        if (openLegacySettings != null && showLoginPrompt) add(UsageTile.SettingsLink(openLegacySettings, prompt = true))
         addAll(percentageQuotaTiles(usage.windows, time) { window ->
             codexQuotaFacts(window, displays.getValue(window.kind), usage.observation)
         })
         add(UsageTile.BankedResets(BankedResetPresentation.present(state, time.zone, time.locale)))
+        // The standalone controller's settings stay reachable without pushing Usage below them.
+        if (openLegacySettings != null && !showLoginPrompt) add(UsageTile.SettingsLink(openLegacySettings, prompt = false))
     }
     val reason = usage.error?.takeUnless { usage.status == UsageScreenStatus.REAUTHORIZE }
         ?.let { UsagePresentation.errorResource(it, includeRetention = false) }

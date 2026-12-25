@@ -33,7 +33,7 @@ def foreground(activity, pid):
         + component_pattern() + r'(?:[ }])', activity))
 
 
-DIAGNOSTIC_LABELS = {'Full local history details', 'Full live connection details'}
+DIAGNOSTIC_LABELS = {'Open details menu', 'Full local history details', 'Full live connection details'}
 UI_XML = '/data/local/tmp/codexbar-release-ui.xml'
 UI_PNG = '/data/local/tmp/codexbar-release-ui.png'
 
@@ -123,26 +123,18 @@ def observe_ui(run, reports, clock, wait):
         return any(n.get('package') == PACKAGE and n.get('text') == label for n in tree.iter('node'))
 
     def dashboard(tree):
-        return (ui_action(tree, 'Close navigation menu') is None and enabled(tree, 'Open details menu')
-                and enabled(tree, 'Accounts') and not text(tree, 'No saved accounts'))
+        return (text(tree, 'Usage') and text(tree, 'No saved accounts') and enabled(tree, 'Add account')
+                and all(ui_action(tree, label) is None for label in ('Accounts', 'Account settings', 'Open system browser',
+                                                                     'Open navigation menu', 'Close navigation menu'))
+                and not text(tree, 'Choose a local name for this Codex account.'))
 
-    def empty_accounts(tree):
-        return (text(tree, 'No saved accounts') and enabled(tree, 'Add account')
-                and ui_action(tree, 'Account settings') is None)
-
-    tree = snapshot('release-dashboard', dashboard)
-    tap(tree, 'Open details menu')
-    tree = snapshot('release-drawer', lambda t: enabled(t, 'Close navigation menu') and enabled(t, 'Accounts'))
-    tap(tree, 'Accounts')
-    tree = snapshot('release-accounts-empty', empty_accounts)
+    tree = snapshot('release-dashboard-empty', dashboard)
     tap(tree, 'Add account')
     snapshot('release-add-before-auth', lambda t: text(t, 'Choose a local name for this Codex account.')
              and enabled(t, 'Continue to sign in', False) and ui_action(t, 'Open system browser') is None)
     run('add-back', 'shell', 'input', 'keyevent', 'KEYCODE_BACK')
-    snapshot('release-back-accounts', empty_accounts)
-    run('accounts-back', 'shell', 'input', 'keyevent', 'KEYCODE_BACK')
-    snapshot('release-back-dashboard', dashboard)
-    return {'scenes': scenes, 'diagnosticEntriesAbsent': True, 'emptyAccountsObserved': True,
+    snapshot('release-back-dashboard-empty', dashboard)
+    return {'scenes': scenes, 'diagnosticEntriesAbsent': True, 'emptyUsageObserved': True,
             'addBeforeAuthenticationObserved': True, 'authenticatedSafFlowObserved': False}
 
 

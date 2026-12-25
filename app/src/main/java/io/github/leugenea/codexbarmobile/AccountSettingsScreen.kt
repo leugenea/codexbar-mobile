@@ -33,13 +33,13 @@ internal fun AccountSettingsScreen(state: ConnectionState, controller: Connectio
     val displayed = name
     val edit = displayed?.edit
     AccountSettingsLayout(exporter, importer, access, historyAvailable, name = {
-        if (displayed != null) AccountNameHeader(displayed.name, edit, displayed.storageFailed,
+        if (displayed != null) AccountNameHeader(displayed.name, edit, displayed.storageFailed, importer,
             rename = { input -> if (edit != null) controller.renameAccount(edit, input) })
     }) {
         Text(stringResource(R.string.gate_identity))
         ConnectionStatusText(state, Modifier.testTag("account-settings-state"))
         AccountSignIn(state, controller, access.local, openBrowser)
-        AccountRemovalAction(state.phase, controller)
+        AccountRemovalAction(state.phase, controller, importer)
     }
 }
 
@@ -47,7 +47,7 @@ internal fun AccountSettingsScreen(state: ConnectionState, controller: Connectio
 internal fun OllamaAccountSettings(entry: CatalogEntry, owner: AccountRuntimeOwner, operations: CoroutineScope, exporter: HistoryExporter,
     importer: HistoryImporter, historyAvailable: Boolean, removed: () -> Unit, screenCurrent: () -> Boolean) {
     val address = entry.storage
-    var confirming by remember { mutableStateOf(false) }
+    var confirming by remember(importer.settingsDialogsBlocked) { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     var removeFailed by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
@@ -56,7 +56,7 @@ internal fun OllamaAccountSettings(entry: CatalogEntry, owner: AccountRuntimeOwn
     val available = !removing && historyAvailable && access.isCurrent()
     AccountSettingsLayout(exporter, importer, access, historyAvailable = true, showHistory = available, name = {
         val edit = address.takeIf { available && !renaming }
-        AccountNameHeader(entry.name?.let(AccountDisplayName::from), edit, renameFailed, allowClear = false, rename = { input ->
+        AccountNameHeader(entry.name?.let(AccountDisplayName::from), edit, renameFailed, importer, allowClear = false, rename = { input ->
             if (!renaming && !removing && owner.isOllamaSettingsCurrent(address)) {
                 renaming = true
                 operations.launch {
@@ -67,14 +67,15 @@ internal fun OllamaAccountSettings(entry: CatalogEntry, owner: AccountRuntimeOwn
         })
     }) {
         Text(stringResource(R.string.account_type_ollama))
-        OllamaRecoveryAction(entry, owner, available && !renaming, screenCurrent)
-        OutlinedButton(onClick = { confirming = true }, enabled = !removing, modifier = Modifier.testTag("remove-account")) {
+        OllamaRecoveryAction(entry, owner, available && !renaming, importer, screenCurrent)
+        OutlinedButton(onClick = { if (importer.canOpenSettingsDialog()) confirming = true },
+            enabled = !removing && !importer.settingsDialogsBlocked, modifier = Modifier.testTag("remove-account")) {
             Text(stringResource(R.string.account_remove))
         }
         if (removeFailed) Text(stringResource(R.string.ollama_remove_failed), color = MaterialTheme.colorScheme.error,
             modifier = Modifier.testTag("ollama-remove-failed"))
     }
-    if (confirming) AccountRemovalDialog({ confirming = false }, R.string.ollama_remove_scope) {
+    if (confirming && !importer.settingsDialogsBlocked) AccountRemovalDialog({ confirming = false }, R.string.ollama_remove_scope) {
         if (confirming) {
             confirming = false
             removing = true
@@ -142,20 +143,21 @@ private fun AccountRecoveryButton(label: Int, enabled: Boolean, recover: () -> U
 }
 
 @Composable
-private fun OllamaRecoveryAction(entry: CatalogEntry, owner: AccountRuntimeOwner, enabled: Boolean, screenCurrent: () -> Boolean) {
+private fun OllamaRecoveryAction(entry: CatalogEntry, owner: AccountRuntimeOwner, enabled: Boolean, importer: HistoryImporter,
+    screenCurrent: () -> Boolean) {
     val catalog by owner.catalogMetadata.collectAsState()
     val epoch = catalog?.selectionEpoch?.collectAsState()?.value
-    var attempt by remember(epoch) { mutableStateOf<OllamaRecoveryAttempt?>(null) }
+    var attempt by remember(epoch, importer.settingsDialogsBlocked) { mutableStateOf<OllamaRecoveryAttempt?>(null) }
     var result by remember(epoch) { mutableStateOf<OllamaRecoveryResult?>(null) }
-    AccountRecoveryButton(R.string.ollama_replace_key, enabled && epoch != null) {
-        if (enabled && epoch != null && attempt == null) {
+    AccountRecoveryButton(R.string.ollama_replace_key, enabled && epoch != null && !importer.settingsDialogsBlocked) {
+        if (enabled && epoch != null && attempt == null && importer.canOpenSettingsDialog()) {
             attempt = owner.captureOllamaRecovery(entry.storage, epoch, screenCurrent)
             if (attempt != null) result = null
         }
     }
     LaunchedEffect(enabled) { if (!enabled) attempt = null }
     val captured = attempt
-    if (captured != null && enabled) key(captured) {
+    if (captured != null && enabled && !importer.settingsDialogsBlocked) key(captured) {
         OllamaRecoveryDialog(owner, captured) { outcome ->
             if (attempt === captured) { result = outcome; attempt = null }
         }
@@ -217,12 +219,12 @@ private fun OllamaRecoveryDialog(owner: AccountRuntimeOwner, attempt: OllamaReco
 }
 
 @Composable
-internal fun AccountSettingsLink(open: () -> Unit, accounts: Boolean = false) {
+internal fun AccountSettingsLink(open: () -> Unit, prompt: Boolean = true) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(if (accounts) R.string.accounts_required else R.string.account_settings_required),
+        if (prompt) Text(stringResource(R.string.account_settings_required),
             Modifier.testTag("account-settings-required"))
         Button(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open-account-settings")) {
-            Text(stringResource(if (accounts) R.string.accounts_title else R.string.account_settings_title))
+            Text(stringResource(R.string.account_settings_title))
         }
     }
 }

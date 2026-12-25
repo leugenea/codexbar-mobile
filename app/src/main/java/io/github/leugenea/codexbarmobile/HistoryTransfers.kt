@@ -1,5 +1,7 @@
 package io.github.leugenea.codexbarmobile
 
+import android.content.Context
+import android.net.Uri
 import io.github.leugenea.codexbarmobile.account.AccountCatalog
 import io.github.leugenea.codexbarmobile.account.AccountStorage
 import io.github.leugenea.codexbarmobile.credentials.SessionGeneration
@@ -53,7 +55,7 @@ internal class DetachedHistoryExport(val text: String, val label: String?, val f
     val isCurrent: () -> Boolean = { true })
 
 /** One process-memory slot per launcher, independent of dashboard and Activity lifetimes. */
-internal class HistoryTransfers {
+internal class HistoryTransfers(val readDocument: suspend (Context, Uri, Long) -> String = ::readHistoryDocument) {
     // Preparation/launch uses the Activity's scope; a returned result no longer needs the Activity.
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val export = HistoryDocumentRequest<DetachedHistoryExport>()

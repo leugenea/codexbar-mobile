@@ -28,7 +28,8 @@ internal fun assertPlatformScreenshot(compose: ComposeTestRule, name: String, ta
         val resources = view.resources
         val config = resources.configuration
         val dark = config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        "rootWidthDp=${view.width / resources.displayMetrics.density}\nfontScale=${config.fontScale}\ndark=$dark"
+        "rootWidthDp=${view.width / resources.displayMetrics.density}\nfontScale=${config.fontScale}\ndark=$dark" +
+            "\norientation=${config.orientation}\nlocale=${config.locales[0].toLanguageTag()}\napi=${android.os.Build.VERSION.SDK_INT}"
     }
     val bounds = semantics.boundsInRoot
     val left = location[0] + bounds.left.roundToInt()
@@ -45,7 +46,7 @@ internal fun assertPlatformScreenshot(compose: ComposeTestRule, name: String, ta
         val ink = pixels.indices.filter { !captureColorsMatch(pixels[it], background) }
         assertTrue("$name reference must contain actual foreground glyphs", ink.size >= 20)
         try {
-            compose.waitUntil(timeoutMillis = 5_000) {
+            compose.waitUntil("$name registered platform pixels", 5_000) {
                 screenshot?.recycle()
                 screenshot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
                 val image = screenshot
@@ -75,7 +76,8 @@ internal fun assertPlatformScreenshot(compose: ComposeTestRule, name: String, ta
                     check(image.compress(Bitmap.CompressFormat.PNG, 100, stream))
                 }
             }
-            File(directory, "screen-capture-$name.txt").writeText("source=UiAutomation.takeScreenshot()\nreferenceTag=$tag\n$viewport\n$last\nnotRecentsEvidence=true\n")
+            val safeTag = if (tag.startsWith("account-row-") && tag.removePrefix("account-row-").length == 36) "account-row" else tag
+            File(directory, "screen-capture-$name.txt").writeText("source=UiAutomation.takeScreenshot()\nreferenceTag=$safeTag\n$viewport\n$last\nnotRecentsEvidence=true\n")
         } finally {
             screenshot?.recycle()
             reference.recycle()

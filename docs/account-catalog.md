@@ -1,10 +1,11 @@
 # Local account catalog
 
 The catalog provides durable **local** entry addressing. The process holder retains
-entry-owned controller/session/credential/history/recorder stacks. The drawer's **Accounts**
-list opens exact-entry settings without selecting or enrolling that entry. A successful **Add
-account** selects only after durable admission; the top-right Usage picker changes among
-saved entries and requests the chosen Codex entry's quotas. Construction and restoration are dormant.
+entry-owned controller/session/credential/history/recorder stacks. The Usage selector
+opens **Accounts** with one or more entries. Each gear opens exact-entry settings without
+selecting or enrolling it. Selecting a different row saves the selection and requests its
+quotas. **Add account** is direct on empty Usage; successful Add selects only after durable
+admission. Construction and restoration are dormant.
 [Periodic workers](background-refresh.md) address exact enrolled lifetimes independently of
 selection. [History transfers](history-export.md) are addressed by settings, not the dashboard.
 

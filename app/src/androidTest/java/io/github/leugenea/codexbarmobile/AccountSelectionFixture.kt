@@ -118,10 +118,10 @@ internal class AccountSelectionFixture {
         })
     }
 
-    fun installActivity(factory: () -> AccountRuntimeOwner = { owner }) {
+    fun installActivity(transfers: HistoryTransfers? = null, factory: () -> AccountRuntimeOwner = { owner }) {
         NativeConnection.rootFactory = { factory() }
         installed = true
-        NativeConnection.resetForTests()
+        NativeConnection.resetForTests(transfers)
     }
 
     private fun seed(address: AccountStorage, label: String, percent: String): CatalogEntry {

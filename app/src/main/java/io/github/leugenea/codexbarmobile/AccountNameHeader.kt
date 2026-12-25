@@ -20,9 +20,9 @@ import io.github.leugenea.codexbarmobile.account.AccountDisplayName
 
 /** Name and edit draft are never saved in a Bundle; storage owns the committed local label. */
 @Composable
-internal fun AccountNameHeader(name: AccountDisplayName?, edit: Any?, storageFailed: Boolean, rename: (String) -> Unit,
+internal fun AccountNameHeader(name: AccountDisplayName?, edit: Any?, storageFailed: Boolean, importer: HistoryImporter, rename: (String) -> Unit,
     allowClear: Boolean = true) {
-    var editing by remember(edit) { mutableStateOf(false) }
+    var editing by remember(edit, importer.settingsDialogsBlocked) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("account-name-section")) {
         Text(name?.text ?: stringResource(if (storageFailed) R.string.account_name_unavailable else R.string.account_name_fallback),
             Modifier.fillMaxWidth().testTag("account-name").semantics { heading() },
@@ -30,10 +30,11 @@ internal fun AccountNameHeader(name: AccountDisplayName?, edit: Any?, storageFai
         Text(stringResource(R.string.account_name_local_only))
         if (storageFailed) Text(stringResource(R.string.account_name_storage_failed),
             Modifier.testTag("account-name-error").semantics { liveRegion = LiveRegionMode.Polite })
-        OutlinedButton(onClick = { editing = true }, enabled = edit != null,
+        OutlinedButton(onClick = { if (importer.canOpenSettingsDialog()) editing = true },
+            enabled = edit != null && !importer.settingsDialogsBlocked,
             modifier = Modifier.testTag("account-name-edit")) { Text(stringResource(R.string.account_name_edit)) }
     }
-    if (editing && edit != null) AccountNameDialog(name, allowClear, { editing = false }) { input ->
+    if (editing && edit != null && !importer.settingsDialogsBlocked) AccountNameDialog(name, allowClear, { editing = false }) { input ->
         editing = false
         rename(input)
     }

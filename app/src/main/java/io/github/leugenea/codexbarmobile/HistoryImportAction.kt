@@ -22,7 +22,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-internal data class HistoryImporter(val busy: Boolean, val start: (HistoryTransferAccess) -> Unit)
+internal class HistoryImporter(val busy: Boolean, val confirming: Boolean, val settingsDialogsBlocked: Boolean,
+    val canOpenSettingsDialog: () -> Boolean, val start: (HistoryTransferAccess) -> Unit)
 
 /** Unconditional root registration survives a picker returning to a recreated dashboard. */
 @Composable
@@ -52,7 +53,13 @@ internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: H
             onDismiss = { transfers.confirmation.compareAndSet(displayed, null) },
             onConfirm = { transfers.confirm(displayed) { importMessage(context, resources, it) } })
     }
-    return HistoryImporter(busy || importing || confirmation != null) start@{ access ->
+    // The existing picker slot owns preparation, the result, and its read. Confirmation
+    // takes over before that slot goes idle; Settings must not start another dialog in between.
+    val canOpenSettingsDialog = {
+        !transfers.importPicker.busy.value && transfers.confirmation.value?.picker?.isCurrent() != true
+    }
+    return HistoryImporter(busy || importing || confirmation != null, validDisplayed, busy || validDisplayed,
+        canOpenSettingsDialog) start@{ access ->
         val valid = { currentEpoch() === epoch && access.isCurrent() }
         if (!valid() || transfers.importing.value || transfers.confirmation.value != null) return@start
         val label = (access as? HistoryTransferAccess.Codex)?.controller?.accountName?.value?.name?.text
@@ -78,7 +85,7 @@ internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: H
 private suspend fun readImportSelection(context: Context, resources: Resources, transfers: HistoryTransfers,
     picker: HistoryImportPicker, uri: Uri) {
     try {
-        val text = readHistoryDocument(context, uri, picker.maxBytes)
+        val text = transfers.readDocument(context, uri, picker.maxBytes)
         if (picker.isCurrent()) transfers.confirmation.value = HistoryImportSelection(picker, text)
     } catch (_: HistoryImportTooLarge) {
         if (picker.isCurrent()) importMessage(context, resources, HistoryImportOutcome.TooLarge)
