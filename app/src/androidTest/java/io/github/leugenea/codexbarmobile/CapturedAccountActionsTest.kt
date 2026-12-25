@@ -60,7 +60,7 @@ class CapturedAccountActionsTest {
             fixture.select(fixture.a)
             openAddressedSettings(compose, fixture.a.storage.id)
             val first = a.state.value.auth as AuthState.AwaitingUser
-            assertSettingsStatus("Finish sign-in in your browser.")
+            assertSettingsStatus("Use your browser to finish signing in.")
             compose.onNodeWithTag("connect").assertIsNotEnabled()
             val browser = displayedAction("open-browser")
             val cancel = displayedAction("cancel-connect")

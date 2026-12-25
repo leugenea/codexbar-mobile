@@ -3,6 +3,7 @@ package io.github.leugenea.codexbarmobile
 import android.app.LocaleManager
 import android.os.Build
 import android.os.LocaleList
+import android.view.KeyEvent
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
 import io.github.leugenea.codexbarmobile.account.CatalogEntry
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalance
 import io.github.leugenea.codexbarmobile.ollama.OllamaBalanceResult
@@ -73,8 +75,11 @@ class AccountSettingsPresentationTest {
                         val ollamaCount = ollamaReads.get()
                         assertSettings(fixture.a, "Codex", requireNotNull(fixture.a.name), frame)
                         assertSettings(ollama, "Ollama Cloud", ollamaName, frame)
-                        pressFocusedBack(compose, "account-settings")
+                        val address = "settings-address-${ollama.storage.id}"
+                        enterKeyboardMode(address, frame)
+                        pressFocusedBack(compose, address)
                         compose.awaitRoute("accounts-sheet", true, "$frame Back returns to Accounts")
+                        compose.onNodeWithTag(address).assertDoesNotExist()
                         awaitGearFocus(ollama, frame)
                         compose.onNodeWithTag("account-row-${fixture.a.storage.id}").assertIsSelected()
                         settleConnectionCommands(compose, codex, "$frame settings left the active account unchanged")
@@ -87,8 +92,23 @@ class AccountSettingsPresentationTest {
         } finally { locales.applicationLocales = original }
     }
 
+    private fun enterKeyboardMode(address: String, frame: Frame) {
+        val view = awaitFocusedWindowWithoutIme(compose, address)
+        // Back returns to the sheet in either input mode; keyboard focus requires keyboard mode.
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+        var inTouchMode = true
+        try {
+            compose.waitUntil("$frame Tab enters keyboard mode in addressed settings", 8_000) {
+                inTouchMode = compose.runOnUiThread { view.isInTouchMode }
+                !inTouchMode
+            }
+        } catch (error: ComposeTimeoutException) {
+            throw AssertionError("$frame settings input mode: last inTouchMode=$inTouchMode", error)
+        }
+    }
+
     private fun awaitGearFocus(entry: CatalogEntry, frame: Frame) {
-        val gear = hasTestTag("account-gear-${entry.storage.id}")
+        val gear = hasTestTag("account-gear-${entry.storage.id}") and hasAnyAncestor(hasTestTag("accounts-sheet"))
         val focused = SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)
         try {
             compose.waitUntil("$frame Back restores addressed gear focus", 8_000) {

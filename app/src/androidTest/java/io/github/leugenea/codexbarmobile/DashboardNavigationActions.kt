@@ -105,13 +105,13 @@ internal fun dismissAccounts(compose: ComposeTestRule) {
 }
 
 @OptIn(ExperimentalTestApi::class)
-internal fun pressFocusedBack(compose: ComposeTestRule, tag: String) {
+internal fun awaitFocusedWindowWithoutIme(compose: ComposeTestRule, tag: String): android.view.View {
     val view = (compose.onNodeWithTag(tag).fetchSemanticsNode().root as ViewRootForTest).view
     var attached = false
     var focused = false
     var imeVisible: Boolean? = null
     try {
-        compose.waitUntil("$tag window ready for system Back", 8_000) {
+        compose.waitUntil("$tag window ready for input with IME hidden", 8_000) {
             compose.runOnUiThread {
                 attached = view.isAttachedToWindow
                 focused = view.hasWindowFocus()
@@ -120,8 +120,13 @@ internal fun pressFocusedBack(compose: ComposeTestRule, tag: String) {
             attached && focused && imeVisible == false
         }
     } catch (error: ComposeTimeoutException) {
-        throw AssertionError("$tag Back: attached=$attached, focused=$focused, imeVisible=$imeVisible", error)
+        throw AssertionError("$tag input: attached=$attached, focused=$focused, imeVisible=$imeVisible", error)
     }
+    return view
+}
+
+internal fun pressFocusedBack(compose: ComposeTestRule, tag: String) {
+    awaitFocusedWindowWithoutIme(compose, tag)
     InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
 }
 

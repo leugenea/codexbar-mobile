@@ -24,7 +24,7 @@
     <string name="account_connection_restoring">Looking for saved sign-in…</string>
     <string name="account_connection_idle">No saved sign-in. Add an account to read usage.</string>
     <string name="account_connection_signing_in">Starting sign-in…</string>
-    <string name="account_connection_browser">Finish sign-in in your browser.</string>
+    <string name="account_connection_browser">Use your browser to finish signing in.</string>
     <string name="account_connection_reading">Reading usage…</string>
     <string name="account_connection_received">Usage received</string>
     <string name="account_connection_no_usage">The provider did not return usage data.</string>
