@@ -19,14 +19,17 @@ internal fun codexUsage(state: ConnectionState, openLegacySettings: (() -> Unit)
         observer?.projectedCurrent(source, displays.getValue(WindowKind.FIVE_HOUR), displays.getValue(WindowKind.WEEKLY),
             state.refresh.evaluatedAt)
     }
+    val showLoginPrompt = DashboardPresentation.loginVisible(state.phase)
     val tiles = buildList {
         // The confirmed selection excludes the empty dashboard and uncommitted Add candidates.
         if (selection.id != null) add(UsageTile.BackgroundTip)
-        if (openLegacySettings != null) add(UsageTile.SettingsLink(openLegacySettings, DashboardPresentation.loginVisible(state.phase)))
+        if (openLegacySettings != null && showLoginPrompt) add(UsageTile.SettingsLink(openLegacySettings, prompt = true))
         addAll(percentageQuotaTiles(usage.windows, time) { window ->
             codexQuotaFacts(window, displays.getValue(window.kind), usage.observation)
         })
         add(UsageTile.BankedResets(BankedResetPresentation.present(state, time.zone, time.locale)))
+        // The standalone controller's settings stay reachable without pushing Usage below them.
+        if (openLegacySettings != null && !showLoginPrompt) add(UsageTile.SettingsLink(openLegacySettings, prompt = false))
     }
     val reason = usage.error?.takeUnless { usage.status == UsageScreenStatus.REAUTHORIZE }
         ?.let { UsagePresentation.errorResource(it, includeRetention = false) }

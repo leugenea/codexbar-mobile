@@ -41,7 +41,7 @@ internal fun AccountsSheet(entries: List<CatalogEntry>, selectedId: UUID?, previ
                     HorizontalDivider()
                 }
             }
-            AddAccountButton(busy, add, restoreFocusWhenWindowReady(restoreAddFocus && !busy))
+            AddAccountButton(busy, add, Modifier.restoreFocusWhenWindowReady(restoreAddFocus && !busy))
         }
     }
 }
@@ -49,10 +49,8 @@ internal fun AccountsSheet(entries: List<CatalogEntry>, selectedId: UUID?, previ
 @Composable
 private fun AccountSheetRow(entry: CatalogEntry, active: Boolean, restoreGearFocus: Boolean, restoreRowFocus: Boolean,
     canSelect: Boolean, select: () -> Unit, settings: () -> Unit) {
-    val rowFocus = restoreFocusWhenWindowReady(restoreRowFocus)
-    val gearFocus = restoreFocusWhenWindowReady(restoreGearFocus)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).heightIn(min = 48.dp).then(rowFocus).testTag("account-row-${entry.storage.id}")
+        Row(Modifier.weight(1f).heightIn(min = 48.dp).restoreFocusWhenWindowReady(restoreRowFocus).testTag("account-row-${entry.storage.id}")
             .clickable(enabled = active || canSelect, role = Role.Button, onClick = select)
             .observeAccountAction(select).semantics { selected = active }.padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -61,7 +59,8 @@ private fun AccountSheetRow(entry: CatalogEntry, active: Boolean, restoreGearFoc
             if (active) Text("✓", Modifier.clearAndSetSemantics { hideFromAccessibility() })
         }
         val settingsLabel = stringResource(R.string.account_settings_for, accountLabel(entry))
-        IconButton(onClick = settings, modifier = Modifier.size(48.dp).then(gearFocus).testTag("account-gear-${entry.storage.id}")
+        IconButton(onClick = settings, modifier = Modifier.size(48.dp).restoreFocusWhenWindowReady(restoreGearFocus)
+            .testTag("account-gear-${entry.storage.id}")
             .observeAccountAction(settings)) {
             Icon(painterResource(R.drawable.ic_account_settings), contentDescription = settingsLabel)
         }
@@ -70,12 +69,12 @@ private fun AccountSheetRow(entry: CatalogEntry, active: Boolean, restoreGearFoc
 
 /** Restore keyboard focus in the sheet's own window, not in the Usage window beneath it. */
 @Composable
-private fun restoreFocusWhenWindowReady(restore: Boolean): Modifier {
-    if (!restore) return Modifier
+private fun Modifier.restoreFocusWhenWindowReady(restore: Boolean): Modifier {
+    if (!restore) return this
     val focus = remember { FocusRequester() }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(windowFocused) { if (windowFocused) focus.requestFocus() }
-    return Modifier.focusRequester(focus)
+    return this.focusRequester(focus)
 }
 
 @Composable

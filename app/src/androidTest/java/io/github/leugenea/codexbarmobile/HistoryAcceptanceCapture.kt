@@ -34,7 +34,10 @@ internal class HistoryAcceptanceCapture(private val compose: ComposeTestRule) {
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertTrue("Native text layout required", layouts.isNotEmpty())
         layouts.forEach(::complete)
-        contained(node.fetchSemanticsNode(), compose.onRoot().fetchSemanticsNode().boundsInRoot)
+        val target = node.fetchSemanticsNode()
+        val sameRoot = SemanticsMatcher("target's Compose root") { it.root === target.root }
+        val root = compose.onNode(isRoot() and sameRoot).fetchSemanticsNode().boundsInRoot
+        contained(target, root)
         return layouts.single()
     }
 

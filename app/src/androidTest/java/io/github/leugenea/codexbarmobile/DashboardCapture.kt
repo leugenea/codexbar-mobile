@@ -102,7 +102,8 @@ internal class DashboardCapture(private val compose: ComposeTestRule) {
         val headerBounds = compose.onNodeWithTag("route-header").fetchSemanticsNode().boundsInRoot
         val card = compose.onNodeWithTag("dashboard-FIVE_HOUR").fetchSemanticsNode().boundsInRoot
         assertTrue(updatedBounds.top >= headerBounds.bottom && updatedBounds.top - headerBounds.bottom <= 5 * density)
-        assertTrue(card.top >= updatedBounds.bottom && card.top - updatedBounds.bottom <= 13 * density)
+        assertTrue("First quota card directly follows the update: card=$card, update=$updatedBounds, density=$density",
+            card.top >= updatedBounds.bottom && card.top - updatedBounds.bottom <= 13 * density)
         val percent = native.layout(compose.onNodeWithTag("live-five-hour-percent"))
         assertEquals("The main percentage keeps headlineMedium", 28f, percent.layoutInput.style.fontSize.value, 0f)
         assertTrue(updatedLayout.layoutInput.style.fontSize.value < percent.layoutInput.style.fontSize.value)
