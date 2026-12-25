@@ -71,8 +71,8 @@ class AppLanguagesTest {
                 }
 
                 fixture.phase(selected, ConnectionPhase.RESTORED)
-                val englishPicker = "Switch dashboard account · selected: Codex (Synthetic A)"
-                val russianPicker = "Переключить аккаунт на экране использования · выбран: Codex (Synthetic A)"
+                val englishPicker = "Open Accounts · selected: Codex (Synthetic A)"
+                val russianPicker = "Открыть список аккаунтов · выбран: Codex (Synthetic A)"
                 observe("", "en", "Usage", englishPicker)
                 observe("ru", "ru", "Использование", russianPicker)
                 observe("en", "en", "Usage", englishPicker)
@@ -80,8 +80,8 @@ class AppLanguagesTest {
                 observe("", "en", "Usage", englishPicker)
 
                 openAccounts(compose)
-                compose.onNodeWithTag("account-row-${fixture.a.storage.id}").assertTextEquals("Codex (Synthetic A)")
-                compose.onNodeWithTag("account-row-${fixture.b.storage.id}").assertTextEquals("Codex (Synthetic B)")
+                compose.onNodeWithTag("account-row-${fixture.a.storage.id}").assertTextEquals("Codex", "Synthetic A")
+                compose.onNodeWithTag("account-row-${fixture.b.storage.id}").assertTextEquals("Codex", "Synthetic B")
             }
         } finally {
             manager.applicationLocales = original

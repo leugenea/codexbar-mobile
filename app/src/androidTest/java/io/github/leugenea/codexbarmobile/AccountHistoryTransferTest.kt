@@ -177,7 +177,7 @@ class AccountHistoryTransferTest {
         compose.onNodeWithTag("remove-account").performScrollTo().performClick()
         compose.onNodeWithTag("remove-account-confirm").performClick()
         compose.waitUntil(8_000) { fixture.catalog.snapshots.value.entries.none { it.storage == target.storage } }
-        compose.waitUntil(8_000) { compose.onAllNodesWithTag("accounts-screen").fetchSemanticsNodes().size == 1 }
+        compose.awaitRoute("accounts-sheet", true, "Removing the addressed Ollama account reopens Accounts")
         assertNull(fixture.catalog.entry(target.storage.id))
         val successor = addOllama(requireNotNull(target.name))
         assertNotEquals(target.storage, successor.storage)
@@ -671,6 +671,8 @@ class AccountHistoryTransferTest {
         assertEquals(detached.text, destination.readText())
         deliver(request, file)
         awaitConfirmation()
+        compose.onNodeWithTag("accounts-sheet").assertDoesNotExist()
+        compose.onNodeWithTag("add-account-dialog").assertDoesNotExist()
         compose.onNodeWithText(fixture.context.getString(R.string.history_import_account_confirmation, fixture.b.name))
             .assertIsDisplayed()
         compose.onNodeWithTag("history-import-confirm").performClick()

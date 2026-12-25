@@ -33,17 +33,12 @@ class InstallationTests(unittest.TestCase):
             return (f'<node package="{PACKAGE}" class="android.widget.Button" clickable="{str(enabled).lower()}" '
                     f'enabled="{str(enabled).lower()}" bounds="[10,{y}][500,{y + 48}]" '
                     f'{"content-desc" if description else "text"}="{label}"/>')
-        if self.ui_scene == 'drawer':
-            nodes = (action('Accounts', 700)
-                     + f'<node package="{PACKAGE}" class="android.view.View" clickable="true" enabled="true" '
-                     'content-desc="Close navigation menu" bounds="[945,63][1080,1857]"/>')
-        elif self.ui_scene == 'accounts':
-            nodes = f'<node package="{PACKAGE}" text="No saved accounts"/>' + action('Add account', 700)
-        elif self.ui_scene == 'add':
+        if self.ui_scene == 'add':
             nodes = (f'<node package="{PACKAGE}" text="Choose a local name for this Codex account."/>'
                      + action('Continue to sign in', 400, False) + action('Cancel', 500))
         else:
-            nodes = action('Open details menu', 10, description=True) + action('Accounts', 200)
+            nodes = (f'<node package="{PACKAGE}" text="Usage"/><node package="{PACKAGE}" text="No saved accounts"/>'
+                     + action('Add account', 200))
         return self.ui_mutation('<hierarchy>' + nodes + '</hierarchy>')
 
     def clock(self):
@@ -74,10 +69,12 @@ class InstallationTests(unittest.TestCase):
         elif args[:3] == ['shell', 'uiautomator', 'dump'] or args[:2] in (['shell', 'screencap'], ['shell', 'rm']):
             text = ''
         elif args[:3] == ['shell', 'input', 'tap']:
-            self.ui_scene = {'dashboard': 'drawer', 'drawer': 'accounts', 'accounts': 'add'}[self.ui_scene]
+            self.assertEqual(self.ui_scene, 'dashboard')
+            self.ui_scene = 'add'
             text = ''
         elif args[:3] == ['shell', 'input', 'keyevent']:
-            self.ui_scene = {'add': 'accounts', 'accounts': 'dashboard'}[self.ui_scene]
+            self.assertEqual(self.ui_scene, 'add')
+            self.ui_scene = 'dashboard'
             text = ''
         elif args[:3] == ['shell', 'am', 'start']:
             text = f'Status: ok\nActivity: {PACKAGE}/{MAIN_ACTIVITY}\n'
@@ -107,10 +104,14 @@ class InstallationTests(unittest.TestCase):
         self.assertEqual(receipt['downloadedSha256'], receipt['installedSha256'])
         self.assertTrue(receipt['foregroundObserved'])
         ui = receipt['ui']
-        self.assertEqual([scene['scene'] for scene in ui['scenes']], ['release-dashboard', 'release-drawer',
-                         'release-accounts-empty', 'release-add-before-auth', 'release-back-accounts', 'release-back-dashboard'])
+        self.assertEqual([scene['scene'] for scene in ui['scenes']], ['release-dashboard-empty',
+                         'release-add-before-auth', 'release-back-dashboard-empty'])
+        self.assertEqual([call for call in self.calls if call[:3] == ['shell', 'input', 'tap']],
+                         [['shell', 'input', 'tap', '255', '224']])
+        self.assertEqual([call for call in self.calls if call[:3] == ['shell', 'input', 'keyevent']],
+                         [['shell', 'input', 'keyevent', 'KEYCODE_BACK']])
         self.assertTrue(ui['diagnosticEntriesAbsent'])
-        self.assertTrue(ui['emptyAccountsObserved'])
+        self.assertTrue(ui['emptyUsageObserved'])
         self.assertTrue(ui['addBeforeAuthenticationObserved'])
         self.assertFalse(ui['authenticatedSafFlowObserved'])
         for scene in ui['scenes']:
@@ -173,50 +174,42 @@ class InstallationTests(unittest.TestCase):
             self.assertEqual(self.calls[-1], ['uninstall', PACKAGE])
 
 
-    def test_captured_platform_drawer_reaches_accounts(self):
-        drawer = (Path(__file__).with_name('fixtures') / 'release-drawer.xml').read_text()
-        self.ui_mutation = lambda text: drawer if self.ui_scene == 'drawer' else text
-        self.observe()
-        self.assertIn(['shell', 'input', 'tap', '472', '1751'], self.calls)
-        receipt = json.loads((self.root / 'reports/identity.json').read_text())
-        self.assertEqual(receipt['ui']['scenes'][1]['xml']['sha256'], observer.fingerprint(drawer.encode())['sha256'])
-
-    def test_captured_drawer_requires_enabled_production_close_affordance(self):
-        drawer = (Path(__file__).with_name('fixtures') / 'release-drawer.xml').read_text()
-        for attribute, value in (('content-desc', ''), ('enabled', 'false'), ('package', PACKAGE + '.dev')):
+    def test_empty_usage_requires_a_real_enabled_direct_add(self):
+        for attribute, value in (('text', ''), ('enabled', 'false'), ('package', PACKAGE + '.dev')):
             with self.subTest(attribute=attribute):
-                tree = observer.ET.fromstring(drawer)
-                close = next(n for n in tree.iter('node') if n.get('content-desc') == 'Close navigation menu')
-                close.set(attribute, value)
+                tree = observer.ET.fromstring(self.ui_xml())
+                add = next(n for n in tree.iter('node') if n.get('text') == 'Add account')
+                add.set(attribute, value)
                 invalid = observer.ET.tostring(tree, encoding='unicode')
-                self.ui_scene = 'dashboard'
-                self.ui_mutation = lambda text: invalid if self.ui_scene == 'drawer' else text
-                with self.assertRaisesRegex(ValueError, 'readiness deadline: release-drawer$'):
+                self.ui_mutation = lambda _: invalid
+                with self.assertRaisesRegex(ValueError, 'readiness deadline: release-dashboard-empty$'):
                     self.observe()
                 self.assertEqual(self.calls[-1], ['uninstall', PACKAGE])
                 self.assertFalse((self.root / 'reports/identity.json').exists())
+                self.ui_mutation = lambda text: text
 
-    def test_dashboard_requires_platform_drawer_to_be_closed(self):
-        close = observer.ET.parse(Path(__file__).with_name('fixtures') / 'release-drawer.xml').getroot()[0]
-        self.ui_mutation = lambda text: text.replace('</hierarchy>', observer.ET.tostring(close, encoding='unicode') + '</hierarchy>')
-        with self.assertRaisesRegex(ValueError, 'readiness deadline: release-dashboard$'):
+    def test_back_must_remove_the_add_dialog(self):
+        def swallow_back(args):
+            if args[:3] == ['shell', 'input', 'keyevent']:
+                return subprocess.CompletedProcess([], 0, 'synthetic misplaced Back')
+        self.failure = swallow_back
+        with self.assertRaisesRegex(ValueError, 'readiness deadline: release-back-dashboard-empty$'):
             self.observe()
         self.assertEqual(self.calls[-1], ['uninstall', PACKAGE])
         self.assertFalse((self.root / 'reports/identity.json').exists())
 
-    def test_release_ui_rejects_either_diagnostic_label_and_still_cleans_up(self):
-        drawer = (Path(__file__).with_name('fixtures') / 'release-drawer.xml').read_text()
+    def test_release_ui_rejects_debug_trigger_and_either_destination_and_still_cleans_up(self):
         for label in sorted(observer.DIAGNOSTIC_LABELS):
             for attribute in ('text', 'content-desc'):
                 self.ui_scene = 'dashboard'
-                self.ui_mutation = lambda text: drawer.replace('</hierarchy>',
-                    f'<node package="{PACKAGE}" {attribute}="{label}"/></hierarchy>') if self.ui_scene == 'drawer' else text
+                self.ui_mutation = lambda text: text.replace('</hierarchy>',
+                    f'<node package="{PACKAGE}" {attribute}="{label}"/></hierarchy>')
                 with self.subTest(label=label, attribute=attribute), self.assertRaisesRegex(ValueError, 'diagnostic'):
                     self.observe()
                 self.assertEqual(self.calls[-1], ['uninstall', PACKAGE])
                 self.assertFalse((self.root / 'reports/identity.json').exists())
 
-    def test_release_ui_requires_real_package_empty_accounts_disabled_sign_in_and_valid_xml(self):
+    def test_release_ui_requires_real_package_empty_usage_disabled_sign_in_and_valid_xml(self):
         mutations = [lambda text: text.replace(PACKAGE, PACKAGE + '.dev'),
                      lambda text: text.replace('Add account', 'Missing Add'),
                      lambda text: text.replace('Continue to sign in', 'Missing Continue'),
@@ -232,16 +225,16 @@ class InstallationTests(unittest.TestCase):
 
     def test_ui_bounds_and_ambiguous_actions_fail_closed(self):
         tree = observer.ui_tree(self.ui_xml())
-        node = observer.ui_action(tree, 'Accounts')
+        node = observer.ui_action(tree, 'Add account')
         assert node is not None
         self.assertEqual(observer.ui_bounds(node), (10, 200, 500, 248))
         for bounds in ('', '[0,0][0,1]', '[-1,0][2,3]', '[0,2][1,1]'):
             node.set('bounds', bounds)
             with self.subTest(bounds=bounds), self.assertRaises(ValueError):
                 observer.ui_bounds(node)
-        tree.append(observer.ET.fromstring(f'<node package="{PACKAGE}" clickable="true" text="Accounts"/>'))
+        tree.append(observer.ET.fromstring(f'<node package="{PACKAGE}" clickable="true" text="Add account"/>'))
         with self.assertRaisesRegex(ValueError, 'Ambiguous'):
-            observer.ui_action(tree, 'Accounts')
+            observer.ui_action(tree, 'Add account')
         with self.assertRaisesRegex(ValueError, 'hierarchy'):
             observer.ui_tree('<hierarchy/>')
 
@@ -255,14 +248,14 @@ class InstallationTests(unittest.TestCase):
             return observer.ET.tostring(tree, encoding='unicode')
         self.ui_mutation = nested
         self.observe()
-        self.assertEqual(sum(call[:3] == ['shell', 'input', 'tap'] for call in self.calls), 3)
+        self.assertEqual(sum(call[:3] == ['shell', 'input', 'tap'] for call in self.calls), 1)
         self.assertFalse(any(call[:3] == ['shell', 'input', 'swipe'] for call in self.calls))
         self.assertTrue((self.root / 'reports/release-add-before-auth-1.xml').is_file())
 
     def test_missing_fresh_dump_or_lost_ui_foreground_never_reuses_prior_evidence(self):
         reports = self.root / 'reports'
         reports.mkdir()
-        stale = reports / 'release-dashboard-1.xml'
+        stale = reports / 'release-dashboard-empty-1.xml'
         stale.write_text(self.ui_xml())
         def missing(args):
             if args[0] == 'pull' and args[1] == observer.UI_XML:
@@ -273,7 +266,7 @@ class InstallationTests(unittest.TestCase):
         self.assertFalse(stale.exists())
         self.assertEqual(self.calls[-1], ['uninstall', PACKAGE])
         def lost(args):
-            if self.ui_scene == 'accounts' and args[:3] == ['shell', 'dumpsys', 'activity']:
+            if self.ui_scene == 'add' and args[:3] == ['shell', 'dumpsys', 'activity']:
                 return subprocess.CompletedProcess([], 0, 'mLastPausedActivity: stale')
         self.failure = lost
         with self.assertRaisesRegex(ValueError, 'left the verified foreground'):
@@ -285,7 +278,7 @@ class InstallationTests(unittest.TestCase):
             if args[:3] == ['shell', 'uiautomator', 'dump']:
                 raise subprocess.TimeoutExpired([], 10)
         self.failure = fail
-        with self.assertRaisesRegex(ValueError, 'release-dashboard-dump'):
+        with self.assertRaisesRegex(ValueError, 'release-dashboard-empty-dump'):
             self.observe()
         self.assertEqual(self.calls[-1], ['uninstall', PACKAGE])
         def corrupt(args):

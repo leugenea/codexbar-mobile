@@ -1,5 +1,10 @@
 package io.github.leugenea.codexbarmobile
 
+import android.view.KeyEvent
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
@@ -9,68 +14,115 @@ import java.util.UUID
 import io.github.leugenea.codexbarmobile.usage.WindowKind
 
 internal fun assertAccountPickerAbsent(compose: ComposeTestRule) {
-    val pickerItem = SemanticsMatcher("account picker item") { node ->
-        node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("account-pick-") == true
+    val pickerItem = SemanticsMatcher("account sheet item") { node ->
+        val tag = node.config.getOrNull(SemanticsProperties.TestTag).orEmpty()
+        tag.startsWith("account-row-") || tag.startsWith("account-gear-")
     }
-    val picker = hasTestTag("account-picker") or hasTestTag("account-picker-icon") or
-        hasTestTag("account-picker-menu") or pickerItem
+    val picker = hasTestTag("account-picker") or hasTestTag("account-picker-icon") or hasTestTag("accounts-sheet") or pickerItem
     compose.onAllNodes(picker, useUnmergedTree = true).assertCountEquals(0)
 }
 
-/** Idempotent route commands based on the live UI, never on asynchronous recorder query state. */
+/** Idempotent navigation through actual attached routes and their public controls. */
 internal fun openDetailRoute(compose: ComposeTestRule, owner: ConnectionController, route: DashboardRoute) {
     val root = when (route) {
         DashboardRoute.LOCAL_HISTORY_DETAILS -> "connection-history"
         DashboardRoute.ACCOUNT_SETTINGS -> "account-settings"
         else -> "connection-details"
     }
-    if (compose.onAllNodesWithTag(root).fetchSemanticsNodes().isEmpty()) {
-        compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("route-header"))
-        compose.onNodeWithTag("open-drawer").performClick()
-        val label = when (route) {
-            DashboardRoute.LOCAL_HISTORY_DETAILS -> "Full local history details"
-            DashboardRoute.ACCOUNT_SETTINGS -> "Account settings"
-            else -> "Full live connection details"
+    if (!compose.hasRoute(root)) {
+        returnDashboard(compose, owner)
+        if (route == DashboardRoute.ACCOUNT_SETTINGS) {
+            compose.onNodeWithTag("open-account-settings").performScrollTo().assertTextEquals("Account settings").performClick()
+        } else {
+            compose.scrollToHeader()
+            compose.onNodeWithTag("open-diagnostics").performClick()
+            val label = if (route == DashboardRoute.LOCAL_HISTORY_DETAILS) "Full local history details" else "Full live connection details"
+            compose.onNodeWithTag("diagnostics-${route.name}").assertTextEquals(label).performClick()
         }
-        compose.onNodeWithTag("drawer-${route.name}").assertTextEquals(label).performClick()
-        try { compose.waitUntil(8_000) { compose.onAllNodesWithTag(root).fetchSemanticsNodes().size == 1 } }
-        catch (error: ComposeTimeoutException) { throw AssertionError("Drawer route $route: last=${owner.state.value}, request=${owner.historySnapshots.value.request}", error) }
+        try { compose.waitUntil("Open $route", 8_000) { compose.hasRoute(root) } }
+        catch (error: ComposeTimeoutException) { throw AssertionError("Route $route: last=${owner.state.value}, request=${owner.historySnapshots.value.request}", error) }
         compose.waitForIdle()
     }
     settleConnectionCommands(compose, owner, "$route effect owner receipt")
 }
 
 internal fun openAccounts(compose: ComposeTestRule) {
-    if (compose.onAllNodesWithTag("accounts-screen").fetchSemanticsNodes().isNotEmpty()) return
-    compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("route-header"))
-    compose.onNodeWithTag("open-drawer").performClick()
-    compose.onNodeWithTag("drawer-ACCOUNTS").assertTextEquals("Accounts").performClick()
-    compose.waitUntil(8_000) { compose.onAllNodesWithTag("accounts-screen").fetchSemanticsNodes().size == 1 }
+    if (compose.hasRoute("accounts-sheet")) return
+    if (compose.hasRoute("details-back")) navigateUp(compose)
+    if (!compose.hasRoute("accounts-sheet")) {
+        compose.scrollToHeader()
+        compose.onNodeWithTag("account-picker").performClick()
+    }
+    compose.awaitRoute("accounts-sheet", true, "Open Accounts sheet")
+}
+
+internal fun openAddAccount(compose: ComposeTestRule) {
+    if (compose.hasRoute("account-picker")) openAccounts(compose)
+    val add = compose.onNodeWithTag("accounts-add")
+    if (!compose.hasRoute("accounts-sheet")) add.performScrollTo()
+    add.assertIsEnabled().performClick()
+    compose.awaitRoute("add-account-dialog", true, "Open Add account")
+    compose.onNodeWithTag("accounts-sheet").assertDoesNotExist()
 }
 
 internal fun openAddressedSettings(compose: ComposeTestRule, id: UUID) {
     val tag = "settings-address-$id"
-    if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
+    if (compose.hasRoute(tag)) return
     openAccounts(compose)
-    compose.onNodeWithTag("accounts-list").performScrollToNode(hasTestTag("account-row-$id"))
-    compose.onNodeWithTag("account-row-$id").performClick()
-    compose.waitUntil(8_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1 }
+    compose.onNodeWithTag("accounts-list").performScrollToNode(hasTestTag("account-gear-$id"))
+    compose.onNodeWithTag("account-gear-$id").performClick()
+    compose.awaitRoute(tag, true, "Open exact addressed settings")
+    compose.onNodeWithTag("accounts-sheet").assertDoesNotExist()
+}
+
+internal fun navigateUp(compose: ComposeTestRule) {
+    compose.scrollToHeader()
+    compose.onNodeWithTag("details-back").performClick()
 }
 
 internal fun returnDashboard(compose: ComposeTestRule, owner: ConnectionController) {
-    if (compose.onAllNodesWithTag("dashboard").fetchSemanticsNodes().isEmpty()) {
-        if (compose.onAllNodesWithTag("accounts-screen").fetchSemanticsNodes().isEmpty()) {
-            compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("details-back"))
-            compose.onNodeWithTag("details-back").performClick()
-        }
-        if (compose.onAllNodesWithTag("accounts-screen").fetchSemanticsNodes().isNotEmpty()) {
-            compose.onNodeWithTag("details-back").performClick()
-        }
-        try { compose.waitUntil(8_000) { compose.onAllNodesWithTag("dashboard").fetchSemanticsNodes().size == 1 } }
-        catch (error: ComposeTimeoutException) { throw AssertionError("Dashboard return: last=${owner.state.value}", error) }
-        compose.waitForIdle()
-    }
+    if (compose.hasRoute("details-back")) navigateUp(compose)
+    if (compose.hasRoute("accounts-sheet")) dismissAccounts(compose)
+    try { compose.waitUntil("Return to Usage", 8_000) { compose.hasRoute("dashboard") } }
+    catch (error: ComposeTimeoutException) { throw AssertionError("Dashboard return: last=${owner.state.value}", error) }
+    compose.waitForIdle()
     settleConnectionCommands(compose, owner, "dashboard effect owner receipt")
+}
+
+internal fun ComposeTestRule.hasRoute(tag: String) = onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1
+
+internal fun ComposeTestRule.scrollToHeader() = onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("route-header"))
+
+internal fun ComposeTestRule.awaitRoute(tag: String, present: Boolean, step: String) {
+    var count = -1
+    try { waitUntil(step, 8_000) { count = onAllNodesWithTag(tag).fetchSemanticsNodes().size; count == if (present) 1 else 0 } }
+    catch (error: ComposeTimeoutException) { throw AssertionError("$step: last $tag count=$count", error) }
+}
+
+internal fun dismissAccounts(compose: ComposeTestRule) {
+    pressFocusedBack(compose, "accounts-sheet")
+    compose.awaitRoute("accounts-sheet", false, "Back dismisses Accounts sheet")
+}
+
+@OptIn(ExperimentalTestApi::class)
+internal fun pressFocusedBack(compose: ComposeTestRule, tag: String) {
+    val view = (compose.onNodeWithTag(tag).fetchSemanticsNode().root as ViewRootForTest).view
+    var attached = false
+    var focused = false
+    var imeVisible: Boolean? = null
+    try {
+        compose.waitUntil("$tag window ready for system Back", 8_000) {
+            compose.runOnUiThread {
+                attached = view.isAttachedToWindow
+                focused = view.hasWindowFocus()
+                imeVisible = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime())
+            }
+            attached && focused && imeVisible == false
+        }
+    } catch (error: ComposeTimeoutException) {
+        throw AssertionError("$tag Back: attached=$attached, focused=$focused, imeVisible=$imeVisible", error)
+    }
+    InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
 }
 
 internal fun toggleHistoryDetails(compose: ComposeTestRule, owner: ConnectionController) {

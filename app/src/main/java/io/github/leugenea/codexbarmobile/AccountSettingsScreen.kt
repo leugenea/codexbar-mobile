@@ -217,12 +217,12 @@ private fun OllamaRecoveryDialog(owner: AccountRuntimeOwner, attempt: OllamaReco
 }
 
 @Composable
-internal fun AccountSettingsLink(open: () -> Unit, accounts: Boolean = false) {
+internal fun AccountSettingsLink(open: () -> Unit, prompt: Boolean = true) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(if (accounts) R.string.accounts_required else R.string.account_settings_required),
+        if (prompt) Text(stringResource(R.string.account_settings_required),
             Modifier.testTag("account-settings-required"))
         Button(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open-account-settings")) {
-            Text(stringResource(if (accounts) R.string.accounts_title else R.string.account_settings_title))
+            Text(stringResource(R.string.account_settings_title))
         }
     }
 }

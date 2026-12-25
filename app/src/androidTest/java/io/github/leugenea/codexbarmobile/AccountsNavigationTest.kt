@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.KeyEvent
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
@@ -72,7 +74,7 @@ class AccountsNavigationTest {
             assertNoReads()
             assertTrue(enrollments.isEmpty())
 
-            click("account-picker"); click(pick(fixture.b)); awaitSelected(fixture.b)
+            click("account-picker"); click(row(fixture.b)); awaitSelected(fixture.b)
             val targetB = BackgroundRefreshTarget(requireNotNull(fixture.b.partition))
             assertPair(fixture.bTransport, 1L)
             assertEquals(listOf(targetB), enrollments.toList())
@@ -165,7 +167,7 @@ class AccountsNavigationTest {
                     ollamaReads.get() == 2 && compose.onAllNodesWithTag("dashboard-refresh-indicator").fetchSemanticsNodes().size == 1
                 }
                 assertDashboardRefreshIndicator(compose)
-                click("account-picker"); click(pick(fixture.a)); awaitSelected(fixture.a)
+                click("account-picker"); click(row(fixture.a)); awaitSelected(fixture.a)
                 awaitNavigation("Codex charts replace Ollama while its request is still held") {
                     compose.onAllNodesWithTag("history-chart-five-hour").fetchSemanticsNodes().size == 1 &&
                         compose.onAllNodesWithTag("history-chart-weekly").fetchSemanticsNodes().size == 1
@@ -182,7 +184,7 @@ class AccountsNavigationTest {
                 owner.ollamaUsage.value[ollama.storage]?.read?.success?.balance is OllamaBalance.Monthly
             }
             assertSelectedCodexTiles()
-            click("account-picker"); click(pick(ollama))
+            click("account-picker"); click(row(ollama))
             awaitNavigation("only the reselected Ollama account shows its monthly allowance and purchased credits") {
                 compose.onAllNodesWithText("Included monthly quota").fetchSemanticsNodes().size == 1 &&
                     compose.onAllNodesWithTag("dashboard-refresh-indicator").fetchSemanticsNodes().isEmpty()
@@ -232,7 +234,7 @@ class AccountsNavigationTest {
             assertEquals(0L, fixture.aTransport.gets.get())
 
             returnDashboard(compose, fixture.runtime(added))
-            click("account-picker"); click(pick(legacy)); awaitSelected(legacy)
+            click("account-picker"); click(row(legacy)); awaitSelected(legacy)
             assertEquals(legacy.storage.id, CatalogFile(File(fixture.directory, "account-catalog")).read().selected)
             assertLegacyObservationContinued(legacy, restored)
 
@@ -258,8 +260,9 @@ class AccountsNavigationTest {
 
             removeAddressed(legacy)
             fixture.await("last removal publishes empty selection") { fixture.owner.dashboard().value?.id == null }
-            openAccounts(compose)
+            navigateUp(compose)
             compose.onNodeWithText("No saved accounts").assertIsDisplayed()
+            compose.onNodeWithTag("accounts-add").assertIsEnabled()
             assertEquals(2L, fixture.aTransport.gets.get())
             assertPair(fixture.bTransport, 1L)
         }
@@ -298,8 +301,8 @@ class AccountsNavigationTest {
         fixture.aTransport.tokenResponse = TransportResult.Response.bounded(200,
             """{"access_token":"synthetic-B-access","refresh_token":"synthetic-B-refresh"}""".toByteArray())
         openAccounts(compose)
-        compose.onNodeWithTag(row(legacy)).assertTextEquals("Codex (${LegacyAccountSeed.NAME})")
-        click("accounts-add")
+        compose.onNodeWithTag(row(legacy)).assertTextEquals("Codex", "${LegacyAccountSeed.NAME}")
+        openAddAccount(compose)
         submit("Synthetic B")
         fixture.await("Add B durably commits its own entry and clears the candidate") {
             val snapshot = fixture.catalog.snapshot()
@@ -363,10 +366,11 @@ class AccountsNavigationTest {
             device.observe(compose, scenario, landscape = false, dark = false, font = 1f)
             compose.onNodeWithTag("dashboard").assertExists()
             assertAccountPickerAbsent(compose)
-            click("open-drawer")
-            compose.onNodeWithTag("drawer-LOCAL_HISTORY_DETAILS").assertIsDisplayed()
-            compose.onNodeWithTag("drawer-CONNECTION_DETAILS").assertIsDisplayed()
-            compose.onNodeWithTag("drawer-ACCOUNTS").assertTextEquals("Accounts").performClick()
+            click("open-diagnostics")
+            compose.onNodeWithTag("diagnostics-LOCAL_HISTORY_DETAILS").assertIsDisplayed()
+            compose.onNodeWithTag("diagnostics-CONNECTION_DETAILS").assertIsDisplayed()
+            pressFocusedBack(compose, "diagnostics-menu")
+            compose.awaitRoute("diagnostics-menu", false, "Close diagnostics before Add")
             compose.onNodeWithText("No saved accounts").assertIsDisplayed()
             compose.onNodeWithTag("connect").assertDoesNotExist()
             assertPlatformScreenshot(compose, "accounts-empty", "route-title")
@@ -374,14 +378,10 @@ class AccountsNavigationTest {
             compose.onNodeWithTag("add-account-name").assertIsDisplayed()
             compose.onNodeWithTag("add-account-submit").assertIsNotEnabled()
             compose.onNodeWithTag("add-open-browser").assertDoesNotExist()
-            pressBack()
-            compose.onNodeWithTag("accounts-screen").assertIsDisplayed()
-            awaitNavigation("Back dismisses the Add account dialog") {
-                compose.onAllNodesWithTag("add-account-dialog").fetchSemanticsNodes().isEmpty()
-            }
-            awaitActivityBackTarget(scenario)
-            pressBack()
-            compose.onNodeWithTag("dashboard").assertExists()
+            pressFocusedBack(compose, "add-account-dialog")
+            compose.awaitRoute("add-account-dialog", false, "Back dismisses Add into empty Usage")
+            compose.onNodeWithTag("accounts-add").assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithTag("route-title").assertTextEquals("Usage")
             assertAccountPickerAbsent(compose)
             assertNull(fixture.catalog.snapshot().selected)
             assertNull(fixture.catalog.snapshot().candidate)
@@ -431,7 +431,7 @@ class AccountsNavigationTest {
                 click("background-refresh-open-settings")
                 compose.onNodeWithTag("background-refresh-directions").assertIsDisplayed()
                     .assertTextEquals("In Android Settings, go to Apps > ${context.getString(R.string.app_name)} > Battery.")
-                compose.onNodeWithTag("open-drawer").assertIsDisplayed().assertIsEnabled()
+                compose.onNodeWithTag("open-diagnostics").assertIsDisplayed().assertIsEnabled()
                 click("background-refresh-open-settings")
                 compose.onNodeWithTag("background-refresh-directions").assertDoesNotExist()
                 assertEquals(2, launches.size)
@@ -468,7 +468,7 @@ class AccountsNavigationTest {
                 awaitSelected(second)
                 compose.onNodeWithTag("background-refresh-tip").assertDoesNotExist()
                 fixture.aTransport.advance(1_000)
-                click("account-picker"); click(pick(first)); awaitSelected(first)
+                click("account-picker"); click(row(first)); awaitSelected(first)
                 compose.onNodeWithTag("background-refresh-tip").assertDoesNotExist()
                 assertEquals("Only the two user taps launch settings", 2, launches.size)
             }
@@ -482,8 +482,7 @@ class AccountsNavigationTest {
     }
 
     private fun connectForBackgroundRefreshTip(alias: String): CatalogEntry {
-        openAccounts(compose)
-        click("accounts-add")
+        openAddAccount(compose)
         submit(alias)
         fixture.await("confirmed and adopted $alias") {
             val selected = fixture.owner.dashboard().value?.id
@@ -493,10 +492,35 @@ class AccountsNavigationTest {
         awaitNavigation("Add dialog closes after $alias connects") {
             compose.onAllNodesWithTag("add-account-dialog").fetchSemanticsNodes().isEmpty()
         }
-        compose.onNodeWithTag("background-refresh-tip").assertDoesNotExist() // Not an Accounts banner.
-        click("details-back")
+        if (compose.hasRoute("accounts-sheet")) {
+            compose.onNode(hasTestTag("background-refresh-tip") and hasAnyAncestor(hasTestTag("accounts-sheet")),
+                useUnmergedTree = true).assertDoesNotExist()
+            dismissAccounts(compose)
+        }
         compose.onNodeWithTag("dashboard").assertExists()
         return entry
+    }
+
+    @Test fun unavailableCatalogIsNotEmptyAndRecoveryExposesTheConfirmedAccountWithoutReads() {
+        fixture.prepare(1)
+        val available = AtomicBoolean(false)
+        val root = AccountRuntimeOwner(fixture.context, null, fixture.transport, fixture.aTransport.clock, fixture.aTransport::pause,
+            openCatalog = { if (available.get()) fixture.catalog else throw IOException("Synthetic unavailable catalog") })
+        fixture.installActivity { root }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.awaitRoute("accounts-unavailable", true, "Render catalog unavailable rather than empty")
+            compose.onNodeWithTag("accounts-empty").assertDoesNotExist()
+            compose.onNodeWithTag("accounts-add").assertDoesNotExist()
+            assertAccountPickerAbsent(compose)
+            available.set(true)
+            assertTrue(fixture.receipt("recover existing catalog via its owner") { root.recoverAddition() })
+            compose.awaitRoute("account-picker", true, "Confirmed account becomes selectable after catalog recovery")
+            fixture.await("recovered selection adopted") { root.dashboard().value?.id == fixture.a.storage.id }
+            compose.onNodeWithTag("accounts-unavailable").assertDoesNotExist()
+            openAccounts(compose)
+            compose.onNodeWithTag(row(fixture.a)).assertIsSelected()
+            assertNoReads()
+        }
     }
 
     @Test fun oneUnnamedAccountKeepsAnAccessibleRowInCatalogOrder() {
@@ -511,14 +535,77 @@ class AccountsNavigationTest {
                 fixture.catalog.snapshots.value.entries.single().let { it.nameAvailable && it.name == null }
             }
             openAccounts(compose)
-            val label = "Codex (Unnamed local account)"
-            compose.onNodeWithTag(row(fixture.a)).assertHasClickAction().assertTextEquals(label).assertIsDisplayed()
+            val label = "Unnamed local account"
+            compose.onNodeWithTag(row(fixture.a)).assertHasClickAction().assertTextEquals("Codex", label).assertIsSelected().assertIsDisplayed()
+            compose.onNodeWithTag(gear(fixture.a)).assertContentDescriptionEquals("Settings for Codex ($label)").assertHasClickAction()
             val icon = compose.onNodeWithTag("account-row-icon", useUnmergedTree = true).fetchSemanticsNode()
             assertFalse(icon.config.contains(SemanticsProperties.ContentDescription))
             assertTrue(icon.boundsInRoot.right < compose.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left)
-            assertPlatformScreenshot(compose, "accounts-one-unnamed", "route-title")
+            assertPlatformScreenshot(compose, "accounts-one-unnamed", "accounts-title")
             openAddressedSettings(compose, fixture.a.storage.id)
             compose.onNodeWithTag("account-name").assertTextEquals("Unnamed local account")
+            assertNoReads()
+        }
+    }
+
+    @Test fun duplicateFallbackLabelsKeepDistinctRowAndGearIdentityAcrossRecreation() {
+        fixture.prepare()
+        launch().use { scenario ->
+            for (entry in listOf(fixture.a, fixture.b)) {
+                val controller = fixture.runtime(entry)
+                fixture.phase(controller, ConnectionPhase.RESTORED)
+                controller.renameAccount(requireNotNull(controller.accountName.value?.edit), "")
+                fixture.await("exact name cleared") { fixture.catalog.entry(entry.storage.id)?.name == null }
+            }
+            scenario.recreate()
+            openAccounts(compose)
+            val entryB = fixture.b
+            for (entry in listOf(fixture.a, entryB)) {
+                compose.onNodeWithTag(row(entry)).assertTextEquals("Codex", "Unnamed local account").assertHasClickAction()
+                compose.onNodeWithTag(gear(entry)).assertContentDescriptionEquals("Settings for Codex (Unnamed local account)")
+                    .assertHasClickAction()
+            }
+            compose.onNodeWithTag(row(fixture.a)).assertIsSelected()
+            compose.onNodeWithTag(row(entryB)).assertIsNotSelected()
+            val staleRow = compose.onNodeWithTag(row(entryB)).fetchSemanticsNode().config[DisplayedAccountAction]
+            val staleGear = compose.onNodeWithTag(gear(entryB)).fetchSemanticsNode().config[DisplayedAccountAction]
+            openAddressedSettings(compose, entryB.storage.id)
+            assertEquals(fixture.a.storage.id, fixture.catalog.snapshot().selected)
+            assertNoReads()
+            navigateUp(compose)
+            compose.awaitRoute("accounts-sheet", true, "Settings Up restores the duplicate-label sheet")
+            compose.runOnIdle { staleRow(); staleGear() }
+            compose.onNodeWithTag("accounts-sheet").assertIsDisplayed()
+            compose.onNodeWithTag(row(fixture.a)).assertIsSelected()
+            assertNoReads()
+            click(row(entryB))
+            awaitSelected(entryB)
+            assertPair(fixture.bTransport, 1L)
+        }
+    }
+
+    @Test fun scrimAndSwipeDismissTheSheetWithoutRequestingUsage() {
+        fixture.prepare(1)
+        launch().use {
+            openAccounts(compose)
+            val sheet = compose.onNodeWithTag("accounts-sheet").assertIsDisplayed().fetchSemanticsNode()
+            val view = (sheet.root as ViewRootForTest).view
+            val origin = IntArray(2)
+            compose.runOnUiThread { view.getLocationOnScreen(origin) }
+            val scrimY = origin[1] + sheet.boundsInRoot.top / 2f
+            assertTrue("A one-row sheet leaves a tappable scrim", sheet.boundsInRoot.top > 0f)
+            val now = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, origin[0] + sheet.boundsInRoot.center.x, scrimY, 0)
+                try { InstrumentationRegistry.getInstrumentation().sendPointerSync(event) } finally { event.recycle() }
+            }
+            compose.awaitRoute("accounts-sheet", false, "Scrim tap dismisses Accounts")
+            openAccounts(compose)
+            compose.onNodeWithTag("accounts-sheet").performTouchInput {
+                swipeDown(startY = 2f, endY = bottom - 2f)
+            }
+            compose.awaitRoute("accounts-sheet", false, "Swipe dismisses Accounts")
+            compose.onNodeWithTag("account-picker").assertIsDisplayed()
             assertNoReads()
         }
     }
@@ -527,7 +614,7 @@ class AccountsNavigationTest {
         fixture.prepare(bNameAvailable = false)
         launch().use {
             openAccounts(compose)
-            compose.onNodeWithTag(row(fixture.b)).assertTextEquals("Codex (Local account · name unavailable)")
+            compose.onNodeWithTag(row(fixture.b)).assertTextEquals("Codex", "Local account · name unavailable")
                 .assertHasClickAction()
             openAddressedSettings(compose, fixture.b.storage.id)
             fixture.phase(fixture.runtime(fixture.b), ConnectionPhase.RESTORED)
@@ -537,17 +624,18 @@ class AccountsNavigationTest {
         }
     }
 
-    @Test fun rowsManageExactAliasesButOnlyDropdownSelectsAndRequestsEachPeerOncePerChange() {
+    @Test fun gearManagesExactAliasAndOnlyRowSelectionRequestsEachPeerOncePerChange() {
         fixture.prepare()
         device.apply(false, 1f)
         launch().use { scenario ->
             fixture.observer() // Keep recreation separate from authorized resume traffic.
             device.observe(compose, scenario, landscape = false, dark = false, font = 1f)
             openAccounts(compose)
-            val rowA = compose.onNodeWithTag(row(fixture.a)).assertTextEquals("Codex (Synthetic A)")
-            val rowB = compose.onNodeWithTag(row(fixture.b)).assertTextEquals("Codex (Synthetic B)")
+            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+            val rowA = compose.onNodeWithTag(row(fixture.a)).assertTextEquals("Codex", "Synthetic A")
+            val rowB = compose.onNodeWithTag(row(fixture.b)).assertTextEquals("Codex", "Synthetic B")
             assertTrue(rowA.fetchSemanticsNode().boundsInRoot.bottom <= rowB.fetchSemanticsNode().boundsInRoot.top)
-            assertPlatformScreenshot(compose, "accounts-two", "route-title")
+            assertPlatformScreenshot(compose, "accounts-two", "accounts-title")
             openAddressedSettings(compose, fixture.b.storage.id)
             val b = fixture.runtime(fixture.b)
             fixture.phase(b, ConnectionPhase.RESTORED)
@@ -562,23 +650,29 @@ class AccountsNavigationTest {
             compose.onNodeWithTag("account-name-input").assertDoesNotExist()
             awaitActivityBackTarget(scenario)
             pressBack()
-            waitForTag("accounts-screen")
-            rowB.assertIsDisplayed().assertTextEquals("Codex (Alias B)")
+            waitForTag("accounts-sheet")
+            rowB.assertIsDisplayed().assertTextEquals("Codex", "Alias B")
+            awaitNavigation("Settings Back restores keyboard focus to B's gear") {
+                compose.onAllNodes(hasTestTag(gear(fixture.b)) and isFocused()).fetchSemanticsNodes().size == 1
+            }
             assertEquals(fixture.a.storage.id, fixture.catalog.snapshot().selected)
-            click("details-back")
+            dismissAccounts(compose)
+            awaitNavigation("Sheet Back restores keyboard focus to the Usage selector") {
+                compose.onAllNodes(hasTestTag("account-picker") and isFocused()).fetchSemanticsNodes().size == 1
+            }
             assertPlatformScreenshot(compose, "accounts-dashboard-picker-closed", "account-picker")
             click("account-picker")
-            compose.onNodeWithTag(pick(fixture.a)).assertIsSelected()
-            compose.onNodeWithTag(pick(fixture.b)).assertIsNotSelected().assertTextEquals("Codex (Alias B)")
-            assertPlatformScreenshot(compose, "accounts-dashboard-dropdown", pick(fixture.b))
+            compose.onNodeWithTag(row(fixture.a)).assertIsSelected()
+            compose.onNodeWithTag(row(fixture.b)).assertIsNotSelected().assertTextEquals("Codex", "Alias B")
+            assertPlatformScreenshot(compose, "accounts-dashboard-sheet", row(fixture.b))
             assertNoReads()
-            click(pick(fixture.b)); awaitSelected(fixture.b)
+            click(row(fixture.b)); awaitSelected(fixture.b)
             click("account-picker")
-            compose.onNodeWithTag(pick(fixture.b)).assertIsSelected()
-            click(pick(fixture.b)) // Committed row dismisses without another request.
+            compose.onNodeWithTag(row(fixture.b)).assertIsSelected()
+            click(row(fixture.b)) // Committed row dismisses without another request.
             assertPair(fixture.bTransport, 1L)
-            click("account-picker"); click(pick(fixture.a)); awaitSelected(fixture.a)
-            click("account-picker"); click(pick(fixture.b)); awaitSelected(fixture.b)
+            click("account-picker"); click(row(fixture.a)); awaitSelected(fixture.a)
+            click("account-picker"); click(row(fixture.b)); awaitSelected(fixture.b)
             assertPair(fixture.aTransport, 1L)
             assertPair(fixture.bTransport, 2L)
             openAddressedSettings(compose, fixture.a.storage.id)
@@ -586,7 +680,7 @@ class AccountsNavigationTest {
             scenario.recreate()
             awaitConnectionScreen(compose, b)
             compose.onNodeWithTag("dashboard").assertExists()
-            compose.onNodeWithTag("account-picker").assertContentDescriptionEquals("Switch dashboard account · selected: Codex (Alias B)")
+            compose.onNodeWithTag("account-picker").assertContentDescriptionEquals("Open Accounts · selected: Codex (Alias B)")
             assertPair(fixture.aTransport, 1L)
             assertPair(fixture.bTransport, 2L)
         }
@@ -602,26 +696,24 @@ class AccountsNavigationTest {
         launch().use { scenario ->
             device.observe(compose, scenario, landscape = false, dark = true, font = 2f)
             openAccounts(compose)
-            var density = 0f
-            var usableBottom = 0
-            scenario.onActivity {
-                val decor = it.window.decorView
-                density = it.resources.displayMetrics.density
-                val insets = requireNotNull(ViewCompat.getRootWindowInsets(decor))
-                    .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-                usableBottom = decor.height - insets.bottom
-            }
             val footer = compose.onNodeWithTag("accounts-add").assertIsDisplayed().assertHasClickAction()
             val before = footer.fetchSemanticsNode().boundsInRoot
-            assertTrue("Effective narrow root", compose.onRoot().fetchSemanticsNode().boundsInRoot.width / density <= 330f)
-            assertTrue("Fixed footer inside navigation insets", before.height >= 48 * density && before.bottom <= usableBottom)
-            assertPlatformScreenshot(compose, "accounts-long-narrow-dark-large-font", "route-title")
+            val window = (compose.onNodeWithTag("accounts-sheet").fetchSemanticsNode().root as ViewRootForTest).view
+            compose.runOnUiThread {
+                val density = window.resources.displayMetrics.density
+                val insets = requireNotNull(ViewCompat.getRootWindowInsets(window))
+                    .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                assertEquals("Effective narrow sheet", 320f, window.width / density, 3f)
+                assertTrue("Fixed footer inside navigation insets", before.height >= 48 * density && before.bottom <= window.height - insets.bottom)
+            }
+            assertPlatformScreenshot(compose, "accounts-long-narrow-dark-large-font", "accounts-title")
             compose.onNodeWithTag("accounts-list").performScrollToIndex(entries.lastIndex)
             compose.onNodeWithTag(row(entries.last())).assertIsDisplayed().assertHasClickAction()
             assertEquals(before, footer.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
             assertPlatformScreenshot(compose, "accounts-long-scrolled-narrow-dark-large-font", row(entries.last()))
             openAddressedSettings(compose, entries.last().storage.id)
-            pressBack()
+            pressFocusedBack(compose, "route-title")
+            compose.awaitRoute("accounts-sheet", true, "Settings Back restores scrolled Accounts sheet")
             compose.onNodeWithTag(row(entries.last())).assertIsDisplayed()
             assertEquals(before, footer.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
             assertEquals(fixture.a.storage.id, fixture.catalog.snapshot().selected)
@@ -634,8 +726,7 @@ class AccountsNavigationTest {
         val poll = "/api/accounts/deviceauth/token"
         fixture.aTransport.heldPath = poll
         launch().use {
-            openAccounts(compose)
-            click("accounts-add")
+            openAddAccount(compose)
             // Use the alias field's accessibility edit without performTextReplacement's focus request.
             // This test needs Back to dismiss the dialog, not to interact with a keyboard.
             val alias = AnnotatedString("Abandoned local alias")
@@ -648,8 +739,7 @@ class AccountsNavigationTest {
             }
             fixture.await("exact candidate poll is held") { fixture.aTransport.liveHeldCall(poll) != null }
             val held = requireNotNull(fixture.aTransport.liveHeldCall(poll))
-            awaitDeviceSignInBackTarget()
-            pressBack()
+            pressFocusedBack(compose, "add-account-dialog")
             compose.waitUntil("Back dismisses the device sign-in dialog", 8_000) {
                 compose.onAllNodesWithTag("add-account-dialog").fetchSemanticsNodes().isEmpty()
             }
@@ -660,7 +750,7 @@ class AccountsNavigationTest {
             assertEquals(0L, fixture.aTransport.gets.get())
             assertEquals(0L, fixture.bTransport.requests.get())
             assertTrue(enrollments.isEmpty())
-            compose.onNodeWithTag("accounts-screen").assertIsDisplayed()
+            compose.onNodeWithTag("accounts-sheet").assertIsDisplayed()
         }
     }
 
@@ -674,8 +764,7 @@ class AccountsNavigationTest {
         fixture.aTransport.heldPath = poll
         launch().use { scenario ->
             val original = fixture.a.storage.id
-            openAccounts(compose)
-            click("accounts-add")
+            openAddAccount(compose)
             submit("Synthetic A")
             waitForTag("add-account-error")
             assertEquals(original, fixture.catalog.snapshot().selected)
@@ -704,7 +793,8 @@ class AccountsNavigationTest {
             fixture.await("addition adopts its original address") { fixture.owner.dashboard().value?.id == pending.id }
             val added = fixture.catalog.snapshot().entries.single { it.storage.id == pending.id }
             awaitSelected(added)
-            compose.onNodeWithTag(row(added)).assertTextEquals("Codex (Synthetic Other Alias)")
+            compose.awaitRoute("accounts-sheet", true, "Recreated Add restores its originating sheet on success")
+            compose.onNodeWithTag(row(added)).assertTextEquals("Codex", "Synthetic Other Alias")
             assertEquals(listOf(original, pending.id), fixture.catalog.snapshot().entries.map { it.storage.id })
             assertArrayEquals(fixture.protectedReadback(fixture.a).accessToken.copyBytes(), fixture.protectedReadback(added).accessToken.copyBytes())
             assertEquals(pending.id, fixture.catalog.snapshot().selected)
@@ -712,8 +802,8 @@ class AccountsNavigationTest {
                 ReadOperation.USAGE.path to 1L, ReadOperation.RESET_INVENTORY.path to 1L), fixture.aTransport.counts())
             assertTrue(fixture.bTransport.counts().isEmpty())
             assertEquals(listOf(BackgroundRefreshTarget(requireNotNull(added.partition))), enrollments.toList())
-            click("details-back")
-            compose.onNodeWithTag("account-picker").assertContentDescriptionEquals("Switch dashboard account · selected: Codex (Synthetic Other Alias)")
+            dismissAccounts(compose)
+            compose.onNodeWithTag("account-picker").assertContentDescriptionEquals("Open Accounts · selected: Codex (Synthetic Other Alias)")
         }
     }
 
@@ -737,8 +827,7 @@ class AccountsNavigationTest {
         fixture.aTransport.heldPath = exchange
         val original = fixture.a
         val candidate = launch().use {
-            openAccounts(compose)
-            click("accounts-add")
+            openAddAccount(compose)
             submit("Synthetic awaiting confirmation")
             fixture.await("exact candidate reached token exchange") { fixture.aTransport.liveHeldCall(exchange) != null }
             val reserved = requireNotNull(fixture.catalog.snapshots.value.candidate)
@@ -754,7 +843,7 @@ class AccountsNavigationTest {
             compose.onNodeWithTag("add-account-retry").assertIsDisplayed()
             compose.onNodeWithTag("add-account-cancel").assertTextEquals("Close").performClick()
             compose.onNodeWithTag("add-account-dialog").assertDoesNotExist()
-            click("details-back")
+            dismissAccounts(compose)
             compose.onNodeWithTag("dashboard").assertExists()
             assertEquals(reserved, fixture.catalog.snapshots.value.candidate)
             assertEquals(listOf(original), fixture.catalog.snapshots.value.entries)
@@ -768,8 +857,7 @@ class AccountsNavigationTest {
         // A fresh Activity has neither the previous ViewModel nor its dialog state.
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitConnectionScreen(compose, fixture.runtime(original))
-            openAccounts(compose)
-            click("accounts-add")
+            openAddAccount(compose)
             waitForTag("add-account-retry")
             compose.onNodeWithTag("add-account-name").assertDoesNotExist()
             compose.onNodeWithTag("add-open-browser").assertDoesNotExist()
@@ -781,7 +869,7 @@ class AccountsNavigationTest {
             val added = admitted.entries.single { it.storage == candidate }
             awaitSelected(added)
             compose.waitUntil(8_000) { compose.onAllNodesWithTag("add-account-dialog").fetchSemanticsNodes().isEmpty() }
-            compose.onNodeWithTag(row(added)).assertTextEquals("Codex (Synthetic awaiting confirmation)")
+            compose.onNodeWithTag(row(added)).assertTextEquals("Codex", "Synthetic awaiting confirmation")
             assertEquals(candidate.id, admitted.selected)
             assertEquals(listOf(original, added), admitted.entries)
             assertNull(admitted.candidate)
@@ -860,7 +948,7 @@ class AccountsNavigationTest {
             awaitNavigation("Recovered Add row is displayed before adoption: ${candidate.id}") {
                 compose.onNodeWithTag(row(added)).isDisplayed()
             }
-            click(row(added))
+            click(gear(added))
             awaitNavigation("Recovered Add Settings is displayed as resolving before adoption: ${candidate.id}") {
                 compose.onNodeWithTag("account-settings-resolving").isDisplayed()
             }
@@ -869,8 +957,8 @@ class AccountsNavigationTest {
             compose.onNodeWithTag("account-settings").assertDoesNotExist()
             if (leaveBeforeAdoption) {
                 click("details-back")
-                compose.onNodeWithTag("accounts-screen").assertIsDisplayed()
-                click(row(original))
+                compose.onNodeWithTag("accounts-sheet").assertIsDisplayed()
+                click(gear(original))
                 awaitNavigation("Original Settings is displayed while Add adoption is still held: ${original.storage.id}") {
                     compose.onNodeWithTag("settings-address-${original.storage.id}").isDisplayed()
                 }
@@ -932,31 +1020,11 @@ class AccountsNavigationTest {
         InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         compose.waitForIdle()
     }
-    private fun awaitDeviceSignInBackTarget() {
-        // Check the dialog's own window. Hidden insets are a sanity check, not an IME hide receipt.
-        val dialog = compose.onNodeWithTag("add-account-dialog").fetchSemanticsNode()
-        val view = (dialog.root as ViewRootForTest).view
-        var attached = false
-        var focused = false
-        var imeVisible: Boolean? = null
-        try {
-            compose.waitUntil("Device sign-in dialog is focused without a keyboard", 8_000) {
-                compose.runOnUiThread {
-                    attached = view.isAttachedToWindow
-                    focused = view.hasWindowFocus()
-                    imeVisible = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime())
-                }
-                attached && focused && imeVisible == false
-            }
-        } catch (failure: ComposeTimeoutException) {
-            throw AssertionError("Device sign-in dialog is not ready for Back: attached=$attached, focused=$focused, imeVisible=$imeVisible", failure)
-        }
-    }
     private fun awaitActivityBackTarget(scenario: ActivityScenario<MainActivity>) {
         var focused = false
         var imeVisible: Boolean? = null
         try {
-            compose.waitUntil(8_000) {
+            compose.waitUntil("Settings Activity window ready for Back", 8_000) {
                 scenario.onActivity {
                     val decor = it.window.decorView
                     focused = decor.hasWindowFocus()
@@ -972,7 +1040,7 @@ class AccountsNavigationTest {
         compose.onNodeWithTag("add-account-name").performTextReplacement(alias)
         click("add-account-submit")
     }
-    private fun waitForTag(tag: String) = compose.waitUntil(8_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == 1 }
+    private fun waitForTag(tag: String) = compose.awaitRoute(tag, true, "Accounts navigation reaches $tag")
     private fun assertNoReads() {
         assertEquals(0L, fixture.aTransport.requests.get())
         assertEquals(0L, fixture.bTransport.requests.get())
@@ -981,5 +1049,5 @@ class AccountsNavigationTest {
     private fun assertPair(transport: NavigationTransport, count: Long) = assertEquals(
         mapOf(ReadOperation.USAGE.path to count, ReadOperation.RESET_INVENTORY.path to count), transport.counts())
     private fun row(entry: CatalogEntry) = "account-row-${entry.storage.id}"
-    private fun pick(entry: CatalogEntry) = "account-pick-${entry.storage.id}"
+    private fun gear(entry: CatalogEntry) = "account-gear-${entry.storage.id}"
 }

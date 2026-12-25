@@ -22,7 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
-internal data class HistoryImporter(val busy: Boolean, val start: (HistoryTransferAccess) -> Unit)
+internal data class HistoryImporter(val busy: Boolean, val confirming: Boolean = false, val start: (HistoryTransferAccess) -> Unit)
 
 /** Unconditional root registration survives a picker returning to a recreated dashboard. */
 @Composable
@@ -52,7 +52,7 @@ internal fun historyImporter(epoch: Any?, currentEpoch: () -> Any?, transfers: H
             onDismiss = { transfers.confirmation.compareAndSet(displayed, null) },
             onConfirm = { transfers.confirm(displayed) { importMessage(context, resources, it) } })
     }
-    return HistoryImporter(busy || importing || confirmation != null) start@{ access ->
+    return HistoryImporter(busy || importing || confirmation != null, validDisplayed) start@{ access ->
         val valid = { currentEpoch() === epoch && access.isCurrent() }
         if (!valid() || transfers.importing.value || transfers.confirmation.value != null) return@start
         val label = (access as? HistoryTransferAccess.Codex)?.controller?.accountName?.value?.name?.text

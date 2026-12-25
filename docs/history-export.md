@@ -5,7 +5,7 @@ same Account settings tools and a [separate JSON format](#ollama-cloud-json-v1).
 
 ## Codex JSON v1
 
-Open the drawer → **Accounts** → tap the intended saved entry → **Local usage history** →
+On **Usage**, open the account selector → tap the intended saved entry’s gear → **Local usage history** →
 **Export history**. The settings entry need not be the current Usage dashboard account. Android's
 Storage Access Framework (`ACTION_CREATE_DOCUMENT`, `application/json`) saves
 `codexbar-history-v1.json` without a storage permission. Cancellation is silent;
@@ -153,7 +153,7 @@ runtime proof; compilation, JVM/native execution, lint and coverage remain CI ga
 
 ## Ollama Cloud JSON v1
 
-Open the drawer → **Accounts** → tap the intended saved Ollama Cloud entry →
+On **Usage**, open the account selector → tap the intended saved Ollama Cloud entry’s gear →
 **Local usage history**. **Export history** suggests `ollama-cloud-history-v1.json`.
 It saves only the retained local observations of that entry, not its API key, name,
 identifiers, live quota state, raw Ollama responses, or any server-side history.

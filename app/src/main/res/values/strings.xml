@@ -345,7 +345,6 @@
     <string name="background_refresh_got_it">Got it</string>
     <string name="background_refresh_manual_directions">In Android Settings, go to Apps > %1$s > Battery.</string>
     <string name="dashboard_menu">Open details menu</string>
-    <string name="dashboard_back">Back to dashboard</string>
     <string name="drawer_history">Full local history details</string>
     <string name="drawer_connection">Full live connection details</string>
     <string name="dashboard_disconnected">Sign in to see your usage</string>
@@ -422,15 +421,12 @@
     <string name="history_export_account_success">History exported for %1$s</string>
     <string name="history_export_account_failure">Could not export history for %1$s. Please try again.</string>
     <string name="accounts_title">Accounts</string>
-    <string name="accounts_required">Add or manage an account to view usage.</string>
     <string name="accounts_empty">No saved accounts</string>
     <string name="accounts_unavailable">Saved accounts are unavailable.</string>
     <string name="account_settings_resolving">Opening saved account…</string>
     <string name="account_unavailable">This saved account is no longer available.</string>
-    <string name="accounts_back">Back to Accounts</string>
     <string name="account_codex_label">Codex (%1$s)</string>
-    <string name="account_picker">Switch dashboard account</string>
-    <string name="account_picker_current">Switch dashboard account · selected: %1$s</string>
+    <string name="account_picker_current">Open Accounts · selected: %1$s</string>
     <string name="account_picker_failed">The dashboard account could not be changed.</string>
     <string name="account_add_prompt">Choose a local name for this Codex account.</string>
     <string name="account_add_name_limit">Required · up to 80 characters</string>
@@ -505,4 +501,6 @@
     <string name="ollama_from_local_history">From local history</string>
     <string name="ollama_remove_scope">This removes the saved API key and this local account entry from the device. It does not revoke the key or delete your Ollama Cloud account.</string>
     <string name="ollama_remove_failed">Could not finish removing this account. Try again.</string>
+    <string name="account_settings_for">Settings for %1$s</string>
+    <string name="dashboard_up">Navigate up</string>
 </resources>

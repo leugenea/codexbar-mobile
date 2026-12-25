@@ -85,7 +85,7 @@ class RussianLocalizationTest {
             awaitConnectionScreen(compose, owner)
             scenario.onActivity { assertEquals(russian, it.resources.configuration.locales[0]) }
             compose.onNodeWithTag("route-title").assertTextEquals("Использование")
-            compose.onNodeWithTag("open-drawer").assertContentDescriptionEquals("Открыть меню")
+            compose.onNodeWithTag("open-diagnostics").assertContentDescriptionEquals("Открыть меню")
             openRussianRoute(DashboardRoute.ACCOUNT_SETTINGS, "Настройки аккаунта", "account-settings")
             capture.layout(compose.onNodeWithTag("account-settings-state").performScrollTo()
                 .assertTextEquals("Состояние: нет активного сеанса · проблема: —"))
@@ -104,7 +104,7 @@ class RussianLocalizationTest {
             compose.onNodeWithTag("dashboard-observed-at").performScrollTo()
                 .assert(hasText("Данные на ", substring = true) and hasText("янв", substring = true))
             compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("route-header"))
-            capture.capture("localized-ru-dashboard", scenario, fixture, listOf("open-drawer"))
+            capture.capture("localized-ru-dashboard", scenario, fixture, listOf("open-diagnostics"))
 
             openRussianRoute(DashboardRoute.LOCAL_HISTORY_DETAILS, "Подробности локальной истории", "connection-history")
             capture.layout(compose.onNodeWithTag("history-navigation-title").performScrollTo()
@@ -128,8 +128,12 @@ class RussianLocalizationTest {
     private fun openRussianRoute(route: DashboardRoute, label: String, root: String) {
         returnDashboard(compose, fixture.owner)
         compose.onNodeWithTag("connection-screen").performScrollToNode(hasTestTag("route-header"))
-        compose.onNodeWithTag("open-drawer").performClick()
-        compose.onNodeWithTag("drawer-${route.name}").assertTextEquals(label).performClick()
+        if (route == DashboardRoute.ACCOUNT_SETTINGS) {
+            compose.onNodeWithTag("open-account-settings").performScrollTo().assertTextEquals(label).performClick()
+        } else {
+            compose.onNodeWithTag("open-diagnostics").performClick()
+            compose.onNodeWithTag("diagnostics-${route.name}").assertTextEquals(label).performClick()
+        }
         compose.waitUntil(8_000) { compose.onAllNodesWithTag(root).fetchSemanticsNodes().size == 1 }
         compose.waitForIdle()
         settleConnectionCommands(compose, fixture.owner, "$route localized route")

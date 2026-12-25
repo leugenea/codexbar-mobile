@@ -17,7 +17,7 @@ honest projections of the one process owner; no sample model or preview route is
 
 ```text
 MainActivity / StateFlow observer + identity-tagged STARTED lifecycle observer
-    -> ConnectionScreen / Usage + picker, Accounts + addressed settings, debug-only detail routes
+    -> ConnectionScreen / Usage + Accounts sheet, addressed settings, debug-only detail routes
     -> NativeConnection / one lazy AccountRuntimeOwner with entry-owned runtimes
 PeriodicUsageRefreshWorker / enrolled partition UUID -> same AccountRuntimeOwner
 ```
@@ -308,7 +308,7 @@ lifetime and catalog selection epoch. It rereads after refresh completion and af
 import replaces that address's history. A selection change or pending removal revokes the
 old presentation even while a local read or chart projection is in flight. Usage has no
 separate Ollama history destination; exact observations remain available through addressed
-Account settings export/import. The Codex diagnostic drawer policy is unchanged.
+Account settings export/import. The Codex diagnostics remain debug-only.
 
 For live legacy percentage cards, the [archived Ollama pricing FAQ](https://web.archive.org/web/20260801160546id_/https://ollama.com/pricing)
 specifies five-hour session and seven-day weekly resets. A valid measurement and an
@@ -606,18 +606,18 @@ churning foreground leases or cancelling the fresh login's accepted read. Desele
 hides delivered history while accepted rotation/native storage settles under its original
 entry. Root checks precede recorder/request/cache use, so A → B → equal-query A cannot
 re-authorize an already-delivered predecessor. Settings handles remain independently
-addressed and dormant. Both builds expose **Accounts**, a catalog-ordered list of
-confirmed entries with service icons, `Codex (local name)` rows and a fixed **+ Add
-account** action. A row opens only its exact
-settings entry, waiting for the original Add handle if a catalog operation confirms
-that entry before owner adoption. Back returns to Accounts, then Usage. A removed
-row's open settings cannot fall through to the dashboard or another entry. Only the dashboard
-top-right picker explicitly changes an existing selection and shows the service icon
-and local name on each row. Add uses the same process owner's
-candidate flow; durable admission selects and activates it, without a second UI
-selection or provider request. A live Add reattaches to the exact in-memory handle
-on configuration recreation; ordinary routes return to Usage. No authentication
-state or draft is saved. The existing attributed provider mark is reused.
+addressed and dormant. The shared Usage selector opens a Material 3 Accounts sheet with
+one or more confirmed entries. Row keys and addressed gear actions use the immutable entry
+identity; visible and spoken labels reuse provider, local name and the existing fallback
+copy. Identical same-provider fallback labels are not new identity information. The gear
+waits for the original Add handle if the catalog confirms that entry before owner adoption.
+Settings Up or Back reopens the sheet without changing the Usage selection. A removed
+target never falls through to another entry. Selecting another row alone activates the
+existing switch/refresh path; selecting the active row just dismisses the sheet. Empty
+Usage shows direct **Add account**, while unavailable catalog metadata is distinct. Add
+moves from the sheet to the existing dialog without stacking windows; recreation reattaches
+the live Add and its origin in memory. Durable Add admission selects and activates without
+a second UI selection or provider request. No authentication state or draft is saved.
 
 ## Local account display name
 
@@ -1117,23 +1117,21 @@ and the conditional assembled acceptance contract are described below.
 
 ## Production bounded history navigation (M4b-3a)
 
-The Connection screen defaults to the compact dashboard. Debug's modal drawer contains
-**Full local history details**, **Full live connection details**, and **Account settings**
-anchored at its bottom. The release build type omits both diagnostic entries, independently
-of development/RC/stable version channels. Generated `BuildConfig.DEBUG` is the sole policy,
-with no runtime toggle or extra flavor. The root normalizes any disallowed remembered/internal
-selection to dashboard before Back handling, history requests, headers or screen rendering;
-there is currently no saved route. Both builds retain Account settings and the unchanged
-root-owned SAF callbacks. Shared diagnostic code need not be removed from release bytes.
+The Connection screen defaults to the compact dashboard. Debug’s Usage overflow opens
+**Full local history details** and **Full live connection details**. The release build type
+has neither the trigger nor either entry, independently of development/RC/stable version
+channels. `BuildConfig.DEBUG` is the sole build-type policy. The root normalizes disallowed
+selections to Usage before rendering or submitting history requests. Ordinary routes are
+transient. Both builds retain addressed Account settings and root-owned SAF callbacks.
+Shared diagnostic code need not be removed from release bytes.
 Exact build commands and hosted evidence boundaries are in
 [CONTRIBUTING](CONTRIBUTING.md#development-and-user-facing-ui).
 Account settings alone hosts local naming, device sign-in
 (including reauthorization, cancellation, code copy and browser launch), and confirmed
-local removal. The dashboard and connection details instead point disconnected users
-to Account settings with an open action; usage/session refresh controls stay in place.
+local removal. Usage offers direct Add when empty and the Accounts selector when populated;
+usage/session refresh controls stay in place.
 Account settings has no history-page interest and navigation never starts provider I/O.
-Back closes an open drawer first;
-Back/up from details returns dashboard. Recreation resets these ephemeral UI
+Back closes an open modal first; Back/Up from debug details returns to Usage. Recreation resets these ephemeral UI
 choices to dashboard/closed, without replacing the process owner. A route
 may remain within the same Activity across account revocation;
 it is only ephemeral presentation state, and actual authority fences all facts.
@@ -1493,7 +1491,7 @@ the precision suffix only; original instants, containing-hour formatting, elapse
 countdown math and recognized weekly inclusive60-second conflict policy remain.
 
 New mandatory dashboard JVM/native identities extend all existing campaigns;
-seven actual dashboard/disclosure/drawer/detail capture identities extend the
+seven actual dashboard/disclosure/diagnostics/detail capture identities extend the
 21 prior gallery identities. Existing exact facts, pixels, clipping, security,
 privacy, lifetime, admission and pagination assertions remain required through
 the new routes. Native collection/appearance, hosted lint/JVM/instrumented execution,
@@ -1794,10 +1792,10 @@ localhost mock of the same publisher protocol. Its exact downloaded signed APK i
 installed/pulled/inspected/launched after debug observations on the same existing
 emulator, outside all coverage retries; production-package cleanup preserves graph
 failure precedence. It also drives platform UI dumps/ADB on those unchanged signed release
-bytes: dashboard, restricted drawer, disconnected Account history tools and Back.
+bytes: empty Usage, direct Add before authentication and Back to empty Usage.
 XML/PNG hashes and observed process IDs join the existing certificate/APK/build identity.
-The observer checks enabled export and disabled import without logging in; it does not
-claim an authenticated release SAF flow or credential-restoration proof. Existing debug
+The observer requires absent diagnostics and disabled sign-in without a local name;
+it does not claim a populated release sheet, authenticated SAF or credential restoration. Existing debug
 native tests retain the full menu and shared authenticated export/import callback/lifetime
 coverage. No dependency, coverage exclusion/threshold, flavor matrix or native retry/resource
 budget is added. Actual SDK/native timing

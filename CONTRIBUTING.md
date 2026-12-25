@@ -337,27 +337,23 @@ release omits both, including a release variant built with a development version
 have the same restricted UI; debug remains full irrespective of the version channel.
 There is no runtime switch. Disallowed internal/remembered selections resolve to
 the dashboard before rendering or submitting history interest. Ordinary routes are
-transient. Both builds show **Accounts** and the dashboard account picker. Account
-settings are addressed from the Accounts list and use the same root-owned history
-export/import launchers, even for an account not selected for Usage. Package IDs,
+transient. Both builds use the Usage selector to open the Accounts sheet; the gear
+opens exact-entry settings, whose root-owned history export/import launchers also
+work for an account not selected for Usage. Package IDs,
 production upgrade identity, dev isolation and the single `releaseRuntimeClasspath`
 inventory/signing/capsule remain unchanged. This policy makes no claim that diagnostic
 code/resources are removed from the APK and does not reinterpret historical APKs.
 
-Hosted acceptance pairs the existing real debug drawer/detail and authenticated SAF
-native tests/captures with `verify_release_installation.py` on the **exact** signed,
-mock-downloaded nondebuggable RC. The latter saves actual platform UI XML and PNGs for
-launch, the restricted drawer, empty Accounts, Add before authentication, Back to
-Accounts, and Back to the dashboard;
-each pair is hashed in the existing APK/certificate/build-bound `identity.json`.
-It uses only platform UIAutomator/ADB, bounded labelled steps and the existing emulator,
-outside coverage retries and within its existing four-minute bound. Missing/ambiguous
-controls, either diagnostic label, enabled sign-in without a local name, invalid evidence
-or lost foreground identity fail the observer; installation, signature, byte identity,
-manifest and cleanup checks remain mandatory. Review the actual saved PNGs, not just receipts.
+Hosted acceptance pairs the real debug diagnostics and authenticated SAF native tests
+with `verify_release_installation.py` on the **exact** signed, mock-downloaded
+nondebuggable RC. The release observer saves platform UI XML and PNGs for empty Usage,
+direct Add before authentication, and one Back to empty Usage. Each pair is hashed in
+the existing APK/certificate/build-bound `identity.json`. It uses platform UIAutomator/ADB
+with bounded steps on the existing emulator, outside coverage retries. Missing/ambiguous
+controls, the debug trigger or either diagnostic label, enabled sign-in without a name,
+invalid evidence or lost foreground identity fail the observer. Review the actual PNGs.
 
-**Evidence boundary:** the credential-free release observer exercises the real empty
-Accounts route and pre-authentication Add UI only; it does not seed a saved account.
+**Evidence boundary:** the release observer does not seed a saved account or authenticate.
 Addressed history export/import, cancellation, lifetime isolation and recreation are
 exercised with synthetic accounts through the actual shared Activity and root launchers
 in the debug native suites. A completed authenticated flow in the

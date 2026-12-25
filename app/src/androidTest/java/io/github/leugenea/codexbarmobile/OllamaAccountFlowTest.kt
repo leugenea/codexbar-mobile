@@ -106,8 +106,7 @@ class OllamaAccountFlowTest {
         fixture.installActivity()
         ActivityScenario.launch(MainActivity::class.java).use {
             awaitEmptyDashboardPicker("pristine dashboard")
-            openAccounts(compose)
-            click("accounts-add")
+            openAddAccount(compose)
             click("add-type-ollama")
             compose.onNodeWithTag("add-account-name").performTextReplacement("Synthetic first")
             submit(FIRST)
@@ -115,23 +114,21 @@ class OllamaAccountFlowTest {
             val saved = currentOllama()
             assertEquals("First successful save commits exactly one account", listOf(saved), fixture.catalog.snapshots.value.entries)
             compose.onNodeWithTag("account-picker").assertIsDisplayed().assertIsEnabled().performClick()
-            awaitTag("account-picker-menu")
-            compose.onNodeWithTag("account-pick-${saved.storage.id}").assertIsDisplayed().assertIsSelected().performClick()
-            awaitUi("close the sole-account picker menu") {
-                compose.onAllNodesWithTag("account-picker-menu").fetchSemanticsNodes().isEmpty()
+            awaitTag("accounts-sheet")
+            compose.onNodeWithTag("account-row-${saved.storage.id}").assertIsDisplayed().assertIsSelected().performClick()
+            awaitUi("close the sole-account sheet") {
+                compose.onAllNodesWithTag("accounts-sheet").fetchSemanticsNodes().isEmpty()
             }
 
             openAddressedSettings(compose, saved.storage.id)
             click("remove-account")
             click("remove-account-confirm")
-            awaitUi("last removal publishes an empty catalog and returns to Accounts") {
+            awaitUi("last removal publishes an empty catalog and returns to Usage") {
                 fixture.catalog.snapshots.value.entries.isEmpty() &&
                     compose.onAllNodesWithText(fixture.context.getString(R.string.accounts_empty)).fetchSemanticsNodes().size == 1
             }
-            click("details-back")
             awaitEmptyDashboardPicker("dashboard after last removal")
-            openAccounts(compose)
-            compose.onNodeWithTag("accounts-add").assertIsDisplayed().assertIsEnabled().performClick()
+            openAddAccount(compose)
             awaitTag("add-account-dialog")
         }
     }
@@ -181,8 +178,7 @@ class OllamaAccountFlowTest {
             fixture.phase(fixture.runtime(fixture.a), ConnectionPhase.RESTORED)
             fixture.settle(fixture.runtime(fixture.a))
             val codexBefore = fixture.bytes(fixture.a)
-            openAccounts(compose)
-            click("accounts-add")
+            openAddAccount(compose)
             click("add-type-ollama")
             val name = "Synthetic Ollama"
             compose.onNodeWithTag("add-account-name").performTextReplacement(name)
@@ -193,8 +189,7 @@ class OllamaAccountFlowTest {
             assertTrue("Raw input semantics must be blank", field[SemanticsProperties.InputText].text.isEmpty())
             assertTrue("Autofill cannot save the draft", field[SemanticsProperties.FillableData].textValue.isNullOrEmpty())
             scenario.recreate()
-            openAccounts(compose)
-            click("accounts-add")
+            openAddAccount(compose)
             click("add-type-ollama")
             compose.onNodeWithTag("add-account-name").performTextReplacement(name)
             compose.onNodeWithTag("add-account-submit").assertIsNotEnabled()
@@ -237,8 +232,7 @@ class OllamaAccountFlowTest {
             assertFalse(historyDirectory(first.storage).exists())
             assertEquals(5, requests.size)
 
-            openAccounts(compose)
-            click("accounts-add")
+            openAddAccount(compose)
             click("add-type-ollama")
             compose.onNodeWithTag("add-account-name").performTextReplacement(name)
             submit(SECOND)
@@ -315,14 +309,14 @@ class OllamaAccountFlowTest {
             assertEncrypted(second, SECOND)
             click("remove-account")
             click("remove-account-confirm")
-            awaitTag("accounts-screen")
+            awaitTag("accounts-sheet")
             assertRemoved(second.storage)
             assertEquals(first.storage.id, fixture.catalog.snapshot().selected)
             assertEncrypted(first, FIRST)
             openAddressedSettings(compose, first.storage.id)
             click("remove-account")
             click("remove-account-confirm")
-            awaitTag("accounts-screen")
+            awaitTag("accounts-sheet")
             assertRemoved(first.storage)
             assertEquals(fixture.a.storage.id, fixture.catalog.snapshot().selected)
             assertTrue(fixture.keyExists(fixture.a))
@@ -466,9 +460,9 @@ class OllamaAccountFlowTest {
                         tip.assertIsDisplayed()
                         captureClosedPicker(prefix, "ollama", "Ollama Cloud (Synthetic Ollama)")
                         click("account-picker")
-                        compose.onNodeWithTag("account-pick-${fixture.a.storage.id}").assertTextEquals("Codex (Synthetic A)")
-                        compose.onNodeWithTag("account-pick-${ollama.storage.id}")
-                            .assertTextEquals("Ollama Cloud (Synthetic Ollama)").assertIsSelected().performClick()
+                        compose.onNodeWithTag("account-row-${fixture.a.storage.id}").assertTextEquals("Codex", "Synthetic A")
+                        compose.onNodeWithTag("account-row-${ollama.storage.id}")
+                            .assertTextEquals("Ollama Cloud", "Synthetic Ollama").assertIsSelected().performClick()
                         val purchased = captureDetailsCard(prefix, "ollama-purchased-credits", "Purchased credits", "ollama-purchased-balance")
                         compose.onNodeWithTag("ollama-purchased-balance").assertTextEquals("Balance: 7.25 USD")
 
@@ -482,7 +476,6 @@ class OllamaAccountFlowTest {
                         assertEquals(banked, purchased)
                         compose.onNodeWithTag("banked-disclosure-item-0").assertIsDisplayed().assertHasNoClickAction()
 
-                        compose.onNodeWithTag("open-drawer").performScrollTo()
                         openAccounts(compose)
                         val codexRow = assertAccountRow(fixture.a, "Codex (Synthetic A)")
                         val ollamaRow = assertAccountRow(ollama, "Ollama Cloud (Synthetic Ollama)")
@@ -614,6 +607,7 @@ class OllamaAccountFlowTest {
         fixture.installActivity()
         val locales = fixture.context.getSystemService(LocaleManager::class.java)
         val original = locales.applicationLocales
+        val device = HistoryAcceptanceSettings()
         val russian = Locale.forLanguageTag("ru-RU")
         try {
             locales.applicationLocales = LocaleList(russian)
@@ -623,12 +617,9 @@ class OllamaAccountFlowTest {
                 assertPlatformScreenshot(compose, "ollama-ru-live-usage", "ollama-observed-at")
                 assertMixedPicker(ollama, "Synthetic A")
 
-                click("open-drawer")
-                click("drawer-ACCOUNTS")
-                awaitTag("accounts-screen")
+                openAccounts(compose)
                 assertMixedAccountRows(ollama, "Synthetic A")
-                click("account-row-${ollama.storage.id}")
-                awaitTag("settings-address-${ollama.storage.id}")
+                openAddressedSettings(compose, ollama.storage.id)
                 scrollToClick("account-name-edit")
                 val renamed = "Новый псевдоним"
                 compose.onNodeWithTag("account-name-input").performTextReplacement(renamed)
@@ -638,46 +629,62 @@ class OllamaAccountFlowTest {
                         compose.onAllNodesWithTag("account-name-input").fetchSemanticsNodes().isEmpty()
                 }
                 scrollToClick("details-back")
-                awaitTag("accounts-screen")
+                awaitTag("accounts-sheet")
                 assertMixedAccountRows(ollama, renamed)
-                assertPlatformScreenshot(compose, "ollama-ru-renamed-accounts", "route-title")
-                click("details-back")
+                assertPlatformScreenshot(compose, "ollama-ru-renamed-accounts", "accounts-title")
+                dismissAccounts(compose)
                 awaitTag("ollama-usage")
                 assertMixedPicker(ollama, renamed, capture = true)
                 assertEquals(ollama.storage.id, fixture.catalog.snapshot().selected)
+                device.narrowPhone()
+                device.apply(true, 2f)
+                device.observe(compose, scenario, landscape = true, dark = true, font = 2f)
+                openAccounts(compose)
+                val a = "account-row-${fixture.a.storage.id}"
+                val b = "account-row-${ollama.storage.id}"
+                compose.onNodeWithTag("accounts-list").performScrollToNode(hasTestTag(a))
+                compose.onNodeWithTag(a).assertTextEquals("Codex", "Synthetic A").assertIsNotSelected()
+                compose.onNodeWithTag("accounts-list").performScrollToNode(hasTestTag(b))
+                compose.onNodeWithTag(b).assertTextEquals("Ollama Cloud", renamed).assertIsSelected()
+                compose.onNodeWithTag("account-gear-${ollama.storage.id}")
+                    .assertContentDescriptionEquals("Настройки аккаунта: Ollama Cloud ($renamed)").assertHasClickAction()
+                compose.onNodeWithTag("accounts-add").assertIsDisplayed().assertIsEnabled()
+                assertPlatformScreenshot(compose, "accounts-ru-landscape-dark-large-font", "accounts-title")
+                dismissAccounts(compose)
+                assertEquals(ollama.storage.id, fixture.catalog.snapshot().selected)
             }
         } finally {
-            locales.applicationLocales = original
+            try { device.restore() } finally { locales.applicationLocales = original }
         }
     }
 
     private fun assertMixedPicker(ollama: CatalogEntry, name: String, capture: Boolean = false) {
         val label = "Ollama Cloud ($name)"
         compose.onNodeWithTag("account-picker")
-            .assertContentDescriptionEquals("Переключить аккаунт на экране использования · выбран: $label").performClick()
-        compose.onNodeWithTag("account-pick-${fixture.a.storage.id}").assertTextEquals("Codex (Synthetic A)").assertIsNotSelected()
-        val item = "account-pick-${ollama.storage.id}"
-        compose.onNodeWithTag(item).assertTextEquals(label).assertIsSelected()
+            .assertContentDescriptionEquals("Открыть список аккаунтов · выбран: $label").performClick()
+        compose.onNodeWithTag("account-row-${fixture.a.storage.id}").assertTextEquals("Codex", "Synthetic A").assertIsNotSelected()
+        val item = "account-row-${ollama.storage.id}"
+        compose.onNodeWithTag(item).assertTextEquals("Ollama Cloud", name).assertIsSelected()
         if (capture) assertPlatformScreenshot(compose, "ollama-ru-renamed-picker", item)
         click(item)
-        compose.onNodeWithTag("account-picker-menu").assertDoesNotExist()
+        compose.onNodeWithTag("accounts-sheet").assertDoesNotExist()
     }
 
     private fun assertMixedAccountRows(ollama: CatalogEntry, name: String) {
-        compose.onNodeWithTag("account-row-${fixture.a.storage.id}").assertTextEquals("Codex (Synthetic A)").assertIsDisplayed()
-        compose.onNodeWithTag("account-row-${ollama.storage.id}").assertTextEquals("Ollama Cloud ($name)").assertIsDisplayed()
+        compose.onNodeWithTag("account-row-${fixture.a.storage.id}").assertTextEquals("Codex", "Synthetic A").assertIsDisplayed()
+        compose.onNodeWithTag("account-row-${ollama.storage.id}").assertTextEquals("Ollama Cloud", "$name").assertIsDisplayed()
     }
 
     private fun captureClosedPicker(prefix: String, provider: String, label: String) {
-        compose.onNodeWithTag("account-picker-menu").assertDoesNotExist()
+        compose.onNodeWithTag("accounts-sheet").assertDoesNotExist()
         val picker = compose.onNodeWithTag("account-picker").assertHasClickAction()
             .assertContentDescriptionEquals(fixture.context.getString(R.string.account_picker_current, label)).fetchSemanticsNode()
         val density = HistoryAcceptanceCapture(compose).layout(compose.onNodeWithTag("route-title")).layoutInput.density.density
         assertTrue(picker.size.width >= 48 * density && picker.size.height >= 48 * density)
         val icon = decorativeAccountIcon("account-picker-icon", "account-picker")
         val bounds = icon.fetchSemanticsNode().boundsInRoot
-        assertEquals(20 * density, bounds.width, 1f)
-        assertEquals(20 * density, bounds.height, 1f)
+        assertEquals(24 * density, bounds.width, 1f)
+        assertEquals(24 * density, bounds.height, 1f)
         assertPlatformScreenshot(compose, "$prefix-$provider-picker", "account-picker-icon", icon)
     }
 
@@ -694,12 +701,18 @@ class OllamaAccountFlowTest {
 
     private fun assertAccountRow(entry: CatalogEntry, label: String): Pair<Float, Rect> {
         val tag = "account-row-${entry.storage.id}"
-        val row = compose.onNodeWithTag(tag).assertIsDisplayed().assertHasClickAction().assertTextEquals(label).fetchSemanticsNode()
+        val provider = if (entry.type == AccountType.CODEX) "Codex" else "Ollama Cloud"
+        val row = compose.onNodeWithTag(tag).assertIsDisplayed().assertHasClickAction().assertTextEquals(provider, requireNotNull(entry.name)).fetchSemanticsNode()
+        val gear = compose.onNodeWithTag("account-gear-${entry.storage.id}").assertContentDescriptionEquals("Settings for $label")
+            .assertIsDisplayed().assertHasClickAction().fetchSemanticsNode()
         val descendant = hasAnyAncestor(hasTestTag(tag))
         val icon = decorativeAccountIcon("account-row-icon", tag).fetchSemanticsNode()
         val text = compose.onNode(hasTestTag("account-row-label") and descendant, useUnmergedTree = true)
         val layout = HistoryAcceptanceCapture(compose).layout(text)
         val size = 24 * layout.layoutInput.density.density
+        for (target in listOf(row, gear)) assertTrue("Distinct row and gear meet the 48dp target", target.size.height >= 2 * size &&
+            target.size.width >= 2 * size)
+        assertTrue("Settings gear is not inside the selection touch target", row.boundsInRoot.right <= gear.boundsInRoot.left)
         assertEquals(size, icon.boundsInRoot.width, 1f)
         assertEquals(size, icon.boundsInRoot.height, 1f)
         assertTrue(icon.boundsInRoot.right < text.fetchSemanticsNode().boundsInRoot.left)
@@ -2061,9 +2074,9 @@ class OllamaAccountFlowTest {
             for (tag in listOf("history-export", "history-import")) {
                 compose.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertIsEnabled()
             }
-            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-            awaitTag("accounts-screen")
-            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            pressFocusedBack(compose, "route-title")
+            awaitTag("accounts-sheet")
+            dismissAccounts(compose)
             awaitTag("ollama-usage")
             awaitTag("$weekly-pace")
             assertUsageCharts(session, weekly)
@@ -2332,8 +2345,8 @@ class OllamaAccountFlowTest {
         return requireNotNull(result)
     }
     private fun pick(entry: CatalogEntry) {
-        click("account-picker")
-        click("account-pick-${entry.storage.id}")
+        openAccounts(compose)
+        click("account-row-${entry.storage.id}")
         if (entry.type == AccountType.OLLAMA_CLOUD) awaitSelectedOllama(entry)
         else awaitUi("select Codex ${entry.storage.id}") { fixture.owner.dashboard().value?.id == entry.storage.id }
     }

@@ -54,11 +54,14 @@ internal class AddAccountPresentation : ViewModel() {
     var pendingOllama by mutableStateOf<AccountStorage?>(null)
         private set
     private var submission: Job? = null
+    var fromSheet = false
+        private set
     val observing get() = submission?.isActive == true
     fun isActive(candidate: CodexAddition) = handle === candidate && observing
 
-    fun open(owner: AccountRuntimeOwner) {
+    fun open(owner: AccountRuntimeOwner, fromSheet: Boolean) {
         if (busy) return
+        this.fromSheet = fromSheet
         failure = null
         added = false
         pendingOllama = owner.pendingOllamaAddition()

@@ -108,7 +108,7 @@ class UsageMessagesTest {
         transport.usageStatus = 503
         transport.heldPath = ReadOperation.USAGE.path
         compose.onNodeWithTag("account-picker").performClick()
-        compose.onNodeWithTag("account-pick-${fixture.a.storage.id}").performClick()
+        compose.onNodeWithTag("account-row-${fixture.a.storage.id}").performClick()
         view.loading { transport.liveHeldCall(ReadOperation.USAGE.path) != null }
         compose.onNodeWithTag("ollama-read-status").assertDoesNotExist()
         compose.onNodeWithTag("ollama-observed-at").assertDoesNotExist()

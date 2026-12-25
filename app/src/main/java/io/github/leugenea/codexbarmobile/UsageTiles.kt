@@ -44,7 +44,7 @@ internal sealed interface UsageTile {
     val hasQuotaValue: Boolean get() = false
 
     data object BackgroundTip : UsageTile
-    class AccountsLink(val open: () -> Unit, val accounts: Boolean) : UsageTile
+    class SettingsLink(val open: () -> Unit, val prompt: Boolean) : UsageTile
     class Percentage(@param:StringRes val title: Int, val percent: BigDecimal?, reset: PresentedTime?, val pace: String?,
         val cardTag: String, val valueTag: String, val chartTag: String, val chart: UsageChart?, val notice: UsageMessage?) : UsageTile {
         private val quotaReset = reset?.takeIf {
@@ -69,11 +69,11 @@ internal class UsageChart(val drawing: HistoryChartDrawing, val domain: PlotTime
     val notes: List<UsageMessage> = emptyList())
 
 @Composable
-internal fun UsagePage(header: @Composable () -> Unit, usage: UsagePageContent?, openAccounts: () -> Unit) {
+internal fun UsagePage(header: @Composable () -> Unit, usage: UsagePageContent?, accountEntry: @Composable () -> Unit) {
     DashboardRefresh(usage?.refresh) {
         DetailPage(DashboardRoute.DASHBOARD, header) {
-            if (usage == null) AccountSettingsLink(openAccounts, accounts = true)
-            else Column(Modifier.testTag(usage.tag), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            accountEntry()
+            if (usage != null) Column(Modifier.testTag(usage.tag), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 UsageStatus(usage.status, usage.time)
                 usage.tiles.forEach { UsageTileContent(it, usage.time) }
             }
@@ -85,7 +85,7 @@ internal fun UsagePage(header: @Composable () -> Unit, usage: UsagePageContent?,
 private fun UsageTileContent(tile: UsageTile, time: PhoneTimeConfiguration) {
     when (tile) {
         UsageTile.BackgroundTip -> BackgroundRefreshTip()
-        is UsageTile.AccountsLink -> AccountSettingsLink(tile.open, tile.accounts)
+        is UsageTile.SettingsLink -> AccountSettingsLink(tile.open, tile.prompt)
         is UsageTile.Percentage -> PercentageQuotaCard(tile, time)
         is UsageTile.BankedResets -> BankedResetCard(tile.model, time)
         is UsageTile.MonthlyAllowance -> MonthlyAllowanceCard(tile, time)

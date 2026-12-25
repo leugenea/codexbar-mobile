@@ -8,7 +8,7 @@ import io.github.leugenea.codexbarmobile.usage.UsageObservation
 import io.github.leugenea.codexbarmobile.usage.WindowKind
 
 @Composable
-internal fun codexUsage(state: ConnectionState, openAccountSettings: () -> Unit, accounts: Boolean,
+internal fun codexUsage(state: ConnectionState, openLegacySettings: (() -> Unit)?,
     source: HistoryGraphSnapshot, current: HistoryPresentationRequest.Current, authority: HistoryDisplayContext?,
     observer: HistoryUiObserver?, selection: DashboardSelection, refresh: () -> Unit): UsagePageContent {
     val time = phoneTimeConfiguration()
@@ -22,7 +22,7 @@ internal fun codexUsage(state: ConnectionState, openAccountSettings: () -> Unit,
     val tiles = buildList {
         // The confirmed selection excludes the empty dashboard and uncommitted Add candidates.
         if (selection.id != null) add(UsageTile.BackgroundTip)
-        if (DashboardPresentation.loginVisible(state.phase)) add(UsageTile.AccountsLink(openAccountSettings, accounts))
+        if (openLegacySettings != null) add(UsageTile.SettingsLink(openLegacySettings, DashboardPresentation.loginVisible(state.phase)))
         addAll(percentageQuotaTiles(usage.windows, time) { window ->
             codexQuotaFacts(window, displays.getValue(window.kind), usage.observation)
         })
