@@ -120,7 +120,7 @@ internal fun CodexMark(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun AccountMark(type: AccountType, modifier: Modifier = Modifier) {
+internal fun AccountMark(type: AccountType, modifier: Modifier = Modifier) {
     val drawable = if (type == AccountType.CODEX) R.drawable.ic_chatgpt else R.drawable.ic_cloud_outline
     Icon(painterResource(drawable), contentDescription = null, modifier = modifier.size(24.dp))
 }

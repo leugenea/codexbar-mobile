@@ -88,7 +88,7 @@ class RussianLocalizationTest {
             compose.onNodeWithTag("open-diagnostics").assertContentDescriptionEquals("Открыть меню")
             openRussianRoute(DashboardRoute.ACCOUNT_SETTINGS, "Настройки аккаунта", "account-settings")
             capture.layout(compose.onNodeWithTag("account-settings-state").performScrollTo()
-                .assertTextEquals("Состояние: нет активного сеанса · проблема: —"))
+                .assertTextEquals("Нет сохранённых данных для входа. Добавьте аккаунт, чтобы получать статистику."))
             compose.onNodeWithTag("history-export").performScrollTo().assertTextEquals("Экспортировать историю")
             compose.onNodeWithTag("history-import").performScrollTo().assertTextEquals("Импортировать историю")
             compose.onNodeWithTag("connect").performScrollTo().assertTextEquals("Добавить аккаунт").performClick()

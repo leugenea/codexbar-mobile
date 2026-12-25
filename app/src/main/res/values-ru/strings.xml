@@ -20,6 +20,27 @@
     <string name="account_remove_confirm">Удалить аккаунт</string>
     <string name="account_remove_cancel">Отмена</string>
     <string name="account_history_tools">Локальная история использования</string>
+    <string name="account_connection">Подключение</string>
+    <string name="account_connection_restoring">Поиск сохранённых данных для входа…</string>
+    <string name="account_connection_idle">Нет сохранённых данных для входа. Добавьте аккаунт, чтобы получать статистику.</string>
+    <string name="account_connection_signing_in">Подготовка входа…</string>
+    <string name="account_connection_browser">Завершите вход в браузере.</string>
+    <string name="account_connection_reading">Получение статистики…</string>
+    <string name="account_connection_received">Статистика получена</string>
+    <string name="account_connection_no_usage">Сервис не вернул статистику.</string>
+    <string name="account_connection_codex_saved">Данные для входа сохранены. Проверьте обновления на экране «Использование».</string>
+    <string name="account_connection_ollama_saved">Аккаунт сохранён. Проверьте обновления на экране «Использование».</string>
+    <string name="account_connection_cancelled">Вход отменён. Можно повторить попытку.</string>
+    <string name="account_connection_removing">Удаляем аккаунт с устройства…</string>
+    <string name="account_connection_removed">Аккаунт удалён с этого устройства.</string>
+    <string name="account_connection_reauth">Войдите снова, чтобы получать статистику.</string>
+    <string name="account_connection_failed">Не удалось подключиться. Попробуйте ещё раз.</string>
+    <string name="account_connection_storage">Не удалось получить сохранённые данные для входа. Попробуйте ещё раз.</string>
+    <string name="account_connection_read_failed">Не удалось получить всю статистику. Попробуйте ещё раз на экране «Использование».</string>
+    <string name="account_connection_browser_failed">Не удалось открыть браузер. Попробуйте войти снова.</string>
+    <string name="account_connection_key_rejected">Ollama отклонил сохранённый ключ API. Замените его, чтобы получать статистику.</string>
+    <string name="account_export_pending">Экспорт выполняется…</string>
+    <string name="account_import_pending">Импорт выполняется…</string>
 
     <!-- B1: absolute labels truncate to the containing hour, not an exact reset/expiry. -->
     <string name="time_absolute">%1$s, %2$s</string>
@@ -339,7 +360,7 @@
     <string name="history_next_page">Следующая страница</string>
     <string name="account_name_fallback">Локальный аккаунт без имени</string>
     <string name="account_name_unavailable">Локальный аккаунт · имя недоступно</string>
-    <string name="account_name_local_only">Имя хранится только на устройстве · сервис не подтвердил, кому принадлежит аккаунт</string>
+    <string name="account_name_local_only">Это имя используется только на устройстве и не подтверждает, кому принадлежит аккаунт в сервисе.</string>
     <string name="account_name_edit">Изменить локальное имя</string>
     <string name="account_name_label">Локальное имя аккаунта</string>
     <string name="account_name_limit">До 80 символов. Чтобы удалить имя, оставьте поле пустым.</string>

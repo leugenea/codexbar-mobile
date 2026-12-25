@@ -1,7 +1,6 @@
 package io.github.leugenea.codexbarmobile
 
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -18,10 +17,8 @@ internal fun AccountRemovalAction(phase: ConnectionPhase, controller: Connection
         (phase !in setOf(ConnectionPhase.REAUTH_REQUIRED, ConnectionPhase.IDLE) || controller.hasSavedAccount)
     val canShowDialog = importer?.settingsDialogsBlocked != true
     var confirming by remember(controller, removal, enabled, canShowDialog) { mutableStateOf(false) }
-    OutlinedButton(onClick = { if (importer?.canOpenSettingsDialog?.invoke() != false) confirming = true },
-        enabled = enabled && canShowDialog,
-        modifier = Modifier.testTag("remove-account")) {
-        Text(stringResource(R.string.account_remove))
+    SettingsAction(R.string.account_remove, "remove-account", enabled && canShowDialog) {
+        if (importer?.canOpenSettingsDialog?.invoke() != false) confirming = true
     }
     if (confirming && enabled && canShowDialog) AccountRemovalDialog({ confirming = false }) {
         if (confirming) {

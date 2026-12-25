@@ -20,6 +20,27 @@
     <string name="account_remove_confirm">Remove account</string>
     <string name="account_remove_cancel">Cancel</string>
     <string name="account_history_tools">Local usage history</string>
+    <string name="account_connection">Connection</string>
+    <string name="account_connection_restoring">Looking for saved sign-in…</string>
+    <string name="account_connection_idle">No saved sign-in. Add an account to read usage.</string>
+    <string name="account_connection_signing_in">Starting sign-in…</string>
+    <string name="account_connection_browser">Finish sign-in in your browser.</string>
+    <string name="account_connection_reading">Reading usage…</string>
+    <string name="account_connection_received">Usage received</string>
+    <string name="account_connection_no_usage">The provider did not return usage data.</string>
+    <string name="account_connection_codex_saved">Sign-in saved. Open Usage to check for new data.</string>
+    <string name="account_connection_ollama_saved">Account saved. Open Usage to check for new data.</string>
+    <string name="account_connection_cancelled">Sign-in cancelled. You can try again.</string>
+    <string name="account_connection_removing">Removing this account from the device…</string>
+    <string name="account_connection_removed">Account removed from this device.</string>
+    <string name="account_connection_reauth">Sign in again to read usage.</string>
+    <string name="account_connection_failed">Could not connect. Try again.</string>
+    <string name="account_connection_storage">Could not access saved sign-in. Try again.</string>
+    <string name="account_connection_read_failed">Could not finish reading usage. Try again from Usage.</string>
+    <string name="account_connection_browser_failed">Could not open the browser. Try signing in again.</string>
+    <string name="account_connection_key_rejected">Ollama rejected the saved API key. Replace it to read usage.</string>
+    <string name="account_export_pending">Export in progress…</string>
+    <string name="account_import_pending">Import in progress…</string>
 
     <!-- B1: absolute labels truncate to the containing hour, not an exact reset/expiry. -->
     <string name="time_absolute">%1$s, %2$s</string>
@@ -329,7 +350,7 @@
     <string name="history_next_page">Next admitted page</string>
     <string name="account_name_fallback">Unnamed local account</string>
     <string name="account_name_unavailable">Local account · name unavailable</string>
-    <string name="account_name_local_only">Local label only · provider identity remains unverified</string>
+    <string name="account_name_local_only">This name is only for this device. It does not verify who owns the provider account.</string>
     <string name="account_name_edit">Edit local display name</string>
     <string name="account_name_label">Local display name</string>
     <string name="account_name_limit">Up to 80 characters. Blank input clears the name.</string>

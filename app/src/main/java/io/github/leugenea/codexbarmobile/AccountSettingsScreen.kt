@@ -3,15 +3,16 @@ package io.github.leugenea.codexbarmobile
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsPropertyKey
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.leugenea.codexbarmobile.account.AccountDisplayName
+import io.github.leugenea.codexbarmobile.account.AccountType
 import io.github.leugenea.codexbarmobile.account.CatalogEntry
 import io.github.leugenea.codexbarmobile.auth.AuthState
 import io.github.leugenea.codexbarmobile.ollama.OllamaRecoveryAttempt
@@ -28,19 +29,22 @@ internal fun Modifier.observeAccountAction(action: () -> Unit) = semantics { thi
 /** Account commands stay on the existing process owner; this route owns only presentation. */
 @Composable
 internal fun AccountSettingsScreen(state: ConnectionState, controller: ConnectionController, openBrowser: () -> Unit,
-    exporter: HistoryExporter, importer: HistoryImporter, access: HistoryTransferAccess.Codex, historyAvailable: Boolean) {
+    exporter: HistoryExporter, importer: HistoryImporter, access: HistoryTransferAccess.Codex, historyAvailable: Boolean,
+    entry: CatalogEntry? = null) {
     val name by controller.accountName.collectAsState()
-    val displayed = name
+    val displayed = name.takeUnless { state.phase == ConnectionPhase.REAUTH_REQUIRED }
     val edit = displayed?.edit
-    AccountSettingsLayout(exporter, importer, access, historyAvailable, name = {
+    AccountSettingsLayout(AccountType.CODEX, exporter, importer, access, historyAvailable, name = {
         if (displayed != null) AccountNameHeader(displayed.name, edit, displayed.storageFailed, importer,
             rename = { input -> if (edit != null) controller.renameAccount(edit, input) })
-    }) {
-        Text(stringResource(R.string.gate_identity))
-        ConnectionStatusText(state, Modifier.testTag("account-settings-state"))
+        else if (entry != null) AccountNameHeader(entry.name.takeIf { entry.nameAvailable }?.let(AccountDisplayName::from),
+            null, !entry.nameAvailable, importer, rename = {})
+    }, connection = {
+        SettingsConnectionStatus(codexSettingsStatus(state))
         AccountSignIn(state, controller, access.local, openBrowser)
+    }, removal = {
         AccountRemovalAction(state.phase, controller, importer)
-    }
+    })
 }
 
 @Composable
@@ -54,7 +58,9 @@ internal fun OllamaAccountSettings(entry: CatalogEntry, owner: AccountRuntimeOwn
     var renameFailed by remember { mutableStateOf(false) }
     val access = HistoryTransferAccess.Ollama(owner, address, entry.name)
     val available = !removing && historyAvailable && access.isCurrent()
-    AccountSettingsLayout(exporter, importer, access, historyAvailable = true, showHistory = available, name = {
+    val states by owner.ollamaUsage.collectAsState()
+    val state = states[address].takeIf { available }
+    AccountSettingsLayout(AccountType.OLLAMA_CLOUD, exporter, importer, access, historyAvailable = true, showHistory = available, name = {
         val edit = address.takeIf { available && !renaming }
         AccountNameHeader(entry.name?.let(AccountDisplayName::from), edit, renameFailed, importer, allowClear = false, rename = { input ->
             if (!renaming && !removing && owner.isOllamaSettingsCurrent(address)) {
@@ -65,16 +71,22 @@ internal fun OllamaAccountSettings(entry: CatalogEntry, owner: AccountRuntimeOwn
                 }
             }
         })
-    }) {
-        Text(stringResource(R.string.account_type_ollama))
-        OllamaRecoveryAction(entry, owner, available && !renaming, importer, screenCurrent)
-        OutlinedButton(onClick = { if (importer.canOpenSettingsDialog()) confirming = true },
-            enabled = !removing && !importer.settingsDialogsBlocked, modifier = Modifier.testTag("remove-account")) {
-            Text(stringResource(R.string.account_remove))
+    }, connection = {
+        val status = when {
+            removing -> R.string.account_connection_removing
+            !historyAvailable -> R.string.ollama_removal_pending
+            !available -> R.string.account_unavailable
+            else -> ollamaSettingsStatus(state)
+        }
+        SettingsConnectionStatus(status)
+        OllamaRecoveryAction(entry, owner, available && !renaming, state?.unauthorized == true, importer, screenCurrent)
+    }, removal = {
+        SettingsAction(R.string.account_remove, "remove-account", !removing && !importer.settingsDialogsBlocked) {
+            if (importer.canOpenSettingsDialog()) confirming = true
         }
         if (removeFailed) Text(stringResource(R.string.ollama_remove_failed), color = MaterialTheme.colorScheme.error,
             modifier = Modifier.testTag("ollama-remove-failed"))
-    }
+    })
     if (confirming && !importer.settingsDialogsBlocked) AccountRemovalDialog({ confirming = false }, R.string.ollama_remove_scope) {
         if (confirming) {
             confirming = false
@@ -89,23 +101,42 @@ internal fun OllamaAccountSettings(entry: CatalogEntry, owner: AccountRuntimeOwn
 }
 
 @Composable
-private fun AccountSettingsLayout(exporter: HistoryExporter, importer: HistoryImporter, access: HistoryTransferAccess,
-    historyAvailable: Boolean, showHistory: Boolean = true, name: @Composable () -> Unit, manage: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().testTag("account-settings"), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        name()
-        manage()
+private fun AccountSettingsLayout(type: AccountType, exporter: HistoryExporter, importer: HistoryImporter, access: HistoryTransferAccess,
+    historyAvailable: Boolean, showHistory: Boolean = true, name: @Composable () -> Unit,
+    connection: @Composable () -> Unit, removal: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().testTag("account-settings"), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AccountMark(type, Modifier.testTag("settings-provider-icon"))
+                Text(stringResource(if (type == AccountType.CODEX) R.string.account_type_codex else R.string.account_type_ollama),
+                    modifier = Modifier.testTag("settings-provider"), style = MaterialTheme.typography.titleMedium)
+            }
+            name()
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsHeading(R.string.account_connection, "account-connection-title")
+            connection()
+            Text(stringResource(R.string.gate_identity), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (showHistory) AccountHistoryTools(exporter, importer, access, historyAvailable)
+        Column(Modifier.fillMaxWidth().testTag("account-removal-section")) {
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            removal()
+        }
     }
 }
 
 @Composable
-internal fun AccountHistoryTools(exporter: HistoryExporter, importer: HistoryImporter, access: HistoryTransferAccess,
+private fun AccountHistoryTools(exporter: HistoryExporter, importer: HistoryImporter, access: HistoryTransferAccess,
     historyAvailable: Boolean) {
     Column(Modifier.fillMaxWidth().testTag("account-history-tools"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.account_history_tools), style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.testTag("account-history-tools-title").semantics { heading() })
+        SettingsHeading(R.string.account_history_tools, "account-history-tools-title")
         HistoryExportAction(exporter, access)
+        if (exporter.busy) SettingsTransferStatus(R.string.account_export_pending, "history-export-progress")
         HistoryImportAction(importer, access, historyAvailable)
+        if (importer.busy && !importer.confirming) SettingsTransferStatus(R.string.account_import_pending, "history-import-progress")
     }
 }
 
@@ -143,18 +174,21 @@ private fun AccountRecoveryButton(label: Int, enabled: Boolean, recover: () -> U
 }
 
 @Composable
-private fun OllamaRecoveryAction(entry: CatalogEntry, owner: AccountRuntimeOwner, enabled: Boolean, importer: HistoryImporter,
+private fun OllamaRecoveryAction(entry: CatalogEntry, owner: AccountRuntimeOwner, enabled: Boolean, recovering: Boolean, importer: HistoryImporter,
     screenCurrent: () -> Boolean) {
     val catalog by owner.catalogMetadata.collectAsState()
     val epoch = catalog?.selectionEpoch?.collectAsState()?.value
     var attempt by remember(epoch, importer.settingsDialogsBlocked) { mutableStateOf<OllamaRecoveryAttempt?>(null) }
     var result by remember(epoch) { mutableStateOf<OllamaRecoveryResult?>(null) }
-    AccountRecoveryButton(R.string.ollama_replace_key, enabled && epoch != null && !importer.settingsDialogsBlocked) {
+    val canReplace = enabled && epoch != null && !importer.settingsDialogsBlocked
+    val replace: () -> Unit = {
         if (enabled && epoch != null && attempt == null && importer.canOpenSettingsDialog()) {
             attempt = owner.captureOllamaRecovery(entry.storage, epoch, screenCurrent)
             if (attempt != null) result = null
         }
     }
+    if (recovering) AccountRecoveryButton(R.string.ollama_replace_key, canReplace, replace)
+    else SettingsAction(R.string.ollama_replace_key, "connect", canReplace, replace)
     LaunchedEffect(enabled) { if (!enabled) attempt = null }
     val captured = attempt
     if (captured != null && enabled && !importer.settingsDialogsBlocked) key(captured) {

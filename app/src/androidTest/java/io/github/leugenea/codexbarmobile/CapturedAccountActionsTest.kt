@@ -44,6 +44,10 @@ class CapturedAccountActionsTest {
         fixture.installActivity()
         ActivityScenario.launch(MainActivity::class.java).use {
             openAddressedSettings(compose, fixture.a.storage.id)
+            assertSettingsStatus("Sign in again to read usage.")
+            compose.onNodeWithTag("account-name").assertTextEquals(requireNotNull(fixture.a.name))
+            compose.onNodeWithTag("account-name-edit").assertDoesNotExist()
+            compose.onNodeWithTag("history-import").performScrollTo().assertIsNotEnabled()
             val reauth = displayedAction("connect")
             fixture.select(fixture.b); fixture.phase(b, ConnectionPhase.OBSERVED)
             peerAppend(b, 1)
@@ -56,6 +60,8 @@ class CapturedAccountActionsTest {
             fixture.select(fixture.a)
             openAddressedSettings(compose, fixture.a.storage.id)
             val first = a.state.value.auth as AuthState.AwaitingUser
+            assertSettingsStatus("Finish sign-in in your browser.")
+            compose.onNodeWithTag("connect").assertIsNotEnabled()
             val browser = displayedAction("open-browser")
             val cancel = displayedAction("cancel-connect")
             compose.onNodeWithTag("remove-account").performScrollTo().performClick()
@@ -86,6 +92,8 @@ class CapturedAccountActionsTest {
             invoke(browser)
             fixture.phase(a, ConnectionPhase.FAILED)
             assertEquals(ConnectionProblem.BROWSER, a.state.value.problem)
+            openAddressedSettings(compose, fixture.a.storage.id)
+            assertSettingsStatus("Could not open the browser. Try signing in again.")
             assertEquals(2, launches.get())
             a.connect(a.state.value.operation)
             await("same-entry successor awaiting code", a) { a.state.value.auth is AuthState.AwaitingUser && a.state.value.auth !== first }
@@ -420,6 +428,10 @@ class CapturedAccountActionsTest {
         return requireNotNull(node.assertIsDisplayed().assertIsEnabled().fetchSemanticsNode().config.getOrNull(DisplayedAccountAction))
     }
     private fun invoke(action: () -> Unit) { compose.runOnUiThread { action() } }
+    private fun assertSettingsStatus(text: String) {
+        compose.onNodeWithTag("account-settings-state").performScrollTo().assertTextEquals(text).assertIsDisplayed()
+    }
+
     private fun click(tag: String) { compose.onNodeWithTag(tag).performScrollTo().assertIsEnabled().performClick() }
     private fun settleBrowser(controller: ConnectionController) {
         fixture.settle(controller)

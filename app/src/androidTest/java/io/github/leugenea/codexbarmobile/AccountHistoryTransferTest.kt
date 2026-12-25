@@ -167,7 +167,7 @@ class AccountHistoryTransferTest {
         })
         assertNotNull(fixture.catalog.beginHistoryFreeDeletion(target.storage))
         compose.waitUntil(8_000) { compose.onAllNodesWithTag("account-name-save").fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithTag("account-name-edit").assertIsNotEnabled()
+        compose.onNodeWithTag("account-name-edit").assertDoesNotExist()
         compose.onNodeWithTag("history-export").assertDoesNotExist()
         compose.runOnIdle { lateSave() }
         assertFalse(fixture.receipt("retiring exact address cannot rename") {
@@ -673,14 +673,22 @@ class AccountHistoryTransferTest {
                 }
                 assertEquals(file.readText(), readback)
             }
-            compose.onNodeWithTag("remove-account").assertIsEnabled()
+            compose.onNodeWithTag("remove-account").performScrollTo().assertIsEnabled()
+            val staleRemove = displayedAction("remove-account")
+            compose.onNodeWithTag("account-name-edit").performScrollTo().assertIsEnabled()
+            val staleEdit = displayedAction("account-name-edit")
             val request = startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT)
             val pending = transfers.importPicker.pending as HistoryImportPicker.Codex
             assertSame(controller, pending.access.controller)
             assertSame(lifetime.generation, pending.target.generation)
             assertEquals(target.partition, pending.target.partition)
             deliver(request, file)
-            compose.waitUntil("B's original picker delivered and the document read is held", 8_000) { readReady.isCompleted }
+            try {
+                compose.waitUntil("B's original picker delivered and the document read is held", 8_000) { readReady.isCompleted }
+            } catch (error: ComposeTimeoutException) {
+                throw AssertionError("Hold B document read: busy=${transfers.importPicker.busy.value}, " +
+                    "pickerPending=${transfers.importPicker.pending != null}, confirmation=${transfers.confirmation.value != null}", error)
+            }
             assertTrue(transfers.importPicker.busy.value)
             assertNull(transfers.importPicker.pending)
             assertNull(transfers.confirmation.value)
@@ -690,9 +698,12 @@ class AccountHistoryTransferTest {
                 compose.onNodeWithTag("settings-address-${target.storage.id}").assertExists()
                 val remove = compose.onNodeWithTag("remove-account").performScrollTo().assertIsDisplayed()
                 remove.performTouchInput { click() }
+                compose.runOnIdle { staleRemove(); staleEdit() }
                 compose.onNodeWithTag("remove-account-confirm").assertDoesNotExist()
+                compose.onNodeWithTag("account-name-input").assertDoesNotExist()
                 remove.assertIsNotEnabled()
                 compose.onNodeWithTag("account-name-edit").assertIsNotEnabled()
+                compose.onNodeWithTag("history-import-progress").performScrollTo().assertTextEquals("Import in progress…").assertIsDisplayed()
                 compose.onNodeWithTag("history-import-confirm").assertDoesNotExist()
             }
             assertRemovalBlocked()
@@ -714,6 +725,7 @@ class AccountHistoryTransferTest {
                 !transfers.importPicker.busy.value && !transfers.importing.value && transfers.confirmation.value == null
             }
             compose.awaitRoute("history-import-confirm", false, "B import finishes without a competing dialog")
+            compose.onNodeWithTag("history-import-progress").assertDoesNotExist()
             assertImportedHistory()
             assertSame(lifetime, fixture.ready(controller))
             assertEquals(beforeA, fixture.bytes(fixture.a))

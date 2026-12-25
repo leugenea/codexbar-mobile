@@ -351,8 +351,13 @@ invalidates that address's dashboard history without changing its live quota pro
 See [Ollama Cloud JSON v1](docs/history-export.md#ollama-cloud-json-v1). The Codex-specific
 continuation and credential-generation behavior below is unchanged.
 
-Account settings groups **Export history** and **Import history** under **Local usage history**,
-separate from sign-in credentials. The history detail route has no duplicate controls.
+Account settings shows the addressed provider and local label, then connection status
+and eligible provider actions. It groups separate **Export history** and **Import history**
+rows under **Local usage history** and separates **Remove account from this device** below.
+The history detail route has no duplicate controls. Settings describes usage already
+received in the process without claiming current authentication; saved local history does
+not establish a provider connection. Ollama API-key replacement is a routine row unless
+the provider has rejected the saved key. Settings adds no network or authentication work.
 Both document launchers register unconditionally above the selected dashboard subtree.
 Each launcher has one process-memory slot across navigation and Activity recreation;
 no document contents, account labels, or operation permissions enter saved state.
@@ -630,8 +635,8 @@ fallback rather than claiming that an inaccessible stored name is absent.
 `AccountDisplayName` normalizes Unicode whitespace to spaces, removes control/format
 characters and unpaired surrogates, bounds input to 80 Unicode code points, and trims
 on save. Blank saves and the explicit Clear action remove the label. The editable draft
-preserves spaces while typing. The header occupies at most two lines with ellipsis;
-its semantics retain the complete bounded label. The labeled single-line editor states
+preserves spaces while typing. The settings header wraps the entire bounded name on
+the scrollable page. The labeled single-line editor states
 the limit and blank behavior and exposes Save, Clear and Cancel. Draft/open-dialog state
 uses `remember`, never Bundle restoration; committed text is restored only from storage.
 
