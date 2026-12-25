@@ -35,12 +35,12 @@
     <string name="account_connection_removed">Account removed from this device.</string>
     <string name="account_connection_reauth">Sign in again to read usage.</string>
     <string name="account_connection_failed">Could not connect. Try again.</string>
-    <string name="account_connection_storage">Could not access saved sign-in. Try again.</string>
+    <string name="account_connection_storage">Could not update or read local account data. Try the action again.</string>
     <string name="account_connection_read_failed">Could not finish reading usage. Try again from Usage.</string>
     <string name="account_connection_browser_failed">Could not open the browser. Try signing in again.</string>
     <string name="account_connection_key_rejected">Ollama rejected the saved API key. Replace it to read usage.</string>
-    <string name="account_export_pending">Export in progress…</string>
-    <string name="account_import_pending">Import in progress…</string>
+    <string name="account_export_pending">The app is exporting a history file…</string>
+    <string name="account_import_pending">The app is importing a history file…</string>
 
     <!-- B1: absolute labels truncate to the containing hour, not an exact reset/expiry. -->
     <string name="time_absolute">%1$s, %2$s</string>

@@ -534,6 +534,7 @@ class AccountHistoryTransferTest {
             settings(b)
             compose.onNodeWithTag("history-import").performScrollTo().assertIsNotEnabled()
             compose.onNodeWithTag("history-export").performScrollTo().assertIsNotEnabled()
+            assertAppTransferProgress("history-export-progress", "The app is exporting a history file…")
             deliver(export, destination)
             compose.waitUntil(10_000) { !transfers.export.busy.value && toast.get() == exportMessage }
             assertEquals(detached, destination.readText(Charsets.UTF_8))
@@ -703,10 +704,20 @@ class AccountHistoryTransferTest {
                 compose.onNodeWithTag("account-name-input").assertDoesNotExist()
                 remove.assertIsNotEnabled()
                 compose.onNodeWithTag("account-name-edit").assertIsNotEnabled()
-                compose.onNodeWithTag("history-import-progress").performScrollTo().assertTextEquals("Import in progress…").assertIsDisplayed()
+                assertAppTransferProgress("history-import-progress", "The app is importing a history file…")
                 compose.onNodeWithTag("history-import-confirm").assertDoesNotExist()
             }
             assertRemovalBlocked()
+            pressFocusedBack(compose, "settings-address-${target.storage.id}")
+            compose.awaitRoute("accounts-sheet", true, "Back from B returns to Accounts during B's held read")
+            settings(a)
+            assertAppTransferProgress("history-import-progress", "The app is importing a history file…")
+            compose.onNodeWithTag("history-import").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithTag("remove-account").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithTag("account-name-edit").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithTag("history-import-confirm").assertDoesNotExist()
+            assertTrue(transfers.importPicker.busy.value && pending.isCurrent())
+            assertSame(epoch, fixture.catalog.selectionEpoch.value)
             scenario.recreate()
             awaitConnectionScreen(compose, a)
             assertRestoredWithoutCustomNonConfig(emptySet())
@@ -1011,6 +1022,11 @@ class AccountHistoryTransferTest {
     }
 
     private fun access(controller: ConnectionController) = requireNotNull(controller.historyCapability(fixture.ready(controller).generation))
+    private fun assertAppTransferProgress(tag: String, text: String) {
+        compose.onNodeWithTag(tag).performScrollTo().assertTextEquals(text).assertIsDisplayed()
+            .assert(!hasAnyAncestor(hasTestTag("account-history-tools")))
+    }
+
     private fun settings(controller: ConnectionController) =
         openAddressedSettings(compose, if (controller === a) fixture.a.storage.id else fixture.b.storage.id)
     private fun awaitConfirmation() = compose.waitUntil(10_000) { transfers.confirmation.value != null }

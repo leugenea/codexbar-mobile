@@ -35,12 +35,12 @@
     <string name="account_connection_removed">Аккаунт удалён с этого устройства.</string>
     <string name="account_connection_reauth">Войдите снова, чтобы получать статистику.</string>
     <string name="account_connection_failed">Не удалось подключиться. Попробуйте ещё раз.</string>
-    <string name="account_connection_storage">Не удалось получить сохранённые данные для входа. Попробуйте ещё раз.</string>
+    <string name="account_connection_storage">Не удалось прочитать или изменить локальные данные аккаунта. Повторите действие.</string>
     <string name="account_connection_read_failed">Не удалось получить всю статистику. Попробуйте ещё раз на экране «Использование».</string>
     <string name="account_connection_browser_failed">Не удалось открыть браузер. Попробуйте войти снова.</string>
     <string name="account_connection_key_rejected">Ollama отклонил сохранённый ключ API. Замените его, чтобы получать статистику.</string>
-    <string name="account_export_pending">Экспорт выполняется…</string>
-    <string name="account_import_pending">Импорт выполняется…</string>
+    <string name="account_export_pending">Приложение экспортирует файл истории…</string>
+    <string name="account_import_pending">Приложение импортирует файл истории…</string>
 
     <!-- B1: absolute labels truncate to the containing hour, not an exact reset/expiry. -->
     <string name="time_absolute">%1$s, %2$s</string>

@@ -120,6 +120,9 @@ private fun AccountSettingsLayout(type: AccountType, exporter: HistoryExporter, 
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (showHistory) AccountHistoryTools(exporter, importer, access, historyAvailable)
+        // The root picker slots can still be settling for a different account.
+        if (exporter.busy) SettingsTransferStatus(R.string.account_export_pending, "history-export-progress")
+        if (importer.busy && !importer.confirming) SettingsTransferStatus(R.string.account_import_pending, "history-import-progress")
         Column(Modifier.fillMaxWidth().testTag("account-removal-section")) {
             HorizontalDivider()
             Spacer(Modifier.height(12.dp))
@@ -134,9 +137,7 @@ private fun AccountHistoryTools(exporter: HistoryExporter, importer: HistoryImpo
     Column(Modifier.fillMaxWidth().testTag("account-history-tools"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsHeading(R.string.account_history_tools, "account-history-tools-title")
         HistoryExportAction(exporter, access)
-        if (exporter.busy) SettingsTransferStatus(R.string.account_export_pending, "history-export-progress")
         HistoryImportAction(importer, access, historyAvailable)
-        if (importer.busy && !importer.confirming) SettingsTransferStatus(R.string.account_import_pending, "history-import-progress")
     }
 }
 
