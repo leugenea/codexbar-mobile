@@ -641,6 +641,14 @@ class AccountsNavigationTest {
             assertTrue(rowA.fetchSemanticsNode().boundsInRoot.bottom <= rowB.fetchSemanticsNode().boundsInRoot.top)
             assertPlatformScreenshot(compose, "accounts-two", "accounts-title")
             openAddressedSettings(compose, fixture.b.storage.id)
+            val focusedGear = hasTestTag(gear(fixture.b)) and hasAnyAncestor(hasTestTag("accounts-sheet")) and isFocused()
+            // Exercise system Back before the editor can give the IME first refusal.
+            pressFocusedBack(compose, "settings-address-${fixture.b.storage.id}")
+            compose.awaitRoute("accounts-sheet", true, "Settings Back returns to Accounts before editing")
+            awaitNavigation("Settings Back restores keyboard focus to B's gear") {
+                compose.onAllNodes(focusedGear).fetchSemanticsNodes().size == 1
+            }
+            openAddressedSettings(compose, fixture.b.storage.id)
             val b = fixture.runtime(fixture.b)
             fixture.phase(b, ConnectionPhase.RESTORED)
             click("account-name-edit", scroll = true)
@@ -650,14 +658,12 @@ class AccountsNavigationTest {
                 fixture.catalog.snapshots.value.entries.single { it.storage.id == fixture.b.storage.id }.name == "Alias B"
             }
             assertEquals(fixture.a.name, fixture.catalog.snapshots.value.entries.first().name)
-            // Catalog publication and Compose idleness do not hand input focus back from the editor/IME.
             compose.onNodeWithTag("account-name-input").assertDoesNotExist()
-            awaitActivityBackTarget(scenario)
-            pressBack()
-            waitForTag("accounts-sheet")
+            navigateUp(compose)
+            compose.awaitRoute("accounts-sheet", true, "Settings Up returns to Accounts after rename")
             rowB.assertIsDisplayed().assertTextEquals("Codex", "Alias B")
-            awaitNavigation("Settings Back restores keyboard focus to B's gear") {
-                compose.onAllNodes(hasTestTag(gear(fixture.b)) and isFocused()).fetchSemanticsNodes().size == 1
+            awaitNavigation("Settings Up restores keyboard focus to B's gear") {
+                compose.onAllNodes(focusedGear).fetchSemanticsNodes().size == 1
             }
             assertEquals(fixture.a.storage.id, fixture.catalog.snapshot().selected)
             dismissAccounts(compose)
@@ -1019,10 +1025,6 @@ class AccountsNavigationTest {
         val node = compose.onNodeWithTag(tag)
         if (scroll) node.performScrollTo()
         node.performClick()
-    }
-    private fun pressBack() {
-        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        compose.waitForIdle()
     }
     private fun awaitActivityBackTarget(scenario: ActivityScenario<MainActivity>) {
         var focused = false
