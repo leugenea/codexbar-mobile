@@ -174,7 +174,7 @@ class OllamaAccountFlowTest {
         fixture.ollamaRead = client::await
         fixture.start()
         fixture.installActivity()
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+        val second = ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             fixture.phase(fixture.runtime(fixture.a), ConnectionPhase.RESTORED)
             fixture.settle(fixture.runtime(fixture.a))
             val codexBefore = fixture.bytes(fixture.a)
@@ -239,11 +239,11 @@ class OllamaAccountFlowTest {
             awaitTag("add-account-error")
             compose.onNodeWithTag("add-account-error").assertTextEquals(fixture.context.getString(R.string.ollama_name_conflict))
             assertEquals(5, requests.size)
-            compose.onNodeWithTag("add-account-name").performTextReplacement("Synthetic other")
+            val otherName = "Synthetic other"
+            compose.onNodeWithTag("add-account-name").performTextReplacement(otherName)
             reply = Reply(200, MONTHLY)
             submit(SECOND)
-            awaitTag("ollama-usage")
-            val second = currentOllama()
+            val added = awaitSecondOllamaMonthlyUsage(first, otherName)
             compose.onNodeWithText("Included monthly quota").assertExists()
             compose.onNodeWithText("Balance: 7.25 USD").assertExists()
             compose.onNodeWithText("Allowance: 20 USD").assertExists()
@@ -253,12 +253,12 @@ class OllamaAccountFlowTest {
             compose.onNodeWithText("38% used").assertExists()
             assertEquals(6, requests.size) // A fresh Add verification suppresses the selection read.
             assertTrue(history(first.storage).isEmpty())
-            assertTrue(history(second.storage).isEmpty())
-            assertEncrypted(second, SECOND)
+            assertTrue(history(added.storage).isEmpty())
+            assertEncrypted(added, SECOND)
+            added
         }
 
         val first = currentOllama()
-        val second = fixture.catalog.snapshot().entries.single { it.type == AccountType.OLLAMA_CLOUD && it != first }
         reopen()
         val codexBeforeRefresh = fixture.bytes(fixture.a)
         reply = Reply(429)
@@ -2298,6 +2298,40 @@ class OllamaAccountFlowTest {
     private fun currentOllama() = fixture.catalog.snapshot().let { snapshot ->
         snapshot.entries.single { it.storage.id == snapshot.selected && it.type == AccountType.OLLAMA_CLOUD }
     }
+
+    private fun awaitSecondOllamaMonthlyUsage(first: CatalogEntry, name: String): CatalogEntry {
+        val label = fixture.context.getString(R.string.ollama_account_label, name)
+        val picker = compose.onAllNodes(hasTestTag("account-picker") and
+            hasContentDescription(fixture.context.getString(R.string.account_picker_current, label)))
+        val add = compose.onAllNodesWithTag("add-account-dialog")
+        val heading = compose.onAllNodes(hasText("Included monthly quota") and
+            hasAnyAncestor(hasTestTag("ollama-monthly-allowance")))
+        var ready: CatalogEntry? = null
+        var last = "not sampled"
+        try {
+            compose.waitUntil(8_000) {
+                val pickerCount = picker.fetchSemanticsNodes().size
+                val addCount = add.fetchSemanticsNodes().size
+                val headingCount = heading.fetchSemanticsNodes().size
+                val snapshot = fixture.catalog.snapshots.value
+                val entry = snapshot.entries.singleOrNull {
+                    it.type == AccountType.OLLAMA_CLOUD && it.name == name && it.storage.id != first.storage.id
+                }
+                val catalogSelected = entry?.let { it.storage.id == snapshot.selected } == true
+                val ownerSelected = entry?.let { it.storage.id == fixture.owner.dashboard().value?.id } == true
+                val monthly = entry?.let { fixture.owner.ollamaUsage.value[it.storage]?.read?.success?.balance } is OllamaBalance.Monthly
+                last = "catalogSelected=$catalogSelected, ownerSelected=$ownerSelected, monthly=$monthly, " +
+                    "matchingPicker=$pickerCount, addDialog=$addCount, mergedMonthlyHeading=$headingCount"
+                ready = entry.takeIf { catalogSelected && ownerSelected && monthly &&
+                    pickerCount == 1 && addCount == 0 && headingCount == 1 }
+                ready != null
+            }
+        } catch (error: ComposeTimeoutException) {
+            throw AssertionError("Second Ollama Add renders $name Monthly Usage: $last", error)
+        }
+        return requireNotNull(ready)
+    }
+
     private fun enterKey(value: String) { compose.onNodeWithTag("ollama-key").performTextReplacement(value) }
     private fun submit(value: String) { enterKey(value); click("add-account-submit") }
     private fun click(tag: String) { compose.onNodeWithTag(tag).performClick() }
