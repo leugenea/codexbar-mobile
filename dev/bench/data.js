@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798257876800,
+  "lastUpdate": 1798257878975,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -10973,6 +10973,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/a7c5eaaf533682a4cc3cc632f368834355b56590"
         },
         "date": 1798216338225,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "16bbe7cf1cdd2e57a40dd1c6beb9de222c5747cb",
+          "message": "Redesign account settings around identity, connection and history\n\nShare the addressed account settings layout across Codex and Ollama. Preserve account selection, authorization and history consent. Clarify local account-data errors and app-wide transfer progress.\n\nPart of #374.",
+          "timestamp": "2026-12-26T07:04:02+03:00",
+          "tree_id": "a95fb7adc5fbede3f4b76a2605d0e3cd0fc41b30",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/16bbe7cf1cdd2e57a40dd1c6beb9de222c5747cb"
+        },
+        "date": 1798257878779,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
