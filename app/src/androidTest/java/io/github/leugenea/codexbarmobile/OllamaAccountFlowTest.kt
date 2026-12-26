@@ -302,6 +302,9 @@ class OllamaAccountFlowTest {
 
             openAddressedSettings(compose, second.storage.id)
             compose.onNodeWithTag("dashboard-refresh").assertDoesNotExist()
+            compose.onNodeWithTag("account-settings-state").performScrollTo()
+                .assertTextEquals("Account saved. Open Usage to check for new data.")
+            compose.onNodeWithTag("connect").performScrollTo().assertIsEnabled().assertTextEquals("Replace API key")
             compose.onNodeWithTag("history-export").assertIsEnabled()
             compose.onNodeWithTag("history-import").assertIsEnabled()
             click("remove-account")
@@ -314,6 +317,8 @@ class OllamaAccountFlowTest {
             assertEquals(first.storage.id, fixture.catalog.snapshot().selected)
             assertEncrypted(first, FIRST)
             openAddressedSettings(compose, first.storage.id)
+            compose.onNodeWithTag("account-settings-state").performScrollTo()
+                .assertTextEquals("Ollama rejected the saved API key. Replace it to read usage.")
             click("remove-account")
             click("remove-account-confirm")
             awaitTag("accounts-sheet")

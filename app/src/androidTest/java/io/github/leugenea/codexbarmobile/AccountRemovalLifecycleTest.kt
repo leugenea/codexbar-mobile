@@ -222,6 +222,8 @@ class AccountRemovalLifecycleTest {
                 assertTrue(obstacle.isFile)
                 assertNull(owner.accountName.value)
                 assertNull(recordedHistory(owner).storage)
+                compose.onNodeWithTag("account-settings-state").performScrollTo().assertIsDisplayed()
+                    .assertTextEquals("Could not update or read local account data. Try the action again.")
                 compose.onNodeWithTag("remove-account").performScrollTo().assertIsEnabled()
                 val requests = fixture.transport.counts()
                 replay(stale, "old failed confirmation cannot silently retry")

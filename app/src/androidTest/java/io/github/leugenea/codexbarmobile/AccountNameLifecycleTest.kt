@@ -51,7 +51,9 @@ class AccountNameLifecycleTest {
             assertTrue(node.config.contains(SemanticsProperties.Heading))
             val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             compose.onNodeWithTag("account-name").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertTrue(layouts.single().lineCount <= 2)
+            val layout = layouts.single()
+            assertEquals("Long local name fits without ellipsis", long.length, layout.getLineEnd(layout.lineCount - 1))
+            assertFalse("Long local name has no visual overflow", layout.hasVisualOverflow)
             save(" \t\n\u00a0")
             awaitName(null)
             label("Unnamed local account")

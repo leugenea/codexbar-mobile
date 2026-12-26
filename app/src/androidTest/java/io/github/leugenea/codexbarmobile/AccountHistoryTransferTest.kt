@@ -167,7 +167,7 @@ class AccountHistoryTransferTest {
         })
         assertNotNull(fixture.catalog.beginHistoryFreeDeletion(target.storage))
         compose.waitUntil(8_000) { compose.onAllNodesWithTag("account-name-save").fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithTag("account-name-edit").assertIsNotEnabled()
+        compose.onNodeWithTag("account-name-edit").assertDoesNotExist()
         compose.onNodeWithTag("history-export").assertDoesNotExist()
         compose.runOnIdle { lateSave() }
         assertFalse(fixture.receipt("retiring exact address cannot rename") {
@@ -534,6 +534,7 @@ class AccountHistoryTransferTest {
             settings(b)
             compose.onNodeWithTag("history-import").performScrollTo().assertIsNotEnabled()
             compose.onNodeWithTag("history-export").performScrollTo().assertIsNotEnabled()
+            assertAppTransferProgress("history-export-progress", "The app is exporting a history file…")
             deliver(export, destination)
             compose.waitUntil(10_000) { !transfers.export.busy.value && toast.get() == exportMessage }
             assertEquals(detached, destination.readText(Charsets.UTF_8))
@@ -673,14 +674,22 @@ class AccountHistoryTransferTest {
                 }
                 assertEquals(file.readText(), readback)
             }
-            compose.onNodeWithTag("remove-account").assertIsEnabled()
+            compose.onNodeWithTag("remove-account").performScrollTo().assertIsEnabled()
+            val staleRemove = displayedAction("remove-account")
+            compose.onNodeWithTag("account-name-edit").performScrollTo().assertIsEnabled()
+            val staleEdit = displayedAction("account-name-edit")
             val request = startPicker("history-import", Intent.ACTION_OPEN_DOCUMENT)
             val pending = transfers.importPicker.pending as HistoryImportPicker.Codex
             assertSame(controller, pending.access.controller)
             assertSame(lifetime.generation, pending.target.generation)
             assertEquals(target.partition, pending.target.partition)
             deliver(request, file)
-            compose.waitUntil("B's original picker delivered and the document read is held", 8_000) { readReady.isCompleted }
+            try {
+                compose.waitUntil("B's original picker delivered and the document read is held", 8_000) { readReady.isCompleted }
+            } catch (error: ComposeTimeoutException) {
+                throw AssertionError("Hold B document read: busy=${transfers.importPicker.busy.value}, " +
+                    "pickerPending=${transfers.importPicker.pending != null}, confirmation=${transfers.confirmation.value != null}", error)
+            }
             assertTrue(transfers.importPicker.busy.value)
             assertNull(transfers.importPicker.pending)
             assertNull(transfers.confirmation.value)
@@ -690,12 +699,25 @@ class AccountHistoryTransferTest {
                 compose.onNodeWithTag("settings-address-${target.storage.id}").assertExists()
                 val remove = compose.onNodeWithTag("remove-account").performScrollTo().assertIsDisplayed()
                 remove.performTouchInput { click() }
+                compose.runOnIdle { staleRemove(); staleEdit() }
                 compose.onNodeWithTag("remove-account-confirm").assertDoesNotExist()
+                compose.onNodeWithTag("account-name-input").assertDoesNotExist()
                 remove.assertIsNotEnabled()
                 compose.onNodeWithTag("account-name-edit").assertIsNotEnabled()
+                assertAppTransferProgress("history-import-progress", "The app is importing a history file…")
                 compose.onNodeWithTag("history-import-confirm").assertDoesNotExist()
             }
             assertRemovalBlocked()
+            pressFocusedBack(compose, "settings-address-${target.storage.id}")
+            compose.awaitRoute("accounts-sheet", true, "Back from B returns to Accounts during B's held read")
+            settings(a)
+            assertAppTransferProgress("history-import-progress", "The app is importing a history file…")
+            compose.onNodeWithTag("history-import").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithTag("remove-account").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithTag("account-name-edit").performScrollTo().assertIsNotEnabled()
+            compose.onNodeWithTag("history-import-confirm").assertDoesNotExist()
+            assertTrue(transfers.importPicker.busy.value && pending.isCurrent())
+            assertSame(epoch, fixture.catalog.selectionEpoch.value)
             scenario.recreate()
             awaitConnectionScreen(compose, a)
             assertRestoredWithoutCustomNonConfig(emptySet())
@@ -714,6 +736,7 @@ class AccountHistoryTransferTest {
                 !transfers.importPicker.busy.value && !transfers.importing.value && transfers.confirmation.value == null
             }
             compose.awaitRoute("history-import-confirm", false, "B import finishes without a competing dialog")
+            compose.onNodeWithTag("history-import-progress").assertDoesNotExist()
             assertImportedHistory()
             assertSame(lifetime, fixture.ready(controller))
             assertEquals(beforeA, fixture.bytes(fixture.a))
@@ -999,6 +1022,11 @@ class AccountHistoryTransferTest {
     }
 
     private fun access(controller: ConnectionController) = requireNotNull(controller.historyCapability(fixture.ready(controller).generation))
+    private fun assertAppTransferProgress(tag: String, text: String) {
+        compose.onNodeWithTag(tag).performScrollTo().assertTextEquals(text).assertIsDisplayed()
+            .assert(!hasAnyAncestor(hasTestTag("account-history-tools")))
+    }
+
     private fun settings(controller: ConnectionController) =
         openAddressedSettings(compose, if (controller === a) fixture.a.storage.id else fixture.b.storage.id)
     private fun awaitConfirmation() = compose.waitUntil(10_000) { transfers.confirmation.value != null }

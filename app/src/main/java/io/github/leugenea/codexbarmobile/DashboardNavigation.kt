@@ -187,7 +187,7 @@ internal fun ConnectionScreen(selection: DashboardSelection, owner: AccountRunti
                     val access = HistoryTransferAccess.Codex(controller, state, true, bound.isCurrent)
                     val historyReady = entry.partition != null && access.generation != null
                     Box(Modifier.testTag("settings-address-${bound.id}")) {
-                        AccountSettingsScreen(state, controller, { openBrowser(controller, state) }, exporter, importer, access, historyReady)
+                        AccountSettingsScreen(state, controller, { openBrowser(controller, state) }, exporter, importer, access, historyReady, entry)
                     }
                 }
             }

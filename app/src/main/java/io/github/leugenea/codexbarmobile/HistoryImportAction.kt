@@ -7,7 +7,6 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -98,8 +97,7 @@ private suspend fun readImportSelection(context: Context, resources: Resources, 
 
 @Composable
 internal fun HistoryImportAction(importer: HistoryImporter, access: HistoryTransferAccess, available: Boolean) {
-    OutlinedButton(enabled = available && !importer.busy, onClick = { importer.start(access) },
-        modifier = Modifier.fillMaxWidth().testTag("history-import")) { Text(stringResource(R.string.history_import)) }
+    SettingsAction(R.string.history_import, "history-import", available && !importer.busy) { importer.start(access) }
 }
 
 @Composable

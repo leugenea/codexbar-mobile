@@ -6,15 +6,9 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import io.github.leugenea.codexbarmobile.credentials.SessionGeneration
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryDocument
 import io.github.leugenea.codexbarmobile.ollama.OllamaHistoryRead
@@ -66,8 +60,7 @@ internal fun historyExporter(transfers: HistoryTransfers, owner: HistoryPickerOw
 
 @Composable
 internal fun HistoryExportAction(exporter: HistoryExporter, access: HistoryTransferAccess) {
-    OutlinedButton(enabled = !exporter.busy, onClick = { exporter.start(access) },
-        modifier = Modifier.fillMaxWidth().testTag("history-export")) { Text(stringResource(R.string.history_export)) }
+    SettingsAction(R.string.history_export, "history-export", !exporter.busy) { exporter.start(access) }
 }
 
 private suspend fun prepareHistoryDocument(context: Context, access: HistoryTransferAccess.Codex,
