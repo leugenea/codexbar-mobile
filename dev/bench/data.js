@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798257878975,
+  "lastUpdate": 1798267670267,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -5497,6 +5497,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/16bbe7cf1cdd2e57a40dd1c6beb9de222c5747cb"
         },
         "date": 1798257876342,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 19.916033707147594,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 26,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "462fc9c9c2eb4fa6065e2e7d67ea4b143158db27",
+          "message": "Wait for the addressed Monthly dashboard after a second Ollama Add\n\nSynchronize the native test with the exact selected account and merged Monthly card without changing production or weakening assertions.\n\nPart of #380. Follow-up to #374.",
+          "timestamp": "2026-12-26T09:47:17+03:00",
+          "tree_id": "1dcb3e3d16fd6b7c2fce522ab85ec8c0e6bffed0",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/462fc9c9c2eb4fa6065e2e7d67ea4b143158db27"
+        },
+        "date": 1798267669285,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
