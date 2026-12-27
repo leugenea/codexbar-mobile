@@ -142,12 +142,13 @@ class DashboardCopyAndTimeTest {
             assertTrue("Time labels are below the chart", compose.onNodeWithTag("history-chart-five-hour-canvas", useUnmergedTree = true)
                 .fetchSemanticsNode().boundsInRoot.bottom <= first.top)
             val pace = compose.onNodeWithTag("history-chart-five-hour-pace")
-            pace.performScrollTo().assertTextEquals("67.6% in reserve")
-                .assert(hasAnyAncestor(hasTestTag("history-chart-five-hour-heading")))
+            pace.performScrollTo().assertTextEquals("67.6 pp below even pace")
+                .assertContentDescriptionEquals("67.6 percentage points below even pace")
+                .assert(hasAnyAncestor(hasTestTag("dashboard-FIVE_HOUR")))
             compose.onAllNodes(hasTestTag("history-chart-five-hour-pace") and
                 hasAnyAncestor(hasTestTag("history-chart-five-hour")), useUnmergedTree = true).assertCountEquals(0)
             compose.onAllNodesWithTag("history-chart-five-hour-pace", useUnmergedTree = true).assertCountEquals(1)
-            for ((percent, label) in listOf("80.0056" to "On pace", "90" to "Over pace by 10.0%", "1" to "Baseline and delta unavailable: uncertain correction")) {
+            for ((percent, label) in listOf("80.0056" to "On pace", "90" to "10.0 pp above even pace", "1" to "Baseline and delta unavailable: uncertain correction")) {
                 val previous = owner.state.value.refresh.usage.attempt
                 fixture.transport.advance(1000)
                 fixture.transport.usageBody = NavigationTransport.USAGE.replace("12.375", percent)

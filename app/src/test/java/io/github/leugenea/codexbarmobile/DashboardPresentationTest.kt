@@ -71,7 +71,7 @@ class DashboardPresentationTest {
 
     @Test fun paceLineUsesOverReserveAndOnPaceWithoutChangingExactComparison() {
         val source = BigDecimal("-67.625")
-        assertEquals(PresentedPace(R.string.dashboard_reserve, "67.6"), DashboardPresentation.pace(source, Locale.US))
+        assertEquals(PresentedPace(R.string.dashboard_below_pace, "67.6"), DashboardPresentation.pace(source, Locale.US))
         assertEquals(PresentedPace(R.string.dashboard_over_pace, "9.3"), DashboardPresentation.pace(BigDecimal("9.3333333333333333333333"), Locale.US))
         assertEquals(PresentedPace(R.string.dashboard_on_pace), DashboardPresentation.pace(BigDecimal("0E-32"), Locale.US))
         assertEquals(BigDecimal("-67.625"), source)
@@ -121,7 +121,7 @@ class DashboardPresentationTest {
             assertNull(DashboardPresentation.paceComparison(old, observations.last(), aging))
             val current = DashboardPresentation.paceComparison(fresh, observations.last(), freshKind) as UsedComparison.Available
             assertEquals(observations.last().observedAt, current.point.observedAt)
-            assertEquals(PresentedPace(R.string.dashboard_reserve, if (freshKind == WindowKind.FIVE_HOUR) "69.4" else "87.1"),
+            assertEquals(PresentedPace(R.string.dashboard_below_pace, if (freshKind == WindowKind.FIVE_HOUR) "69.4" else "87.1"),
                 DashboardPresentation.pace(current.deltaPercentagePoints, Locale.US))
         }
     }
@@ -146,12 +146,27 @@ class DashboardPresentationTest {
         assertNull(DashboardPresentation.paceComparison(HistoryGraphSnapshot(), corrected, WindowKind.FIVE_HOUR))
     }
 
+    @Test fun quotaBalanceAndEvenPaceDescribeDifferentFacts() {
+        val examples = listOf(
+            Triple("74", "76.5", QuotaHeadline("74", "26")) to PresentedPace(R.string.dashboard_below_pace, "2.5"),
+            Triple("2", "88.1", QuotaHeadline("2", "98")) to PresentedPace(R.string.dashboard_below_pace, "86.1"),
+            Triple("80", "60", QuotaHeadline("80", "20")) to PresentedPace(R.string.dashboard_over_pace, "20.0"),
+            Triple("80", "80", QuotaHeadline("80", "20")) to PresentedPace(R.string.dashboard_on_pace),
+        )
+        for ((inputs, expectedPace) in examples) {
+            val (used, elapsed, expectedQuota) = inputs
+            assertEquals(expectedQuota, quotaHeadline(BigDecimal(used), Locale.US))
+            val delta = EvenDistribution.delta(BigDecimal(used), BigDecimal(elapsed))
+            assertEquals(expectedPace, DashboardPresentation.pace(delta, Locale.US))
+        }
+    }
+
     @Test fun paceLineHalfTenthBoundariesRoundAwayFromZero() {
-        for ((value, resource) in listOf("0.05" to R.string.dashboard_over_pace, "-0.05" to R.string.dashboard_reserve)) {
+        for ((value, resource) in listOf("0.05" to R.string.dashboard_over_pace, "-0.05" to R.string.dashboard_below_pace)) {
             assertEquals(PresentedPace(resource, "0.1"), DashboardPresentation.pace(BigDecimal(value), Locale.US))
         }
         assertEquals(PresentedPace(R.string.dashboard_over_pace, "1.3"), DashboardPresentation.pace(BigDecimal("1.25"), Locale.US))
-        assertEquals(PresentedPace(R.string.dashboard_reserve, "1.3"), DashboardPresentation.pace(BigDecimal("-1.25"), Locale.US))
+        assertEquals(PresentedPace(R.string.dashboard_below_pace, "1.3"), DashboardPresentation.pace(BigDecimal("-1.25"), Locale.US))
     }
 
     @Test fun paceLineNearZeroAndAdjacentBoundaryValuesNeverShowSignedZero() {
@@ -159,12 +174,12 @@ class DashboardPresentationTest {
             assertEquals(value, PresentedPace(R.string.dashboard_on_pace), DashboardPresentation.pace(BigDecimal(value), Locale.US))
         }
         assertEquals(PresentedPace(R.string.dashboard_over_pace, "0.1"), DashboardPresentation.pace(BigDecimal("0.050000000001"), Locale.US))
-        assertEquals(PresentedPace(R.string.dashboard_reserve, "0.1"), DashboardPresentation.pace(BigDecimal("-0.050000000001"), Locale.US))
+        assertEquals(PresentedPace(R.string.dashboard_below_pace, "0.1"), DashboardPresentation.pace(BigDecimal("-0.050000000001"), Locale.US))
     }
 
     @Test fun paceLineKeepsOneDecimalAndLocaleSeparator() {
         assertEquals(PresentedPace(R.string.dashboard_over_pace, "10.0"), DashboardPresentation.pace(BigDecimal("9.99"), Locale.US))
-        assertEquals(PresentedPace(R.string.dashboard_reserve, "12,4"), DashboardPresentation.pace(BigDecimal("-12.35"), Locale.GERMANY))
+        assertEquals(PresentedPace(R.string.dashboard_below_pace, "12,4"), DashboardPresentation.pace(BigDecimal("-12.35"), Locale.GERMANY))
     }
 
     @Test fun bankedRowDetailsKeepMinutePrecisionAndIndependentStatesWithoutDuplicateAnnouncements() {

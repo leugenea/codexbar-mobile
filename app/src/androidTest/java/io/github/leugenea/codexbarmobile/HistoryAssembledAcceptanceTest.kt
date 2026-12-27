@@ -217,7 +217,7 @@ class HistoryAssembledAcceptanceTest {
     }
 
     private fun chartLabels() {
-        compose.onNodeWithTag("$five-pace").assertTextEquals("67.6% in reserve")
+        compose.onNodeWithTag("$five-pace").assertTextEquals("67.6 pp below even pace")
         assertCurrentDrawing(recordedHistory(fixture.owner), 1, 0, 1)
         listOf("$five-title", "$five-pace", "$five-first", "$five-last").forEach(capture::label)
         compose.onNodeWithTag("$five-canvas", useUnmergedTree = true).assert(

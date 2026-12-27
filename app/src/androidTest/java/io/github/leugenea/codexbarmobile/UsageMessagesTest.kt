@@ -30,19 +30,20 @@ import java.math.BigDecimal
 class UsageMessagesTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val fixture = AccountSelectionFixture()
+    private val settings = HistoryAcceptanceSettings()
     private val transport get() = fixture.aTransport
     @Volatile private var reply = CompletableDeferred<OllamaBalanceResult>()
 
-    @After fun cleanup() = fixture.cleanup()
+    @After fun cleanup() { try { fixture.cleanup() } finally { settings.restore() } }
 
     @Test fun englishUsageTransitionsOnBothProviders() = exercise("en-US", Copy(
         "Loading quotas…", "Unable to update usage", "Usage may be out of date", "Showing last known values",
-        "Temporary provider or network failure", "Could not read quota data from Ollama.", "%s% used", "Updated ",
+        "Temporary provider or network failure", "Could not read quota data from Ollama.", "%s% used", "%s% left", "Updated ",
     ))
 
     @Test fun russianUsageTransitionsOnBothProviders() = exercise("ru-RU", Copy(
         "Загрузка квот…", "Не удалось обновить данные", "Данные об использовании могли устареть", "Показаны последние известные значения",
-        "Временная ошибка сервиса или сети", "Не удалось получить данные о квотах от Ollama.", "Использовано %s\u00a0%", "Данные на ",
+        "Временная ошибка сервиса или сети", "Не удалось получить данные о квотах от Ollama.", "Использовано %s\u00a0%", "Осталось %s\u00a0%", "Данные на ",
     ))
 
     private fun exercise(language: String, copy: Copy) {
@@ -61,6 +62,7 @@ class UsageMessagesTest {
         val target = InstrumentationRegistry.getInstrumentation().targetContext
         val locales = target.getSystemService(LocaleManager::class.java)
         val previous = locales.applicationLocales
+        settings.apply(dark = true, font = 2f)
         try {
             locales.applicationLocales = LocaleList.forLanguageTags(language)
             // Keep the synthetic owner foreground lease across incidental Activity stop/start.
@@ -68,9 +70,10 @@ class UsageMessagesTest {
             try {
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                     try {
+                        settings.observe(compose, scenario, landscape = true, dark = true, font = 2f)
                         scenario.onActivity { assertEquals(language, it.resources.configuration.locales[0].toLanguageTag()) }
-                        exerciseOllama(copy)
-                        exerciseCodex(copy)
+                        exerciseOllama(copy, language.substringBefore('-'))
+                        exerciseCodex(copy, language.substringBefore('-'))
                     } finally {
                         reply.complete(OllamaBalanceResult.HttpFailure(503))
                         transport.releaseHeld()
@@ -80,8 +83,8 @@ class UsageMessagesTest {
         } finally { locales.applicationLocales = previous }
     }
 
-    private fun exerciseOllama(copy: Copy) {
-        val view = ReadView("ollama", "ollama-current-SESSION-percent", copy)
+    private fun exerciseOllama(copy: Copy, language: String) {
+        val view = ReadView("ollama", "ollama-current-SESSION", "ollama-current-WEEKLY", weeklyUsed = 63, copy = copy)
         val failure = OllamaBalanceResult.HttpFailure(503)
         view.loading()
         reply.complete(failure)
@@ -91,6 +94,7 @@ class UsageMessagesTest {
         reply = CompletableDeferred(balance(38))
         refresh()
         val original = view.current(38)
+        view.captureWideQuota("usage-quota-$language-ollama-five-hour-landscape-dark-2x", "ollama-current-SESSION-title")
         reply = CompletableDeferred()
         refresh()
         view.hold(38, original)
@@ -103,11 +107,11 @@ class UsageMessagesTest {
         view.retains(38, original)
     }
 
-    private fun exerciseCodex(copy: Copy) {
-        val view = ReadView("dashboard", "live-five-hour-percent", copy)
+    private fun exerciseCodex(copy: Copy, language: String) {
+        val view = ReadView("dashboard", "live-five-hour", "live-weekly", weeklyUsed = 88, copy = copy)
         transport.usageStatus = 503
         transport.heldPath = ReadOperation.USAGE.path
-        compose.onNodeWithTag("account-picker").performClick()
+        compose.onNodeWithTag("account-picker").performScrollTo().performClick()
         compose.onNodeWithTag("account-row-${fixture.a.storage.id}").performClick()
         view.loading { transport.liveHeldCall(ReadOperation.USAGE.path) != null }
         compose.onNodeWithTag("ollama-read-status").assertDoesNotExist()
@@ -131,6 +135,7 @@ class UsageMessagesTest {
         refresh()
         val original = view.current(12)
         assertEquals("Codex recovery must admit exactly one usage GET", readsBeforeRecovery + 1, transport.counts().getValue(path))
+        view.captureWideQuota("usage-quota-$language-codex-five-hour-landscape-dark-2x", "history-chart-five-hour-title")
 
         transport.usageStatus = 503
         transport.heldPath = ReadOperation.USAGE.path
@@ -149,8 +154,8 @@ class UsageMessagesTest {
         val recovered = view.current(27)
         assertNotEquals(original, recovered)
 
-        val quotaValues = hasTestTag("live-five-hour-percent") or hasTestTag("live-five-hour-reset-relative") or
-            hasTestTag("live-weekly-percent") or hasTestTag("live-weekly-reset-relative")
+        val quotaValues = hasTestTag("live-five-hour-percent") or hasTestTag("live-five-hour-left") or hasTestTag("live-five-hour-reset-relative") or
+            hasTestTag("live-weekly-percent") or hasTestTag("live-weekly-left") or hasTestTag("live-weekly-reset-relative")
         transport.usageBody = "{}"
         // Distinguish observation minutes without waking the monotonic poll/retry scheduler.
         transport.advance(0, wallDeltaMillis = UsageRefresh.POLL_MILLIS)
@@ -177,10 +182,12 @@ class UsageMessagesTest {
     }
 
     private fun balance(used: Int) = OllamaBalanceResult.Available(OllamaBalance.Legacy(
-        OllamaBalance.Window(BigDecimal(100 - used), transport.clock.now().wall.plusSeconds(3600)), null, BigDecimal.ZERO,
+        OllamaBalance.Window(BigDecimal(100 - used), transport.clock.now().wall.plusSeconds(3600)),
+        OllamaBalance.Window(BigDecimal("37.5"), transport.clock.now().wall.plusSeconds(86_400)), BigDecimal.ZERO,
     ))
 
-    private inner class ReadView(private val tag: String, private val percentTag: String, private val copy: Copy) {
+    private inner class ReadView(private val tag: String, private val session: String, private val weekly: String,
+        private val weeklyUsed: Int, private val copy: Copy) {
         private val region = "$tag-read-status"
         private val observedAt = "$tag-observed-at"
         private val refreshing = hasTestTag("dashboard-refresh-indicator")
@@ -198,17 +205,23 @@ class UsageMessagesTest {
 
         fun noObservation() {
             compose.onNodeWithTag(observedAt).assertDoesNotExist()
-            compose.onNodeWithTag(percentTag).assertDoesNotExist()
+            for (window in listOf(session, weekly)) {
+                compose.onNodeWithTag("$window-percent").assertDoesNotExist()
+                compose.onNodeWithTag("$window-left").assertDoesNotExist()
+            }
             assertEquals(0, count(text(copy.lastKnown)))
             assertEquals(0, count(text(copy.stale)))
         }
 
         fun current(percent: Int): String {
-            val value = hasTestTag(percentTag) and hasText(copy.percent.replace("%s", percent.toString()))
+            val value = hasTestTag("$session-percent") and hasText(copy.percent.replace("%s", percent.toString()))
             await("value $percent rendered after recovery") { count(value) == 1 && count(refreshing) == 0 }
             assertPolite()
             assertNoWarning()
-            return timestamp().also { assertTrue(it.startsWith(copy.updated)) }
+            val timestamp = timestamp()
+            assertTrue(timestamp.startsWith(copy.updated))
+            retains(percent, timestamp)
+            return timestamp
         }
 
         fun currentWithoutValues(values: SemanticsMatcher): String {
@@ -239,9 +252,30 @@ class UsageMessagesTest {
         }
 
         fun retains(percent: Int, original: String) {
-            compose.onNodeWithTag(percentTag).assertTextEquals(copy.percent.replace("%s", percent.toString()))
+            for ((window, used) in listOf(session to percent, weekly to weeklyUsed)) {
+                compose.onNodeWithTag("$window-percent").assertTextEquals(copy.percent.replace("%s", used.toString()))
+                compose.onNodeWithTag("$window-left").assertTextEquals(copy.left.replace("%s", (100 - used).toString()))
+            }
             assertEquals(original, timestamp())
             compose.onNodeWithTag("$tag-from-local-history").assertDoesNotExist()
+        }
+
+        fun captureWideQuota(name: String, firstTitle: String) {
+            val native = HistoryAcceptanceCapture(compose)
+            native.label(observedAt)
+            for (window in listOf(session, weekly)) {
+                val usedLayout = native.label("$window-percent")
+                val leftLayout = native.label("$window-left")
+                val used = compose.onNodeWithTag("$window-percent").fetchSemanticsNode()
+                val left = compose.onNodeWithTag("$window-left").fetchSemanticsNode()
+                assertEquals(2f, usedLayout.layoutInput.density.fontScale, 0f)
+                assertEquals(2f, leftLayout.layoutInput.density.fontScale, 0f)
+                assertEquals("Side-by-side quota baselines in landscape", used.positionInRoot.y + usedLayout.firstBaseline,
+                    left.positionInRoot.y + leftLayout.firstBaseline, 1f)
+                assertTrue("Remaining is opposite used in landscape", used.positionInRoot.x + used.size.width < left.positionInRoot.x)
+            }
+            native.label(firstTitle)
+            assertPlatformScreenshot(compose, name, "$session-left")
         }
 
         fun timestamp() = compose.onNodeWithTag(observedAt).fetchSemanticsNode().config[SemanticsProperties.Text].single().text
@@ -250,5 +284,5 @@ class UsageMessagesTest {
     }
 
     private data class Copy(val loading: String, val failure: String, val stale: String, val lastKnown: String,
-        val codexReason: String, val ollamaReason: String, val percent: String, val updated: String)
+        val codexReason: String, val ollamaReason: String, val percent: String, val left: String, val updated: String)
 }

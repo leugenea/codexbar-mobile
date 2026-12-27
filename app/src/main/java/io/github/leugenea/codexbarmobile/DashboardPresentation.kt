@@ -10,7 +10,13 @@ import java.math.RoundingMode
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
-internal data class PresentedPace(val resource: Int, val amount: String? = null)
+internal data class PresentedPace(val resource: Int, val amount: String? = null) {
+    val spokenResource: Int? get() = when (resource) {
+        R.string.dashboard_over_pace -> R.string.dashboard_over_pace_spoken
+        R.string.dashboard_below_pace -> R.string.dashboard_below_pace_spoken
+        else -> null
+    }
+}
 
 /** Compact labels/selectors only; existing usage, C1, B1 and graph projections own all facts. */
 internal object DashboardPresentation {
@@ -73,14 +79,14 @@ internal object DashboardPresentation {
             window.duration == current.durationSeconds && window.reset.facts == current.reset
 
     /** Display only: HALF_UP rounds ties away from zero to 0.1 percentage points.
-     * Thus -0.05 and +0.05 show reserve/over pace; magnitudes below 0.05 are on pace.
+     * Thus -0.05 and +0.05 show below/above even pace; magnitudes below 0.05 are on pace.
      * The original observed comparison and provider measurement remain exact.
      */
     fun pace(delta: BigDecimal, locale: Locale): PresentedPace {
         val rounded = delta.setScale(1, RoundingMode.HALF_UP)
         if (rounded.signum() == 0) return PresentedPace(R.string.dashboard_on_pace)
         val amount = rounded.abs().toPlainString().replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator)
-        return PresentedPace(if (rounded.signum() > 0) R.string.dashboard_over_pace else R.string.dashboard_reserve, amount)
+        return PresentedPace(if (rounded.signum() > 0) R.string.dashboard_over_pace else R.string.dashboard_below_pace, amount)
     }
 
     fun status(status: UsageScreenStatus): Int? = when (status) {

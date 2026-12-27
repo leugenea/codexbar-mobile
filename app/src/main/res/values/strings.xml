@@ -398,8 +398,11 @@
     <string name="dashboard_hours_short">%1$dh</string>
     <string name="dashboard_minutes_short">%1$dm</string>
     <string name="dashboard_less_than_minute">&lt;1m</string>
-    <string name="dashboard_over_pace">Over pace by %1$s%%</string>
-    <string name="dashboard_reserve">%1$s%% in reserve</string>
+    <string name="dashboard_quota_left">%1$s%% left</string>
+    <string name="dashboard_over_pace">%1$s pp above even pace</string>
+    <string name="dashboard_over_pace_spoken">%1$s percentage points above even pace</string>
+    <string name="dashboard_below_pace">%1$s pp below even pace</string>
+    <string name="dashboard_below_pace_spoken">%1$s percentage points below even pace</string>
     <string name="dashboard_on_pace">On pace</string>
     <string name="dashboard_history_warning">History could not be fully updated.</string>
     <string name="dashboard_geometry_warning">Some recorded values cannot be drawn. Exact values remain in details.</string>

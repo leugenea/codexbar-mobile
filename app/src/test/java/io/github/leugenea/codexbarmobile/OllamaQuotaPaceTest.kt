@@ -25,7 +25,7 @@ class OllamaQuotaPaceTest {
         assertEquals(BigDecimal("75"), session.usedPercent)
         assertEquals(BigDecimal("25"), weekly.usedPercent)
         assertEquals(PresentedPace(R.string.dashboard_over_pace, "25.0"), DashboardPresentation.pace(session.delta, Locale.US))
-        assertEquals(PresentedPace(R.string.dashboard_reserve, "25,0"), DashboardPresentation.pace(weekly.delta, Locale.forLanguageTag("ru")))
+        assertEquals(PresentedPace(R.string.dashboard_below_pace, "25,0"), DashboardPresentation.pace(weekly.delta, Locale.forLanguageTag("ru")))
     }
 
     @Test fun validZeroAtStartButNoReferenceForMissingConflictingOrExpiredFacts() {

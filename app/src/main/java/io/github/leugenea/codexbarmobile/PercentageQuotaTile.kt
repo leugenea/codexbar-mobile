@@ -29,6 +29,8 @@ internal sealed interface QuotaPaceFacts {
     class Unavailable(@param:StringRes val reason: Int? = null) : QuotaPaceFacts
 }
 
+internal data class QuotaPaceLabel(val visible: String, val spoken: String? = null)
+
 @Composable
 internal fun <Window> percentageQuotaTiles(windows: List<Window>, time: PhoneTimeConfiguration,
     facts: @Composable (Window) -> PercentageQuotaFacts): List<UsageTile.Percentage> = windows.map { window ->
@@ -59,14 +61,15 @@ private fun quotaChart(facts: QuotaChartFacts, drawing: HistoryChartDrawing, not
 }
 
 @Composable
-private fun quotaPaceLabel(pace: QuotaPaceFacts?, time: PhoneTimeConfiguration): String? = when (pace) {
+private fun quotaPaceLabel(pace: QuotaPaceFacts?, time: PhoneTimeConfiguration): QuotaPaceLabel? = when (pace) {
     null -> null
     is QuotaPaceFacts.Observed -> {
         val presented = DashboardPresentation.pace(pace.delta, time.locale)
-        stringResource(presented.resource, presented.amount.orEmpty())
+        val amount = presented.amount.orEmpty()
+        QuotaPaceLabel(stringResource(presented.resource, amount), presented.spokenResource?.let { stringResource(it, amount) })
     }
     is QuotaPaceFacts.Unavailable -> {
         val unavailable = stringResource(R.string.history_baseline_unavailable)
-        pace.reason?.let { stringResource(R.string.history_fact, unavailable, stringResource(it)) } ?: unavailable
+        QuotaPaceLabel(pace.reason?.let { stringResource(R.string.history_fact, unavailable, stringResource(it)) } ?: unavailable)
     }
 }

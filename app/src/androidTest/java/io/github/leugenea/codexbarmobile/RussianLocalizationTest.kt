@@ -42,11 +42,11 @@ class RussianLocalizationTest {
         assertEquals("Пятичасовой период", localized.getString(R.string.live_five_hour))
         assertEquals("Недельный период", localized.getString(R.string.live_weekly))
         assertEquals("Codex (A+B / Test)", localized.getString(R.string.account_codex_label, "A+B / Test"))
-        assertEquals("Расход выше расчётного ориентира на 12,4\u00a0п. п.",
+        assertEquals("На 12,4\u00a0п. п. выше равномерного темпа",
             localized.getString(R.string.dashboard_over_pace, "12,4"))
-        assertEquals("Расход ниже расчётного ориентира на 12,4\u00a0п. п.",
-            localized.getString(R.string.dashboard_reserve, "12,4"))
-        assertEquals("Расход соответствует расчётному ориентиру", localized.getString(R.string.dashboard_on_pace))
+        assertEquals("На 12,4\u00a0п. п. ниже равномерного темпа",
+            localized.getString(R.string.dashboard_below_pace, "12,4"))
+        assertEquals("Расход соответствует равномерному темпу", localized.getString(R.string.dashboard_on_pace))
         assertEquals("Данные о накопленных сбросах расходятся", localized.getString(R.string.dashboard_inventory_discrepant))
         assertEquals("очистка локальных данных на этом устройстве",
             localized.getString(connectionPhaseLabel(ConnectionPhase.SIGNING_OUT)))
