@@ -1576,11 +1576,10 @@ original percent/duration/reset facts must match the same accepted usage source
 that supplies the headline and top timestamp. Pending/missing/mismatched comparisons
 show the existing unavailable state; a latest status-only or ineligible observation
 never falls back to an older point. Existing eligibility and `EvenDistribution`
-math supply the original observed comparison, now labeled in percentage points
-as described below. Display rounding is BigDecimal HALF_UP to
-one decimal (ties away from zero); exactly +/-0.05 becomes +/-0.1, while magnitudes
-below 0.05 display `On pace`, without negative zero. Decimal separators follow the
-existing usage-percent locale policy. Neither measurements, DECIMAL128 comparison
+math supply the original observed comparison. Direction uses the existing BigDecimal
+HALF_UP rule to one decimal (ties away from zero): exactly +/-0.05 percentage points
+is above/below, and smaller magnitudes are on pace. The difference is not shown on
+Usage; long history retains the original delta. Neither measurements, DECIMAL128 comparison
 math, storage nor chart drawing/points/lines/reference are changed.
 
 Both chart hosts share a wrapping two-column row below the unchanged Canvas:
@@ -1639,10 +1638,13 @@ provenance and the provider-specific trailing tiles keep their existing position
 `quotaHeadline` rounds used once and subtracts that integer from 100 for display
 only (12.5 shows 13 used and 87 left). Missing percentages have neither value.
 Eligibility, exhaustion and every chart value still use the original facts. The
-shared pace formatter shows `pp` / `п. п.` below or above even pace, with expanded
-spoken units, or `On pace` at the existing threshold. An unavailable comparison
-contributes no numeric comparison; existing diagnostic notes remain. Comparison
-provenance, precision, reset/clock gates and chart drawing/axis precision are unchanged.
+shared pace line shows below/on/above even pace and the even-pace target percentage
+at the same accepted observation instant, never at the current clock. Codex reuses
+its checked baseline; Ollama retains the same elapsed percentage used for its
+comparison. The target uses at most one localized decimal and the spoken label
+identifies it as the target, not quota left. An unavailable comparison has no
+target or direction; existing reasons remain. Comparison provenance, exact math,
+reset/clock gates and chart drawing/axis precision are unchanged.
 
 ## Verification boundaries
 

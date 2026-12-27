@@ -68,7 +68,7 @@ class DashboardUiTest {
             assertCurrentDrawing(recordedHistory(owner), 0, 0, 0)
             fixture.transport.advance(1000); owner.readUsage()
             await("first actual successful measurement after durable loss gap") { recordedHistory(owner).points.map { it.observation.ordinal } == listOf(2L) && !owner.state.value.refresh.refreshing }
-            compose.onNodeWithTag("history-chart-five-hour-pace").assertTextEquals("67.6 pp below even pace")
+            compose.onNodeWithTag("history-chart-five-hour-pace").assertTextEquals("Below even pace · target 80%")
             assertCurrentDrawing(recordedHistory(owner), 1, 0, 1)
             openDetailRoute(compose, owner, DashboardRoute.LOCAL_HISTORY_DETAILS)
             await("actual initial gap and subsequent measurement retained in Page") {
@@ -169,7 +169,7 @@ class DashboardUiTest {
             compose.onNodeWithTag("live-five-hour-reset-relative").assertTextEquals("Resets in 59m")
             compose.onNodeWithTag("dashboard-no-info-FIVE_HOUR").assertDoesNotExist()
             compose.onNodeWithTag("history-chart-five-hour-canvas", useUnmergedTree = true).assertExists()
-            compose.onNodeWithTag("history-chart-five-hour-pace").assertTextEquals("67.6 pp below even pace")
+            compose.onNodeWithTag("history-chart-five-hour-pace").assertTextEquals("Below even pace · target 80%")
             fixture.transport.usageBody = """{"rate_limit":{"primary_window":{"limit_window_seconds":18000,"used_percent":12.375,"reset_at":1800003600,"reset_after_seconds":3659}}}"""
             fixture.transport.advance(1000); owner.readUsage()
             await("60.25-second reset discrepancy removes current five-hour identity and shows dashboard absence") {
@@ -205,7 +205,7 @@ class DashboardUiTest {
             compose.onNodeWithTag("dashboard-window-warning-FIVE_HOUR").assertTextEquals("Some latest usage fields are malformed.")
             compose.onNodeWithTag("dashboard-no-info-FIVE_HOUR").assertDoesNotExist()
             compose.onNodeWithTag("history-chart-five-hour-canvas", useUnmergedTree = true).assertExists()
-            compose.onNodeWithTag("history-chart-five-hour-pace").assertTextEquals("72.8 pp below even pace")
+            compose.onNodeWithTag("history-chart-five-hour-pace").assertTextEquals("Below even pace · target 80%")
         }
     }
 

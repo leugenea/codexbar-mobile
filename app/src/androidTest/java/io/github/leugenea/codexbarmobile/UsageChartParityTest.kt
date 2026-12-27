@@ -239,7 +239,7 @@ class UsageChartParityTest {
                     transport.releaseHeld()
                     fresh(codex, refreshLabel)
                     assertEquals(original, timestamp(codex))
-                    awaitText("Codex admitted matching observation", "${codex.five}-pace", copy(scenario, R.string.dashboard_over_pace, amount(scenario, "37")))
+                    awaitText("Codex admitted matching observation", "${codex.five}-pace", targetLabel(scenario, R.string.dashboard_over_pace, "50"))
                     freshWindows(scenario, codex, fiveTitle, weekTitle, percent, Locale.forLanguageTag(language).language)
                     bridge(codex, density, primary)
 
@@ -404,10 +404,13 @@ class UsageChartParityTest {
         for ((tag, valueTag, used) in listOf(Triple(quota.five, quota.fiveValue, 87), Triple(quota.week, quota.weekValue, 25))) {
             val session = tag == quota.five
             assertQuotaBalance(scenario, valueTag, percent, used)
-            val pace = if (session) copy(scenario, R.string.dashboard_over_pace, amount(scenario, "37"))
-                else copy(scenario, R.string.dashboard_below_pace, amount(scenario, "25"))
-            val spoken = if (session) copy(scenario, R.string.dashboard_over_pace_spoken, amount(scenario, "37"))
-                else copy(scenario, R.string.dashboard_below_pace_spoken, amount(scenario, "25"))
+            val (pace, spoken) = if (language == "ru") {
+                val direction = if (session) "Выше равномерного темпа" else "Ниже равномерного темпа"
+                "$direction · ориентир 50\u00a0%" to "$direction. Ориентир в процентах: 50."
+            } else {
+                val direction = if (session) "Above even pace" else "Below even pace"
+                "$direction · target 50%" to "$direction. Even-pace target: 50 percent."
+            }
             compose.onNodeWithTag("$tag-pace").assertTextEquals(pace).assertContentDescriptionEquals(spoken)
                 .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.HideFromAccessibility))
             val time = if (session) "${copy(scenario, R.string.dashboard_hours_short, 2)} ${copy(scenario, R.string.dashboard_minutes_short, 30)}"
@@ -481,15 +484,15 @@ class UsageChartParityTest {
         node("${quota.week}-canvas").assertExists()
         bridge(quota, density, primary)
         // Codex can match C1's independently admitted headline; Ollama requires a fresh live read for analytical pace.
-        for (window in listOf(quota.five, quota.week)) {
-            if (quota.status == "dashboard") node("$window-pace").assertExists()
+        for ((window, direction) in listOf(quota.five to R.string.dashboard_over_pace, quota.week to R.string.dashboard_below_pace)) {
+            if (quota.status == "dashboard") node("$window-pace").assertTextEquals(targetLabel(scenario, direction, "50"))
             else node("$window-pace").assertDoesNotExist()
         }
     }
 
     private fun rolled(scenario: ActivityScenario<MainActivity>, quota: Quotas, original: String, density: Float, primary: Int, percent: String) {
         awaitText("rollover headline", "${quota.fiveValue}-percent", value(percent, 8))
-        awaitText("rollover drawing admitted", "${quota.five}-pace", copy(scenario, R.string.dashboard_below_pace, amount(scenario, "2")))
+        awaitText("rollover drawing admitted", "${quota.five}-pace", targetLabel(scenario, R.string.dashboard_below_pace, "10"))
         assertQuotaBalance(scenario, quota.fiveValue, percent, 8)
         assertQuotaBalance(scenario, quota.weekValue, percent, 31)
         node("${quota.week}-canvas").assertExists()
@@ -560,11 +563,8 @@ class UsageChartParityTest {
         }
         return label
     }
-    private fun amount(scenario: ActivityScenario<MainActivity>, integer: String): String {
-        var separator = '.'
-        scenario.onActivity { separator = java.text.DecimalFormatSymbols.getInstance(it.resources.configuration.locales[0]).decimalSeparator }
-        return "$integer${separator}0"
-    }
+    private fun targetLabel(scenario: ActivityScenario<MainActivity>, direction: Int, target: String): String =
+        copy(scenario, R.string.dashboard_pace_target, copy(scenario, direction), target)
     private fun value(format: String, used: Int) = String.format(java.util.Locale.ROOT, format, used)
     private fun position(x: Double, y: Double) = PlotPosition.Available(x, y, PlotRenderDetail.APPROXIMATE)
     private fun body(json: String) = (TransportResult.Response.bounded(200, json.toByteArray()) as TransportResult.Response).body

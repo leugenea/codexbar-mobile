@@ -409,11 +409,12 @@
     <string name="dashboard_minutes_short">%1$d мин</string>
     <string name="dashboard_less_than_minute">&lt;1 мин</string>
     <string name="dashboard_quota_left">Осталось %1$s %%</string>
-    <string name="dashboard_over_pace">На %1$s п. п. выше равномерного темпа</string>
-    <string name="dashboard_over_pace_spoken">Выше равномерного темпа. Отклонение в процентных пунктах: %1$s</string>
-    <string name="dashboard_below_pace">На %1$s п. п. ниже равномерного темпа</string>
-    <string name="dashboard_below_pace_spoken">Ниже равномерного темпа. Отклонение в процентных пунктах: %1$s</string>
+    <string name="dashboard_over_pace">Выше равномерного темпа</string>
+    <string name="dashboard_below_pace">Ниже равномерного темпа</string>
     <string name="dashboard_on_pace">Расход соответствует равномерному темпу</string>
+    <string name="dashboard_pace_target">%1$s · ориентир %2$s %%</string>
+    <string name="dashboard_pace_target_spoken">%1$s. Ориентир в процентах: %2$s.</string>
+    <string name="dashboard_pace_unavailable">Сравнение с равномерным темпом недоступно</string>
     <string name="dashboard_history_warning">Не удалось полностью обновить историю.</string>
     <string name="dashboard_geometry_warning">Некоторые значения не показаны на графике. Точные значения есть в деталях.</string>
     <string name="dashboard_banked_count">Накопленные сбросы (%1$d)</string>

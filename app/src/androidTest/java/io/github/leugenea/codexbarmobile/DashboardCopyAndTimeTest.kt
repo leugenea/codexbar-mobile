@@ -142,13 +142,17 @@ class DashboardCopyAndTimeTest {
             assertTrue("Time labels are below the chart", compose.onNodeWithTag("history-chart-five-hour-canvas", useUnmergedTree = true)
                 .fetchSemanticsNode().boundsInRoot.bottom <= first.top)
             val pace = compose.onNodeWithTag("history-chart-five-hour-pace")
-            pace.performScrollTo().assertTextEquals("67.6 pp below even pace")
-                .assertContentDescriptionEquals("67.6 percentage points below even pace")
+            pace.performScrollTo().assertTextEquals("Below even pace · target 80%")
+                .assertContentDescriptionEquals("Below even pace. Even-pace target: 80 percent.")
                 .assert(hasAnyAncestor(hasTestTag("dashboard-FIVE_HOUR")))
             compose.onAllNodes(hasTestTag("history-chart-five-hour-pace") and
                 hasAnyAncestor(hasTestTag("history-chart-five-hour")), useUnmergedTree = true).assertCountEquals(0)
             compose.onAllNodesWithTag("history-chart-five-hour-pace", useUnmergedTree = true).assertCountEquals(1)
-            for ((percent, label) in listOf("80.0056" to "On pace", "90" to "10.0 pp above even pace", "1" to "Baseline and delta unavailable: uncertain correction")) {
+            for ((percent, label, spoken) in listOf(
+                Triple("80.0056", "On pace · target 80%", "On pace. Even-pace target: 80 percent."),
+                Triple("90", "Above even pace · target 80%", "Above even pace. Even-pace target: 80 percent."),
+                Triple("1", "Even-pace comparison unavailable: uncertain correction", null),
+            )) {
                 val previous = owner.state.value.refresh.usage.attempt
                 fixture.transport.advance(1000)
                 fixture.transport.usageBody = NavigationTransport.USAGE.replace("12.375", percent)
@@ -158,6 +162,8 @@ class DashboardCopyAndTimeTest {
                         compose.onAllNodes(hasTestTag("history-chart-five-hour-pace") and hasText(label)).fetchSemanticsNodes().size == 1
                 }
                 pace.performScrollTo().assertTextEquals(label)
+                if (spoken == null) pace.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+                else pace.assertContentDescriptionEquals(spoken)
             }
             val accepted = owner.state.value.refresh.usage.success
             val previous = owner.state.value.refresh.usage.attempt

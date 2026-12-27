@@ -17,15 +17,20 @@ class OllamaQuotaPaceTest {
         val halfSession = window("25", 9_000)
         val halfWeek = window("75", 302_400)
         val balance = OllamaBalance.Legacy(halfSession, halfWeek, null)
-        val now = TransportTime(t.plusSeconds(10), 15_000L)
+        val now = TransportTime(t.plusSeconds(600), 605_000L)
         val session = requireNotNull(paceFor(OllamaMetric.SESSION, balance, observed, now))
         val weekly = requireNotNull(paceFor(OllamaMetric.WEEKLY, balance, observed, now))
         assertEquals(t.minusSeconds(9_000), session.time.first)
         assertEquals(t.minusSeconds(302_400), weekly.time.first)
         assertEquals(BigDecimal("75"), session.usedPercent)
         assertEquals(BigDecimal("25"), weekly.usedPercent)
-        assertEquals(PresentedPace(R.string.dashboard_over_pace, "25.0"), DashboardPresentation.pace(session.delta, Locale.US))
-        assertEquals(PresentedPace(R.string.dashboard_below_pace, "25,0"), DashboardPresentation.pace(weekly.delta, Locale.forLanguageTag("ru")))
+        for (pace in listOf(session, weekly)) {
+            assertEquals(0, pace.targetPercent.compareTo(BigDecimal("50")))
+            assertEquals(t, pace.observedAt)
+        }
+        assertEquals(PresentedPace(R.string.dashboard_over_pace, "50"), DashboardPresentation.pace(session.delta, session.targetPercent, Locale.US))
+        assertEquals(PresentedPace(R.string.dashboard_below_pace, "50"),
+            DashboardPresentation.pace(weekly.delta, weekly.targetPercent, Locale.forLanguageTag("ru")))
     }
 
     @Test fun validZeroAtStartButNoReferenceForMissingConflictingOrExpiredFacts() {
@@ -33,6 +38,7 @@ class OllamaQuotaPaceTest {
         val onPace = requireNotNull(pace(start))
         assertEquals(BigDecimal.ZERO, onPace.usedPercent)
         assertEquals(BigDecimal.ZERO, onPace.delta)
+        assertEquals(BigDecimal.ZERO, onPace.targetPercent)
         val elapsed = window("50", 9_000)
         for (window in listOf(null, window(null, 9_000), window("101", 9_000), window("-1", 9_000),
             window("75", null), window("75", 18_001), window("75", 0), window("75", -1), window("1E-2147483647", 9_000),

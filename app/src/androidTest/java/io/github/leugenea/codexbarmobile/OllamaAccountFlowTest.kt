@@ -2052,8 +2052,8 @@ class OllamaAccountFlowTest {
                 compose.onNode(hasTestTag("$tag-percent") and card).assertTextEquals("$used% used")
                 compose.onNode(hasTestTag("$tag-plot") and card).assertContentDescriptionEquals(legend)
             }
-            compose.onNodeWithTag("$session-pace").assertTextEquals("25.0 pp above even pace")
-            compose.onNodeWithTag("$weekly-pace").assertTextEquals("25.0 pp below even pace")
+            compose.onNodeWithTag("$session-pace").assertTextEquals("Above even pace · target 50%")
+            compose.onNodeWithTag("$weekly-pace").assertTextEquals("Below even pace · target 50%")
             compose.onNodeWithTag("$session-reset-relative").assertTextEquals("Resets in 2h 30m")
                 .assertContentDescriptionEquals("Resets in 2 hours 30 minutes")
             compose.onNodeWithTag("$weekly-reset-relative").assertTextEquals("Resets in 3d 12h")
