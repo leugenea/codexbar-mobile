@@ -24,10 +24,13 @@ internal class QuotaChartFacts(val time: PlotTimeDomain?, val runs: List<List<Pl
 
 internal sealed interface QuotaPaceFacts {
     class Observed(val time: PlotTimeDomain, val usedPercent: BigDecimal, val observedAt: Instant,
-        val delta: BigDecimal = EvenDistribution.delta(usedPercent, EvenDistribution.percentBetween(time.first, time.last, observedAt)),
+        val targetPercent: BigDecimal = EvenDistribution.percentBetween(time.first, time.last, observedAt),
+        val delta: BigDecimal = EvenDistribution.delta(usedPercent, targetPercent),
     ) : QuotaPaceFacts
     class Unavailable(@param:StringRes val reason: Int? = null) : QuotaPaceFacts
 }
+
+internal data class QuotaPaceLabel(val visible: String, val spoken: String? = null)
 
 @Composable
 internal fun <Window> percentageQuotaTiles(windows: List<Window>, time: PhoneTimeConfiguration,
@@ -59,14 +62,16 @@ private fun quotaChart(facts: QuotaChartFacts, drawing: HistoryChartDrawing, not
 }
 
 @Composable
-private fun quotaPaceLabel(pace: QuotaPaceFacts?, time: PhoneTimeConfiguration): String? = when (pace) {
+private fun quotaPaceLabel(pace: QuotaPaceFacts?, time: PhoneTimeConfiguration): QuotaPaceLabel? = when (pace) {
     null -> null
     is QuotaPaceFacts.Observed -> {
-        val presented = DashboardPresentation.pace(pace.delta, time.locale)
-        stringResource(presented.resource, presented.amount.orEmpty())
+        val presented = DashboardPresentation.pace(pace.delta, pace.targetPercent, time.locale)
+        val direction = stringResource(presented.direction)
+        QuotaPaceLabel(stringResource(R.string.dashboard_pace_target, direction, presented.target),
+            stringResource(R.string.dashboard_pace_target_spoken, direction, presented.target))
     }
     is QuotaPaceFacts.Unavailable -> {
-        val unavailable = stringResource(R.string.history_baseline_unavailable)
-        pace.reason?.let { stringResource(R.string.history_fact, unavailable, stringResource(it)) } ?: unavailable
+        val unavailable = stringResource(R.string.dashboard_pace_unavailable)
+        QuotaPaceLabel(pace.reason?.let { stringResource(R.string.history_fact, unavailable, stringResource(it)) } ?: unavailable)
     }
 }

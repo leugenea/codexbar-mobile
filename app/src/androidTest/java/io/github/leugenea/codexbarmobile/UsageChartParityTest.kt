@@ -84,14 +84,14 @@ class UsageChartParityTest {
                 fresh(quota, "Refresh")
                 val original = copy(scenario, R.string.dashboard_updated, observedLabel(scenario, active.at))
                 val reads = transport.counts() to ollamaReads.get()
-                assertRetained(quota, original, "%s%% used")
+                assertRetained(scenario, quota, original, "%s%% used")
                 assertCountdown(quota, 37)
 
                 val beforeCutoff = UsageRefresh.STALE_MILLIS - 1
                 transport.advance(beforeCutoff, -60_000L)
                 awaitNoCountdown(quota, "rollback at 14:59.999")
                 node("${quota.status}-status").assertDoesNotExist()
-                assertRetained(quota, original, "%s%% used")
+                assertRetained(scenario, quota, original, "%s%% used")
 
                 transport.advance(1, 60_000L)
                 val stale = copy(scenario, R.string.dashboard_stale)
@@ -100,7 +100,7 @@ class UsageChartParityTest {
                 moveWall(active.at.minusSeconds(60))
                 awaitNoCountdown(quota, "rollback at 15:00 with stale banner")
                 node("${quota.status}-status").assertTextEquals(stale)
-                assertRetained(quota, original, "%s%% used")
+                assertRetained(scenario, quota, original, "%s%% used")
                 assertEquals("Display ticks must not perform provider reads", reads, transport.counts() to ollamaReads.get())
 
                 failAndRecover(scenario, quota, codexSelected, original, recovery)
@@ -122,7 +122,7 @@ class UsageChartParityTest {
         val reason = if (codexSelected) R.string.dashboard_read_transient else R.string.ollama_read_failed
         compose.onNode(hasAnyAncestor(hasTestTag("${quota.status}-read-status")) and hasText(copy(scenario, reason)),
             useUnmergedTree = true).assertExists()
-        assertRetained(quota, original, "%s%% used")
+        assertRetained(scenario, quota, original, "%s%% used")
         awaitNoCountdown(quota, "rollback during retained failure")
         compose.waitUntil("failed refresh indicator cleared", 10_000) { !exists("dashboard-refresh-indicator") }
         val afterFailure = if (codexSelected) (before.first + 3) to before.second else before.first to (before.second + 1)
@@ -143,7 +143,9 @@ class UsageChartParityTest {
         node("${quota.status}-last-known").assertDoesNotExist()
         node("${quota.status}-stale").assertDoesNotExist()
         node("${quota.fiveValue}-percent").assertTextEquals("8% used")
+        node("${quota.fiveValue}-left").assertTextEquals("92% left")
         node("${quota.weekValue}-percent").assertTextEquals("31% used")
+        node("${quota.weekValue}-left").assertTextEquals("69% left")
         assertCountdown(quota, 36)
         val afterRecovery = if (codexSelected) (afterFailure.first + 1) to afterFailure.second
             else afterFailure.first to (afterFailure.second + 1)
@@ -215,7 +217,7 @@ class UsageChartParityTest {
                     }
                     // The rendered trend is an observable receipt that the imported rows reached this Canvas.
                     awaitText("Ollama imported plot", "${ollama.five}-plot", copy(scenario, R.string.history_chart_legend), description = true)
-                    freshWindows(scenario, ollama, fiveTitle, weekTitle, percent)
+                    freshWindows(scenario, ollama, fiveTitle, weekTitle, percent, Locale.forLanguageTag(language).language)
                     bridge(ollama, density, primary)
                     node("ollama-purchased-balance").assertTextEquals(copy(scenario, R.string.ollama_field,
                         copy(scenario, R.string.ollama_balance), "7 ${copy(scenario, R.string.ollama_currency)}"))
@@ -237,8 +239,8 @@ class UsageChartParityTest {
                     transport.releaseHeld()
                     fresh(codex, refreshLabel)
                     assertEquals(original, timestamp(codex))
-                    awaitText("Codex admitted matching observation", "${codex.five}-pace", copy(scenario, R.string.dashboard_over_pace, amount(scenario, "37")))
-                    freshWindows(scenario, codex, fiveTitle, weekTitle, percent)
+                    awaitText("Codex admitted matching observation", "${codex.five}-pace", targetLabel(scenario, R.string.dashboard_over_pace, "50"))
+                    freshWindows(scenario, codex, fiveTitle, weekTitle, percent, Locale.forLanguageTag(language).language)
                     bridge(codex, density, primary)
 
                     transport.usageStatus = 503
@@ -375,6 +377,8 @@ class UsageChartParityTest {
         node("${quota.status}-observed-at").assertDoesNotExist()
         node("${quota.fiveValue}-percent").assertDoesNotExist()
         node("${quota.weekValue}-percent").assertDoesNotExist()
+        node("${quota.fiveValue}-left").assertDoesNotExist()
+        node("${quota.weekValue}-left").assertDoesNotExist()
         disabledRefresh()
     }
 
@@ -387,7 +391,8 @@ class UsageChartParityTest {
         action(refreshLabel)
     }
 
-    private fun freshWindows(scenario: ActivityScenario<MainActivity>, quota: Quotas, fiveTitle: String, weekTitle: String, percent: String) {
+    private fun freshWindows(scenario: ActivityScenario<MainActivity>, quota: Quotas, fiveTitle: String, weekTitle: String,
+        percent: String, language: String) {
         val titles = compose.onAllNodes(hasTestTag("${quota.five}-title") or hasTestTag("${quota.week}-title"))
         assertEquals(listOf(fiveTitle, weekTitle), titles.fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].single().text })
         val extra = if (quota.status == "ollama") "ollama-purchased-credits-title" else "banked-disclosure-title"
@@ -396,20 +401,52 @@ class UsageChartParityTest {
             it.config.getOrNull(SemanticsProperties.TestTag) in order
         }, useUnmergedTree = true)
         assertEquals(order, ordered.fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag] })
-        val layout = HistoryAcceptanceCapture(compose)
         for ((tag, valueTag, used) in listOf(Triple(quota.five, quota.fiveValue, 87), Triple(quota.week, quota.weekValue, 25))) {
             val session = tag == quota.five
-            node("$valueTag-percent").assertTextEquals(value(percent, used))
-            val pace = if (session) copy(scenario, R.string.dashboard_over_pace, amount(scenario, "37"))
-                else copy(scenario, R.string.dashboard_reserve, amount(scenario, "25"))
-            node("$tag-pace").assertTextEquals(pace)
+            assertQuotaBalance(scenario, valueTag, percent, used)
+            val (pace, spoken) = if (language == "ru") {
+                val direction = if (session) "Выше равномерного темпа" else "Ниже равномерного темпа"
+                "$direction · ориентир 50\u00a0%" to "$direction. Ориентир в процентах: 50."
+            } else {
+                val direction = if (session) "Above even pace" else "Below even pace"
+                "$direction · target 50%" to "$direction. Even-pace target: 50 percent."
+            }
+            compose.onNodeWithTag("$tag-pace").assertTextEquals(pace).assertContentDescriptionEquals(spoken)
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.HideFromAccessibility))
             val time = if (session) "${copy(scenario, R.string.dashboard_hours_short, 2)} ${copy(scenario, R.string.dashboard_minutes_short, 30)}"
                 else "${copy(scenario, R.string.dashboard_days_short, 3)} ${copy(scenario, R.string.dashboard_hours_short, 12)}"
             node("$valueTag-reset-relative").assertTextEquals(copy(scenario, R.string.dashboard_next_reset, time))
-            listOf("$tag-title", "$tag-pace", "$valueTag-percent", "$valueTag-reset-relative").forEach { label ->
-                assertEquals("$label rendered with large native font scale", 2f, layout.label(label).layoutInput.density.fontScale, 0f)
+            quotaHierarchy(tag, valueTag, stacks = language == "ru")
+            if (!session) {
+                val provider = if (quota.status == "dashboard") "codex" else "ollama"
+                compose.onNodeWithTag("$tag-title").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithTag("$tag-pace").assertIsDisplayed()
+                assertPlatformScreenshot(compose, "usage-quota-$language-$provider-weekly-portrait-light-320dp-2x", "$valueTag-left")
             }
         }
+    }
+
+    private fun quotaHierarchy(tag: String, valueTag: String, stacks: Boolean) {
+        val order = listOf("$tag-title", "$valueTag-percent", "$valueTag-left", "$valueTag-reset-relative", "$tag-pace", "$tag-plot")
+        val ordered = compose.onAllNodes(SemanticsMatcher("ordered quota reading") { it.config.getOrNull(SemanticsProperties.TestTag) in order })
+        assertEquals(order, ordered.fetchSemanticsNodes().map { it.config[SemanticsProperties.TestTag] })
+        val native = HistoryAcceptanceCapture(compose)
+        val layouts = order.dropLast(1).map { label ->
+            native.label(label).also { assertEquals("$label font scale", 2f, it.layoutInput.density.fontScale, 0f) }
+        }
+        val (title, used, left, reset, pace) = order.dropLast(1).map { node(it).fetchSemanticsNode() }
+        assertTrue("Title precedes the values", title.positionInRoot.y + title.size.height <= used.positionInRoot.y)
+        val usedBottom = used.positionInRoot.y + used.size.height
+        val leftBottom = left.positionInRoot.y + left.size.height
+        if (stacks || usedBottom <= left.positionInRoot.y) {
+            assertTrue("The remaining value stacks after used", usedBottom <= left.positionInRoot.y)
+            assertEquals(used.positionInRoot.x, left.positionInRoot.x, 1f)
+        } else {
+            assertTrue("Used and remaining do not overlap", used.positionInRoot.x + used.size.width <= left.positionInRoot.x)
+        }
+        val resetGap = reset.positionInRoot.y - maxOf(usedBottom, leftBottom)
+        assertTrue("Reset stays adjacent to the values", resetGap in 0f..(5 * layouts[1].layoutInput.density.density))
+        assertTrue("Pace is separate and follows reset", reset.positionInRoot.y + reset.size.height <= pace.positionInRoot.y)
     }
 
     private fun heldFailure(scenario: ActivityScenario<MainActivity>, quota: Quotas, refreshLabel: String, original: String,
@@ -423,7 +460,7 @@ class UsageChartParityTest {
         disabledRefresh()
         pullDashboardRefresh(compose)
         assertEquals("Held gesture must not start another read", before + 1, reads())
-        assertRetained(quota, original, percent)
+        assertRetained(scenario, quota, original, percent)
         node("${quota.status}-status").assertDoesNotExist()
         release()
         awaitText("failed refresh settled", "${quota.status}-status", copy(scenario, R.string.dashboard_error))
@@ -434,7 +471,7 @@ class UsageChartParityTest {
         val reason = if (quota.status == "ollama") R.string.ollama_read_failed else R.string.dashboard_read_transient
         compose.onNode(hasAnyAncestor(hasTestTag("${quota.status}-read-status")) and hasText(copy(scenario, reason)),
             useUnmergedTree = true).assertExists()
-        assertRetained(quota, original, percent)
+        assertRetained(scenario, quota, original, percent)
         // Codex owns two bounded transport retries within this one admitted 503 cycle; Ollama does not.
         val expectedReads = if (quota.status == "dashboard") 3 else 1
         assertEquals("Only the admitted refresh and its provider retries reached transport", before + expectedReads, reads())
@@ -447,14 +484,17 @@ class UsageChartParityTest {
         node("${quota.week}-canvas").assertExists()
         bridge(quota, density, primary)
         // Codex can match C1's independently admitted headline; Ollama requires a fresh live read for analytical pace.
-        if (quota.status == "dashboard") node("${quota.five}-pace").assertExists()
-        else node("${quota.five}-pace").assertDoesNotExist()
+        for ((window, direction) in listOf(quota.five to R.string.dashboard_over_pace, quota.week to R.string.dashboard_below_pace)) {
+            if (quota.status == "dashboard") node("$window-pace").assertTextEquals(targetLabel(scenario, direction, "50"))
+            else node("$window-pace").assertDoesNotExist()
+        }
     }
 
     private fun rolled(scenario: ActivityScenario<MainActivity>, quota: Quotas, original: String, density: Float, primary: Int, percent: String) {
         awaitText("rollover headline", "${quota.fiveValue}-percent", value(percent, 8))
-        awaitText("rollover drawing admitted", "${quota.five}-pace", copy(scenario, R.string.dashboard_reserve, amount(scenario, "2")))
-        node("${quota.weekValue}-percent").assertTextEquals(value(percent, 31))
+        awaitText("rollover drawing admitted", "${quota.five}-pace", targetLabel(scenario, R.string.dashboard_below_pace, "10"))
+        assertQuotaBalance(scenario, quota.fiveValue, percent, 8)
+        assertQuotaBalance(scenario, quota.weekValue, percent, 31)
         node("${quota.week}-canvas").assertExists()
         assertNotEquals(original, timestamp(quota))
         pixels(quota, density) {
@@ -478,10 +518,15 @@ class UsageChartParityTest {
         } finally { bitmap.recycle() }
     }
 
-    private fun assertRetained(quota: Quotas, original: String, percent: String) {
+    private fun assertRetained(scenario: ActivityScenario<MainActivity>, quota: Quotas, original: String, percent: String) {
         assertEquals(original, timestamp(quota))
-        node("${quota.fiveValue}-percent").assertTextEquals(value(percent, 87))
-        node("${quota.weekValue}-percent").assertTextEquals(value(percent, 25))
+        assertQuotaBalance(scenario, quota.fiveValue, percent, 87)
+        assertQuotaBalance(scenario, quota.weekValue, percent, 25)
+    }
+
+    private fun assertQuotaBalance(scenario: ActivityScenario<MainActivity>, valueTag: String, percent: String, used: Int) {
+        node("$valueTag-percent").assertTextEquals(value(percent, used))
+        node("$valueTag-left").assertTextEquals(copy(scenario, R.string.dashboard_quota_left, (100 - used).toString()))
     }
 
     private fun moveWall(at: Instant) = transport.advance(0L, Duration.between(transport.clock.now().wall, at).toMillis())
@@ -518,11 +563,8 @@ class UsageChartParityTest {
         }
         return label
     }
-    private fun amount(scenario: ActivityScenario<MainActivity>, integer: String): String {
-        var separator = '.'
-        scenario.onActivity { separator = java.text.DecimalFormatSymbols.getInstance(it.resources.configuration.locales[0]).decimalSeparator }
-        return "$integer${separator}0"
-    }
+    private fun targetLabel(scenario: ActivityScenario<MainActivity>, direction: Int, target: String): String =
+        copy(scenario, R.string.dashboard_pace_target, copy(scenario, direction), target)
     private fun value(format: String, used: Int) = String.format(java.util.Locale.ROOT, format, used)
     private fun position(x: Double, y: Double) = PlotPosition.Available(x, y, PlotRenderDetail.APPROXIMATE)
     private fun body(json: String) = (TransportResult.Response.bounded(200, json.toByteArray()) as TransportResult.Response).body

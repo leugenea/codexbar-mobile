@@ -333,9 +333,10 @@ time. It is not a verified read of this account. No countdown, pace, reference o
 trend is shown for that row; missing values are not zeros and are not filled from
 other rows. A successful response with no balance supersedes this fallback in process,
 but is not a history observation. The shared five-hour and weekly quota cards round
-only the localized `% used` headline to whole percentages (nearest, ties up); chart
-values, pace and stored precision are unchanged. During an ordinary pull with a known
-quota, Ollama uses the same indicator as Codex without a separate loading message.
+the localized `% used` headline to whole percentages (nearest, ties up) and use its
+display complement for `% left`; chart values, pace and stored precision are unchanged.
+During an ordinary pull with a known quota, Ollama uses the same indicator as Codex
+without a separate loading message.
 
 Background writes and transfers both use the same local store; transfers never acquire
 provider or scheduling interest.
@@ -1575,11 +1576,10 @@ original percent/duration/reset facts must match the same accepted usage source
 that supplies the headline and top timestamp. Pending/missing/mismatched comparisons
 show the existing unavailable state; a latest status-only or ineligible observation
 never falls back to an older point. Existing eligibility and `EvenDistribution`
-math supply the original observed comparison: `Over pace by N%`, `N% in reserve`,
-or `On pace`. Display rounding is BigDecimal HALF_UP to
-one decimal (ties away from zero); exactly +/-0.05 becomes +/-0.1, while magnitudes
-below 0.05 display `On pace`, without negative zero. Decimal separators follow the
-existing usage-percent locale policy. Neither measurements, DECIMAL128 comparison
+math supply the original observed comparison. Direction uses the existing BigDecimal
+HALF_UP rule to one decimal (ties away from zero): exactly +/-0.05 percentage points
+is above/below, and smaller magnitudes are on pace. The difference is not shown on
+Usage; long history retains the original delta. Neither measurements, DECIMAL128 comparison
 math, storage nor chart drawing/points/lines/reference are changed.
 
 Both chart hosts share a wrapping two-column row below the unchanged Canvas:
@@ -1616,17 +1616,35 @@ accessibility, has no action, and does not replace the unofficial application's
 launcher identity.
 
 Dashboard-only app-bar/content spacing is 4dp; the secondary observation line and
-first card are separated by 12dp. Internal card padding, prominent headlineMedium
-percentage and chart geometry remain unchanged. A wrapping title/pace row places
-one bodySmall/onSurfaceVariant pace label beside its title when space permits,
-and below it on narrow/large-font layouts; no duplicate follows the graph.
-Comparison provenance, unknown reasons and rounding remain unchanged.
+first card are separated by 12dp. Internal card padding and chart geometry remain
+unchanged. Issue #375 replaces the side-by-side title and pace with the quota
+hierarchy below.
 
 The existing native capture campaign retains its chart/pixel images and adds a
 normal light header plus 320dp/2x-font light and dark headers. Native layout and
-semantics assertions cover centered controls, compact spacing, unchanged percent
+semantics assertions cover centered controls, compact spacing, unchanged used-numeral
 size, complete line/ellipsis/height bounds, wrapping and decorative branding;
 actual hosted execution and individual saved-image review remain acceptance gates.
+
+## Shared quota hierarchy and even pace (issue 375)
+
+`percentageQuotaTiles` and `PercentageQuotaCard` share one path for both providers
+and both percentage windows. The compact title precedes the large used numeral,
+secondary remaining value, nearby reset, a separate even-pace line when eligible,
+and the existing expanded chart. Remaining sits opposite used when there is room
+and flows below it otherwise. `Updated` remains secondary; failure, stale and local
+provenance and the provider-specific trailing tiles keep their existing positions.
+
+`quotaHeadline` rounds used once and subtracts that integer from 100 for display
+only (12.5 shows 13 used and 87 left). Missing percentages have neither value.
+Eligibility, exhaustion and every chart value still use the original facts. The
+shared pace line shows below/on/above even pace and the even-pace target percentage
+at the same accepted observation instant, never at the current clock. Codex reuses
+its checked baseline; Ollama retains the same elapsed percentage used for its
+comparison. The target uses at most one localized decimal and the spoken label
+identifies it as the target, not quota left. An unavailable comparison has no
+target or direction; existing reasons remain. Comparison provenance, exact math,
+reset/clock gates and chart drawing/axis precision are unchanged.
 
 ## Verification boundaries
 

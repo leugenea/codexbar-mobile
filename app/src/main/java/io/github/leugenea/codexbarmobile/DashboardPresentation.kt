@@ -7,10 +7,9 @@ import io.github.leugenea.codexbarmobile.usage.UsageObservation
 import io.github.leugenea.codexbarmobile.usage.WindowKind
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.text.DecimalFormatSymbols
 import java.util.Locale
 
-internal data class PresentedPace(val resource: Int, val amount: String? = null)
+internal data class PresentedPace(val direction: Int, val target: String)
 
 /** Compact labels/selectors only; existing usage, C1, B1 and graph projections own all facts. */
 internal object DashboardPresentation {
@@ -72,15 +71,14 @@ internal object DashboardPresentation {
         window.kind == current.kind && window.percent == current.usedPercent &&
             window.duration == current.durationSeconds && window.reset.facts == current.reset
 
-    /** Display only: HALF_UP rounds ties away from zero to 0.1 percentage points.
-     * Thus -0.05 and +0.05 show reserve/over pace; magnitudes below 0.05 are on pace.
-     * The original observed comparison and provider measurement remain exact.
-     */
-    fun pace(delta: BigDecimal, locale: Locale): PresentedPace {
-        val rounded = delta.setScale(1, RoundingMode.HALF_UP)
-        if (rounded.signum() == 0) return PresentedPace(R.string.dashboard_on_pace)
-        val amount = rounded.abs().toPlainString().replace('.', DecimalFormatSymbols.getInstance(locale).decimalSeparator)
-        return PresentedPace(if (rounded.signum() > 0) R.string.dashboard_over_pace else R.string.dashboard_reserve, amount)
+    /** Keep the existing ±0.05-point direction boundary, but display the observed target, not the delta. */
+    fun pace(delta: BigDecimal, target: BigDecimal, locale: Locale): PresentedPace {
+        val direction = when (delta.setScale(1, RoundingMode.HALF_UP).signum()) {
+            -1 -> R.string.dashboard_below_pace
+            1 -> R.string.dashboard_over_pace
+            else -> R.string.dashboard_on_pace
+        }
+        return PresentedPace(direction, UsagePresentation.decimal(target.setScale(1, RoundingMode.HALF_UP).stripTrailingZeros(), locale))
     }
 
     fun status(status: UsageScreenStatus): Int? = when (status) {

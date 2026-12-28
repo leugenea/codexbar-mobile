@@ -43,13 +43,13 @@ class UsageParityTest(private val stage: String, private val count: Int) {
         if (stage == "rollover") listOf(0.08) else listOf(0.15, 0.28, 0.80, 0.87),
         if (stage == "rollover") "2027-01-16T10:00:00Z" else "2027-01-16T05:00:00Z",
         if (stage == "rollover") RemainingTime(0, 4, 30) else RemainingTime(0, 2, 30),
-        if (stage == "rollover") PresentedPace(R.string.dashboard_reserve, "2.0") else PresentedPace(R.string.dashboard_over_pace, "37.0"))
+        if (stage == "rollover") PresentedPace(R.string.dashboard_below_pace, "10") else PresentedPace(R.string.dashboard_over_pace, "50"))
 
     @Test fun weekly() = assertWindow(WindowKind.WEEKLY, OllamaMetric.WEEKLY, 1,
         listOf(295200, 297000, 298800, 300600, 302400, 313200).take(count).map { it / 604800.0 },
         listOf(0.10, 0.13, 0.16, 0.19, 0.25, 0.31).take(count), "2027-01-19T14:30:00Z",
         if (stage == "rollover") RemainingTime(3, 9, 0) else RemainingTime(3, 12, 0),
-        PresentedPace(R.string.dashboard_reserve, if (stage == "rollover") "20.8" else "25.0"))
+        PresentedPace(R.string.dashboard_below_pace, if (stage == "rollover") "51.8" else "50"))
 
     @Test fun sharedWindowOrderAndAcceptedObservationTime() {
         val presented = UsagePresentation.present(ConnectionState(ConnectionPhase.OBSERVED, refresh = refresh), ZoneOffset.UTC, Locale.US)
@@ -83,8 +83,10 @@ class UsageParityTest(private val stage: String, private val count: Int) {
         assertEquals(codexTime, ollamaTime)
         assertEquals(codexHeadline.percent, ollamaPace.usedPercent)
         assertEquals(y.last() * 100, ollamaPace.usedPercent.toDouble(), 1e-10)
-        assertEquals(expectedPace, DashboardPresentation.pace(codexPace.deltaPercentagePoints, Locale.US))
-        assertEquals(expectedPace, DashboardPresentation.pace(ollamaPace.delta, Locale.US))
+        assertEquals(0, codexPace.baselinePercent.compareTo(ollamaPace.targetPercent))
+        assertEquals(0, codexPace.deltaPercentagePoints.compareTo(ollamaPace.delta))
+        assertEquals(expectedPace, DashboardPresentation.pace(codexPace.deltaPercentagePoints, codexPace.baselinePercent, Locale.US))
+        assertEquals(expectedPace, DashboardPresentation.pace(ollamaPace.delta, ollamaPace.targetPercent, Locale.US))
         assertDrawing("Codex $kind", historyChartDrawing(series), x, y)
         assertDrawing("Ollama $metric", ollamaDrawing, x, y)
         if (stage == "gap" && index == 0) {

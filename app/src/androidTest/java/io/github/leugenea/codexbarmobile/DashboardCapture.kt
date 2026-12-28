@@ -105,21 +105,23 @@ internal class DashboardCapture(private val compose: ComposeTestRule) {
         assertTrue("First quota card directly follows the update: card=$card, update=$updatedBounds, density=$density",
             card.top >= updatedBounds.bottom && card.top - updatedBounds.bottom <= 13 * density)
         val percent = native.layout(compose.onNodeWithTag("live-five-hour-percent"))
-        assertEquals("The main percentage keeps headlineMedium", 28f, percent.layoutInput.style.fontSize.value, 0f)
-        assertTrue(updatedLayout.layoutInput.style.fontSize.value < percent.layoutInput.style.fontSize.value)
+        val emphasized = percent.layoutInput.text.spanStyles.single()
+        assertEquals("The used numeral keeps headlineMedium", 28f, emphasized.item.fontSize.value, 0f)
+        assertEquals("Only the numeral is emphasized", "12", percent.layoutInput.text.text.substring(emphasized.start, emphasized.end))
+        assertTrue(updatedLayout.layoutInput.style.fontSize.value < emphasized.item.fontSize.value)
         compose.onNodeWithTag("dashboard-status").assertDoesNotExist()
         compose.onAllNodesWithText("Last reported usage", useUnmergedTree = true).assertCountEquals(0)
         val heading = native.layout(compose.onNodeWithTag("history-chart-five-hour-title"))
         val pace = compose.onNodeWithTag("history-chart-five-hour-pace")
-            .assert(hasAnyAncestor(hasTestTag("history-chart-five-hour-heading")))
+            .assert(hasAnyAncestor(hasTestTag("dashboard-FIVE_HOUR")))
         val paceLayout = native.layout(pace)
-        native.layout(compose.onNodeWithTag("live-five-hour-reset-relative"))
+        val reset = compose.onNodeWithTag("live-five-hour-reset-relative")
+        native.layout(reset)
         assertTrue(paceLayout.layoutInput.style.fontSize.value < heading.layoutInput.style.fontSize.value)
         val windowTitle = compose.onNodeWithTag("history-chart-five-hour-title").fetchSemanticsNode().boundsInRoot
         val paceBounds = pace.fetchSemanticsNode().boundsInRoot
-        assertTrue("Title and pace must not overlap", windowTitle.right <= paceBounds.left || windowTitle.bottom <= paceBounds.top)
-        if (titleLayout.layoutInput.density.fontScale == 1f)
-            assertEquals("Normal-font pace sits alongside its title", windowTitle.center.y, paceBounds.center.y, 1f)
+        assertTrue("Pace is separate and follows reset", reset.fetchSemanticsNode().boundsInRoot.bottom <= paceBounds.top)
+        assertTrue("Title precedes the quota", windowTitle.bottom <= compose.onNodeWithTag("live-five-hour-percent").fetchSemanticsNode().boundsInRoot.top)
         compose.onAllNodesWithTag("history-chart-five-hour-pace", useUnmergedTree = true).assertCountEquals(1)
         compose.onAllNodes(hasTestTag("history-chart-five-hour-pace") and
             hasAnyAncestor(hasTestTag("history-chart-five-hour")), useUnmergedTree = true).assertCountEquals(0)
@@ -127,7 +129,7 @@ internal class DashboardCapture(private val compose: ComposeTestRule) {
             .put("reset", text("live-five-hour-reset-relative")).put("rootWidthDp", compose.onRoot().fetchSemanticsNode().boundsInRoot.width / density)
             .put("menuSizeDp", menu.boundsInRoot.width / density).put("firstCardTopDp", card.top / density)
             .put("titleLineCount", heading.lineCount).put("paceLineCount", paceLayout.lineCount)
-            .put("paceWrappedBelowTitle", paceBounds.top >= windowTitle.bottom)
+            .put("paceBelowReset", paceBounds.top >= reset.fetchSemanticsNode().boundsInRoot.bottom)
     }
 
     private fun mountedRoots(): List<String> {

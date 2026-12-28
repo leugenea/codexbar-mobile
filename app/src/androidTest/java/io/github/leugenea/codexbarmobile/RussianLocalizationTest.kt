@@ -42,11 +42,16 @@ class RussianLocalizationTest {
         assertEquals("Пятичасовой период", localized.getString(R.string.live_five_hour))
         assertEquals("Недельный период", localized.getString(R.string.live_weekly))
         assertEquals("Codex (A+B / Test)", localized.getString(R.string.account_codex_label, "A+B / Test"))
-        assertEquals("Расход выше расчётного ориентира на 12,4\u00a0п. п.",
-            localized.getString(R.string.dashboard_over_pace, "12,4"))
-        assertEquals("Расход ниже расчётного ориентира на 12,4\u00a0п. п.",
-            localized.getString(R.string.dashboard_reserve, "12,4"))
-        assertEquals("Расход соответствует расчётному ориентиру", localized.getString(R.string.dashboard_on_pace))
+        val directions = listOf(
+            R.string.dashboard_over_pace to "Выше равномерного темпа",
+            R.string.dashboard_below_pace to "Ниже равномерного темпа",
+            R.string.dashboard_on_pace to "Расход соответствует равномерному темпу",
+        )
+        for ((resource, label) in directions) {
+            val direction = localized.getString(resource)
+            assertEquals("$label · ориентир 76,5\u00a0%", localized.getString(R.string.dashboard_pace_target, direction, "76,5"))
+            assertEquals("$label. Ориентир в процентах: 76,5.", localized.getString(R.string.dashboard_pace_target_spoken, direction, "76,5"))
+        }
         assertEquals("Данные о накопленных сбросах расходятся", localized.getString(R.string.dashboard_inventory_discrepant))
         assertEquals("очистка локальных данных на этом устройстве",
             localized.getString(connectionPhaseLabel(ConnectionPhase.SIGNING_OUT)))

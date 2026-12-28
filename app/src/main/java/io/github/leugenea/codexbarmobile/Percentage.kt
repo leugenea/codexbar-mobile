@@ -10,9 +10,13 @@ private val halfPercent = BigDecimal("0.5")
 
 internal fun BigDecimal.isInPercentRange(): Boolean = this >= BigDecimal.ZERO && this <= maxPercent
 
-/** UI only; source values are already validated in 0..100. */
-internal fun quotaHeadlinePercent(value: BigDecimal, locale: Locale): String {
+internal data class QuotaHeadline(val used: String, val left: String)
+
+/** Display only: round used once and keep the shown pair complementary. Never use it as quota state. */
+internal fun quotaHeadline(value: BigDecimal?, locale: Locale): QuotaHeadline? {
+    if (value == null) return null
     // Avoid expanding a valid tiny decimal with an arbitrarily large scale.
     val whole = if (value < halfPercent) 0 else value.setScale(0, RoundingMode.HALF_UP).toInt()
-    return NumberFormat.getIntegerInstance(locale).format(whole)
+    val format = NumberFormat.getIntegerInstance(locale)
+    return QuotaHeadline(format.format(whole), format.format(100 - whole))
 }

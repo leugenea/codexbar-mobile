@@ -79,23 +79,24 @@ class UsagePresentationTest {
         }
     }
 
-    @Test fun quotaHeadlineRoundsHalfUpWithoutChangingSourceProgressOrExhaustion() {
+    @Test fun quotaPairRoundsUsedHalfUpOnceWithoutChangingSourceProgressOrExhaustion() {
         val cases = listOf(
-            "0" to "0", "0.49999999999999999999" to "0", "0.5000" to "1",
-            "12.49999999999999999999" to "12", "12.5000" to "13", "12.50000000000000000001" to "13",
-            "99.49" to "99", "99.5" to "100", "100.00" to "100",
-            "1E-100000000" to "0", "1E-2147483647" to "0", "0E-2147483647" to "0",
-            "0E+2147483647" to "0", "1E+2" to "100",
+            Triple("0", "0", "100"), Triple("0.49999999999999999999", "0", "100"), Triple("0.5000", "1", "99"),
+            Triple("12.49999999999999999999", "12", "88"), Triple("12.5000", "13", "87"), Triple("12.50000000000000000001", "13", "87"),
+            Triple("99.49", "99", "1"), Triple("99.5", "100", "0"), Triple("100.00", "100", "0"),
+            Triple("1E-100000000", "0", "100"), Triple("1E-2147483647", "0", "100"), Triple("0E-2147483647", "0", "100"),
+            Triple("0E+2147483647", "0", "100"), Triple("1E+2", "100", "0"),
         )
-        for ((reported, display) in cases) {
+        for ((reported, used, left) in cases) {
             val exact = BigDecimal(reported)
-            assertEquals(reported, display, quotaHeadlinePercent(exact, Locale.US))
+            assertEquals(reported, QuotaHeadline(used, left), quotaHeadline(exact, Locale.US))
         }
         val window = model(observation(percent = BigDecimal("99.50000"))).windows.first()
         assertEquals(BigDecimal("99.50000"), window.percent)
         assertEquals(0.995f, window.progress!!, 0f)
         assertEquals(UsageWindowStatus.AVAILABLE, window.status)
-        assertEquals("١٣", quotaHeadlinePercent(BigDecimal("12.5"), Locale.forLanguageTag("ar-EG-u-nu-arab")))
+        assertEquals(QuotaHeadline("١٣", "٨٧"), quotaHeadline(BigDecimal("12.5"), Locale.forLanguageTag("ar-EG-u-nu-arab")))
+        assertNull(quotaHeadline(null, Locale.US))
     }
 
     @Test fun weeklyOnlyPrimaryIsLabelledWeeklyAndFiveHourStaysUnavailable() {

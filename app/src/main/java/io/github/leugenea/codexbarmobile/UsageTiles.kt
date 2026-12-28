@@ -4,12 +4,12 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.leugenea.codexbarmobile.history.PlotTimeDomain
 import java.math.BigDecimal
@@ -45,7 +45,7 @@ internal sealed interface UsageTile {
 
     data object BackgroundTip : UsageTile
     class SettingsLink(val open: () -> Unit, val prompt: Boolean) : UsageTile
-    class Percentage(@param:StringRes val title: Int, val percent: BigDecimal?, reset: PresentedTime?, val pace: String?,
+    class Percentage(@param:StringRes val title: Int, val percent: BigDecimal?, reset: PresentedTime?, val pace: QuotaPaceLabel?,
         val cardTag: String, val valueTag: String, val chartTag: String, val chart: UsageChart?, val notice: UsageMessage?) : UsageTile {
         private val quotaReset = reset?.takeIf {
             it.absolute != null && it.state != TimeState.UNKNOWN_CLOCK && it.snapshot != TimeSnapshot.CLOCK_BEFORE_OBSERVATION
@@ -101,7 +101,7 @@ private fun UsageStatus(model: UsageStatusContent, time: PhoneTimeConfiguration)
         modifier = Modifier.testTag("${model.tag}-read-status").semantics { liveRegion = LiveRegionMode.Polite }) {
         model.headline?.let { UsageMessageText(it) }
         model.observedAt?.let { Text(stringResource(model.timestamp, chartTimeLabel(it, time.zone, time.locale, truncateToHour = false)),
-            Modifier.testTag("${model.tag}-observed-at"), style = MaterialTheme.typography.bodySmall,
+            Modifier.testTag("${model.tag}-observed-at"), style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant) }
         model.details.forEach { UsageMessageText(it) }
     }
@@ -118,16 +118,19 @@ private fun PercentageQuotaCard(tile: UsageTile.Percentage, time: PhoneTimeConfi
     val chartTag = tile.chartTag
     Card(Modifier.fillMaxWidth().testTag(tile.cardTag)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            FlowRow(Modifier.fillMaxWidth().testTag("$chartTag-heading"),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(tile.title), style = MaterialTheme.typography.titleLarge,
-                    modifier = Modifier.align(Alignment.CenterVertically).testTag("$chartTag-title").semantics { heading() })
-                tile.pace?.let { Text(it, Modifier.align(Alignment.CenterVertically).testTag("$chartTag-pace"),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text(stringResource(tile.title), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.testTag("$chartTag-title").semantics { heading() })
+            val headline = quotaHeadline(tile.percent, time.locale)
+            val reset = tile.visibleReset
+            if (headline != null || reset != null) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                headline?.let { QuotaValues(it, tile.valueTag) }
+                reset?.let { DashboardReset(it, tile.valueTag) }
             }
-            tile.percent?.let { Text(stringResource(R.string.live_percent, quotaHeadlinePercent(it, time.locale)),
-                style = MaterialTheme.typography.headlineMedium, modifier = Modifier.testTag("${tile.valueTag}-percent")) }
-            tile.visibleReset?.let { DashboardReset(it, tile.valueTag) }
+            tile.pace?.let { pace ->
+                Text(pace.visible, Modifier.testTag("$chartTag-pace").semantics {
+                    pace.spoken?.let { contentDescription = it }
+                }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             tile.notice?.let { UsageMessageText(it) }
             tile.chart?.let { chart ->
                 CompactHistoryChart(chart.drawing, chart.domain, time, chartTag, chart.legend) {
@@ -135,6 +138,24 @@ private fun PercentageQuotaCard(tile: UsageTile.Percentage, time: PhoneTimeConfi
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QuotaValues(headline: QuotaHeadline, tag: String) {
+    val usedLabel = stringResource(R.string.live_percent, headline.used)
+    val number = MaterialTheme.typography.headlineMedium.toSpanStyle()
+    val used = buildAnnotatedString {
+        append(usedLabel)
+        val start = usedLabel.indexOf(headline.used)
+        addStyle(number, start, start + headline.used.length)
+    }
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(used, Modifier.testTag("$tag-percent").padding(end = 12.dp).alignByBaseline(),
+            style = MaterialTheme.typography.bodyMedium)
+        Text(stringResource(R.string.dashboard_quota_left, headline.left), Modifier.testTag("$tag-left").alignByBaseline(),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

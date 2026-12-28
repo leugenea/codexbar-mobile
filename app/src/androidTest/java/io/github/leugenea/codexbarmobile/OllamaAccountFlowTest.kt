@@ -1268,6 +1268,8 @@ class OllamaAccountFlowTest {
             compose.onNodeWithTag("$weekly-plot").assertContentDescriptionEquals(
                 fixture.context.getString(R.string.ollama_chart_measured_only))
             compose.onNodeWithTag("$weekly-percent").assertTextEquals("75% used")
+            compose.onNodeWithTag("$weekly-left").assertTextEquals("25% left")
+            compose.onNodeWithTag("ollama-current-SESSION-left").assertDoesNotExist()
             compose.onNodeWithTag("$weekly-pace").assertDoesNotExist()
             compose.onNodeWithTag("$weekly-reset-relative").assertDoesNotExist()
             compose.onNodeWithTag("ollama-current-SESSION-no-info").assertExists()
@@ -2044,15 +2046,14 @@ class OllamaAccountFlowTest {
             compose.waitUntil(8_000) { compose.onAllNodes(hasTestTag("$weekly-plot") and hasContentDescription(legend)).fetchSemanticsNodes().size == 1 }
             for ((tag, title, used) in listOf(Triple(session, "Five-hour window", 75), Triple(weekly, "Weekly window", 25))) {
                 val card = hasAnyAncestor(hasTestTag("$tag-card"))
-                val heading = hasAnyAncestor(hasTestTag("$tag-heading"))
-                compose.onNode(hasTestTag("$tag-title") and card and heading).assertTextEquals(title)
+                compose.onNode(hasTestTag("$tag-title") and card).assertTextEquals(title)
                     .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-                compose.onNode(hasTestTag("$tag-pace") and card and heading).assertExists()
+                compose.onNode(hasTestTag("$tag-pace") and card).assertExists()
                 compose.onNode(hasTestTag("$tag-percent") and card).assertTextEquals("$used% used")
                 compose.onNode(hasTestTag("$tag-plot") and card).assertContentDescriptionEquals(legend)
             }
-            compose.onNodeWithTag("$session-pace").assertTextEquals("Over pace by 25.0%")
-            compose.onNodeWithTag("$weekly-pace").assertTextEquals("25.0% in reserve")
+            compose.onNodeWithTag("$session-pace").assertTextEquals("Above even pace · target 50%")
+            compose.onNodeWithTag("$weekly-pace").assertTextEquals("Below even pace · target 50%")
             compose.onNodeWithTag("$session-reset-relative").assertTextEquals("Resets in 2h 30m")
                 .assertContentDescriptionEquals("Resets in 2 hours 30 minutes")
             compose.onNodeWithTag("$weekly-reset-relative").assertTextEquals("Resets in 3d 12h")

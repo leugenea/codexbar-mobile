@@ -81,7 +81,8 @@ private fun codexPaceFacts(comparison: UsedComparison?): QuotaPaceFacts = when (
     null -> QuotaPaceFacts.Unavailable()
     is UsedComparison.Available -> QuotaPaceFacts.Observed(
         PlotTimeDomain(comparison.reference.nominalStartAt, comparison.reference.window.resetAt),
-        comparison.point.usedPercent, comparison.point.observedAt, delta = comparison.deltaPercentagePoints)
+        comparison.point.usedPercent, comparison.point.observedAt,
+        targetPercent = comparison.baselinePercent, delta = comparison.deltaPercentagePoints)
     is UsedComparison.Unavailable -> QuotaPaceFacts.Unavailable(historyStateResource(when (val reason = comparison.reason) {
         is DistributionUnavailable.Ineligible -> reason.eligibility
         is DistributionUnavailable.InvalidFact -> reason
