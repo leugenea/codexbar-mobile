@@ -41,6 +41,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -774,13 +775,21 @@ class PeriodicUsageRefreshTest {
     @Test fun minimizedAppRunsThroughRealSystemJobServiceAndDurableHistorySurvivesReopen() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             awaitConnectionScreen(compose, owner)
+            lateinit var activity: MainActivity
+            scenario.onActivity { activity = it }
             owner.connect()
             await("initial visible observation committed") {
                 owner.state.value.phase == ConnectionPhase.OBSERVED && recordedHistory(owner).points.size == 1
             }
             val enrolled = target()
-            scenario.moveToState(Lifecycle.State.CREATED)
-            await("Activity STOP releases display authority") { owner.currentHistoryDisplayContext() == null }
+            // Home stops the real task without pre-launching the EmptyActivity used by close().
+            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_HOME").use { descriptor ->
+                FileInputStream(descriptor.fileDescriptor).use { it.readBytes() }
+            }
+            await("Activity STOP releases display authority", { "Activity=${scenario.state}" }) {
+                owner.currentHistoryDisplayContext() == null && scenario.state == Lifecycle.State.CREATED
+            }
+            scenario.onActivity { assertSame(activity, it) }
             transport.advance(900_000)
             transport.heldPath = ReadOperation.USAGE.path
             val work = unique(enrolled).single()
