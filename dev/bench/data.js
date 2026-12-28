@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798433209207,
+  "lastUpdate": 1798433212850,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -11109,6 +11109,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/462fc9c9c2eb4fa6065e2e7d67ea4b143158db27"
         },
         "date": 1798267673077,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3676acc4366a3fd439346be29495bd6ecc538543",
+          "message": "Distinguish remaining quota from even pace on Usage\n\nShow used and remaining together and the even-pace target as a separate localized percentage for both providers. Preserve quota math, chart rendering and eligibility.\n\nPart of #375.",
+          "timestamp": "2026-12-28T07:46:23+03:00",
+          "tree_id": "9d20640cd884ce4de93254f8b679e04c77f94186",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/3676acc4366a3fd439346be29495bd6ecc538543"
+        },
+        "date": 1798433212220,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
