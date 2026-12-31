@@ -103,10 +103,11 @@ class UsageChartParityTest {
 
         // A genuine owner selection change while a key window still owns input must retire that window.
         keys.open(scenario, codex.week, R.string.live_weekly, density, fullUsageChartKey)
+        keys.enterDialogKeyboardMode(codex.week)
         fixture.select(peer)
         keys.awaitWindow(scenario, peer, ollama.five, fullUsageChartKey, absent = "${codex.week}-key-dialog")
-        val focused = SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)
-        compose.onAllNodes((hasTestTag("${ollama.five}-key") or hasTestTag("${ollama.week}-key")) and focused).assertCountEquals(0)
+        keys.awaitWindow(scenario, peer, ollama.week, fullUsageChartKey, absent = "${codex.week}-key-dialog")
+        keys.assertNoSwitchFocus(scenario, ollama.five, ollama.week)
         overlap(scenario, peer, ollama, density, primary, "ollama")
     }
 
@@ -146,7 +147,7 @@ class UsageChartParityTest {
         }
         val canvas = "${quota.five}-canvas"
         assertPlatformScreenshot(compose, "usage-chart-overlap-ru-$provider-landscape-dark", canvas, node(canvas))
-        exerciseKeys(scenario, entry, quota, density, "ru-$provider-landscape-dark")
+        exerciseKeys(scenario, entry, quota, density, "ru-$provider-landscape-dark", landscape = true)
     }
 
     private fun edgeRow(start: Instant, at: Instant, used: Int): Row {
@@ -641,12 +642,13 @@ class UsageChartParityTest {
         } finally { bitmap.recycle() }
     }
 
-    private fun exerciseKeys(scenario: ActivityScenario<MainActivity>, entry: CatalogEntry, quota: Quotas, density: Float, capture: String) {
+    private fun exerciseKeys(scenario: ActivityScenario<MainActivity>, entry: CatalogEntry, quota: Quotas, density: Float, capture: String,
+        landscape: Boolean = false) {
         for ((window, name) in listOf(quota.five to "five-hour", quota.week to "weekly")) {
             val title = if (window == quota.five) R.string.live_five_hour else R.string.live_weekly
             keys.awaitWindow(scenario, entry, window, fullUsageChartKey)
             keys.open(scenario, window, title, density, fullUsageChartKey)
-            assertPlatformScreenshot(compose, "usage-chart-key-$capture-$name", "$window-key-title")
+            keys.capture(window, "usage-chart-key-$capture-$name", density, landscape)
             keys.close(window, back = window == quota.five)
         }
     }

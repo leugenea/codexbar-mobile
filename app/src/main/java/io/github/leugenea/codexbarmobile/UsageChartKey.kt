@@ -1,5 +1,6 @@
 package io.github.leugenea.codexbarmobile
 
+import android.content.res.Configuration
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
@@ -12,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -19,6 +21,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 
 internal enum class UsageChartSymbol(@param:StringRes val label: Int) {
     MEASURED(R.string.usage_chart_key_measured),
@@ -66,15 +69,21 @@ internal fun UsageChartKey(symbols: UsageChartSymbols, tag: String, title: Strin
 @Composable
 private fun UsageChartKeyDialog(symbols: UsageChartSymbols, tag: String, label: String, dismiss: () -> Unit) {
     val ink = historyChartInk(usage = true)
-    AlertDialog(onDismissRequest = dismiss, modifier = Modifier.testTag("$tag-dialog"),
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // At large font scales the portrait-width dialog can leave less than one wrapped row in view.
+    val width = if (landscape) Modifier.widthIn(max = 600.dp).fillMaxWidth() else Modifier
+    AlertDialog(onDismissRequest = dismiss, modifier = width.testTag("$tag-dialog"),
+        properties = DialogProperties(usePlatformDefaultWidth = !landscape),
         title = { Text(label, Modifier.testTag("$tag-title")) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()).testTag("$tag-content"),
+            Column(Modifier.testTag("$tag-content").verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 symbols.entries.forEach { symbol ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        UsageChartSample(ink, symbol)
-                        Text(stringResource(symbol.label), Modifier.testTag("$tag-${symbol.name}"))
+                    val item = "$tag-${symbol.name}"
+                    Row(Modifier.testTag("$item-row"), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        UsageChartSample(ink, symbol, "$item-swatch")
+                        Text(stringResource(symbol.label), Modifier.testTag(item))
                     }
                 }
             }
@@ -84,8 +93,8 @@ private fun UsageChartKeyDialog(symbols: UsageChartSymbols, tag: String, label: 
 }
 
 @Composable
-private fun UsageChartSample(ink: HistoryChartInk, symbol: UsageChartSymbol) {
-    Canvas(Modifier.size(44.dp, 16.dp).semantics { hideFromAccessibility() }) {
+private fun UsageChartSample(ink: HistoryChartInk, symbol: UsageChartSymbol, tag: String) {
+    Canvas(Modifier.size(44.dp, 16.dp).testTag(tag).semantics { hideFromAccessibility() }) {
         val start = Offset(2.dp.toPx(), center.y)
         val end = Offset(size.width - start.x, start.y)
         when (symbol) {
