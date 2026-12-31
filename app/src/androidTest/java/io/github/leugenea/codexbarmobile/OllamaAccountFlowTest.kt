@@ -992,6 +992,10 @@ class OllamaAccountFlowTest {
             savedKeys.awaitWindow(scenario, first, saved, rowsInKey)
             var density = 0f
             scenario.onActivity { density = it.resources.displayMetrics.density }
+            for (back in listOf(true, false)) {
+                savedKeys.open(scenario, saved, R.string.live_five_hour, density, rowsInKey)
+                savedKeys.closeFromTouch(saved, back)
+            }
             savedKeys.open(scenario, saved, R.string.live_five_hour, density, rowsInKey)
             savedKeys.close(saved, back = true)
             compose.onNodeWithTag("ollama-current-WEEKLY-key").assertDoesNotExist()

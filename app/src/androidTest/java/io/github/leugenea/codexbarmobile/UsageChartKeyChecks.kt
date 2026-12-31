@@ -45,10 +45,38 @@ internal class UsageChartKeyChecks(private val compose: ComposeTestRule, private
 
     fun close(window: String, back: Boolean) {
         val key = "$window-key"
-        if (back) InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        else compose.onNodeWithTag("$key-close").performClick()
+        val dialog = "$key-dialog"
+        val view = awaitFocusedWindowWithoutIme(compose, dialog)
+        val input = InstrumentationRegistry.getInstrumentation()
+        // Opening by touch enters touch mode. Back does not leave it, and performClick
+        // on Android injects another tap. Material buttons need keyboard mode for input focus.
+        input.sendKeyDownUpSync(KeyEvent.KEYCODE_TAB)
+        await("$dialog ready in keyboard mode", hasTestTag(dialog)) {
+            compose.runOnUiThread {
+                val receipt = "attached=${view.isAttachedToWindow} windowFocused=${view.hasWindowFocus()} touchMode=${view.isInTouchMode}"
+                (view.isAttachedToWindow && view.hasWindowFocus() && !view.isInTouchMode) to receipt
+            }
+        }
         val focus = SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)
-        await("$window key dismissed, focus returns to its opener", hasTestTag(key) and focus, absent = "$key-dialog")
+        if (!back) {
+            val close = "$key-close"
+            compose.onNodeWithTag(close).performSemanticsAction(SemanticsActions.RequestFocus) {
+                assertTrue("$close accepts keyboard focus", it())
+            }
+            await("$close is the keyboard target", hasTestTag(close) and focus)
+        }
+        val action = if (back) "Back" else "Close"
+        input.sendKeyDownUpSync(if (back) KeyEvent.KEYCODE_BACK else KeyEvent.KEYCODE_ENTER)
+        await("$window $action dismisses the key and returns keyboard focus to its opener", hasTestTag(key) and focus, absent = dialog)
+    }
+
+    fun closeFromTouch(window: String, back: Boolean) {
+        val key = "$window-key"
+        val view = awaitFocusedWindowWithoutIme(compose, "$key-dialog")
+        assertTrue("$key was opened in touch mode", compose.runOnUiThread { view.isInTouchMode })
+        if (back) InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        else compose.onNodeWithTag("$key-close").performTouchInput { click() }
+        await("$window touch-mode dismissal returns to the chart", hasTestTag(key) and hasClickAction(), absent = "$key-dialog")
     }
 
     fun awaitWindow(scenario: ActivityScenario<MainActivity>, entry: CatalogEntry, window: String, symbols: List<UsageChartSymbol>,
