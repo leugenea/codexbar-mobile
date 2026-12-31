@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798710043391,
+  "lastUpdate": 1798710046173,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -11177,6 +11177,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/3676acc4366a3fd439346be29495bd6ecc538543"
         },
         "date": 1798433212220,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "13e707161e5e97767d5b3d98de1b485dca6e8961",
+          "message": "Avoid duplicate ActivityScenario teardown waits in refresh tests\n\nDrive real Activity STOP through Home in the two native fixtures. Keep existing assertions and CI budgets. Part of #375.",
+          "timestamp": "2026-12-31T12:40:16+03:00",
+          "tree_id": "5f1db6bde51b75305d727df4c4bfc82e27f38430",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/13e707161e5e97767d5b3d98de1b485dca6e8961"
+        },
+        "date": 1798710045924,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
