@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
@@ -188,7 +189,7 @@ class HistoryChartComponentTest {
 
     @Test fun lineEndpointsAreInsetWithoutPointMarkersInLandscapeLight() {
         val plot = HistoryTextFixture.plot(HistoryChartFixture.page(endpoints = true))
-        launch(plot, landscape = true).use {
+        launch(plot, landscape = true).use { scenario ->
             verifyLabels("$five-title", "$five-legend", "$five-first", "$five-last")
             withCanvas { bitmap ->
                 observationPixels(bitmap, plot.fiveHour)
@@ -205,6 +206,15 @@ class HistoryChartComponentTest {
                 }
             }
             capture("history-chart-measured-landscape-light", plot, dark = false)
+            // The identical plotted facts do get a marker in Usage. Draw it at the
+            // upper-right edge without putting it in the trend clip or on earlier points.
+            render(scenario, plot, compact = true)
+            withCanvas("usage-chart-edge") { bitmap ->
+                val pixels = HistoryAcceptancePixels(bitmap, Rect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()), density)
+                pixels.marker(PlotPosition.Available(1.0, 1.0, PlotRenderDetail.APPROXIMATE), measured.toArgb())
+                val below = -3f * density / (bitmap.height - 16 * density)
+                assertFalse(pixelMatches(bitmap, 0.0, below.toDouble(), measured))
+            }
         }
     }
 
@@ -231,7 +241,8 @@ class HistoryChartComponentTest {
         return scenario
     }
 
-    private fun render(scenario: ActivityScenario<MainActivity>, plot: HistoryPlotSnapshot, dark: Boolean = false, font: Float = 1f) {
+    private fun render(scenario: ActivityScenario<MainActivity>, plot: HistoryPlotSnapshot, dark: Boolean = false,
+        font: Float = 1f, compact: Boolean = false) {
         scenario.onActivity { activity -> activity.setContent {
             val sourceDensity = LocalDensity.current
             val configuration = LocalConfiguration.current
@@ -249,14 +260,17 @@ class HistoryChartComponentTest {
                     }
                     Surface(Modifier.fillMaxSize().testTag("history-chart-fixture")) {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
-                            HistoryChartComponent(plot, HistoryChartFixture.at, ZoneId.of("UTC"), Locale.US)
+                            val zone = ZoneId.of("UTC")
+                            if (compact) CompactHistoryChart(historyChartDrawing(plot.fiveHour), plot.fiveHour.measuredDomain?.time,
+                                PhoneTimeConfiguration(zone, Locale.US), "usage-chart-edge", "Five-hour window") {}
+                            else HistoryChartComponent(plot, HistoryChartFixture.at, zone, Locale.US)
                         }
                     }
                 }
             }
         } }
         compose.waitForIdle()
-        compose.onNodeWithTag("history-charts").assertExists()
+        compose.onNodeWithTag(if (compact) "usage-chart-edge" else "history-charts").assertExists()
     }
 
     private fun counts(text: String) = compose.onNodeWithTag("$five-counts").assertTextEquals(text)

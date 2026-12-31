@@ -4,6 +4,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.leugenea.codexbarmobile.usage.WindowKind
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +26,7 @@ class PercentageQuotaTilesTest {
         compose.setContent {
             val built = percentageQuotaTiles(windows.value, time) { window ->
                 val id = window.name
-                PercentageQuotaFacts(window.title, window.percent?.let(BigDecimal::valueOf), null,
+                PercentageQuotaFacts(window.kind, window.title, window.percent?.let(BigDecimal::valueOf), null,
                     "$id-card", "$id-value", "$id-chart", null, null, null,
                     UsageMessage(R.string.dashboard_no_history, "$id-unavailable"))
             }
@@ -39,6 +40,7 @@ class PercentageQuotaTilesTest {
             assertEquals(listOf("WEEKLY-card", "EXTRA-card", "FIVE_HOUR-card"), tiles.map { it.cardTag })
             assertEquals(listOf("WEEKLY-value", "EXTRA-value", "FIVE_HOUR-value"), tiles.map { it.valueTag })
             assertEquals(listOf("WEEKLY-chart", "EXTRA-chart", "FIVE_HOUR-chart"), tiles.map { it.chartTag })
+            assertEquals(listOf(WindowKind.WEEKLY, WindowKind.UNSUPPORTED, WindowKind.FIVE_HOUR), tiles.map { it.kind })
             assertEquals(listOf(R.string.live_weekly, R.string.live_window_available, R.string.live_five_hour), tiles.map { it.title })
             assertEquals(listOf(null, BigDecimal("63"), BigDecimal("12")), tiles.map { it.percent })
             assertFalse(tiles.first().hasQuotaValue)
@@ -46,8 +48,8 @@ class PercentageQuotaTilesTest {
         }
     }
 
-    private enum class Window(val title: Int, val percent: Long?) {
-        FIVE_HOUR(R.string.live_five_hour, 12), WEEKLY(R.string.live_weekly, null),
-        EXTRA(R.string.live_window_available, 63),
+    private enum class Window(val kind: WindowKind, val title: Int, val percent: Long?) {
+        FIVE_HOUR(WindowKind.FIVE_HOUR, R.string.live_five_hour, 12), WEEKLY(WindowKind.WEEKLY, R.string.live_weekly, null),
+        EXTRA(WindowKind.UNSUPPORTED, R.string.live_window_available, 63),
     }
 }

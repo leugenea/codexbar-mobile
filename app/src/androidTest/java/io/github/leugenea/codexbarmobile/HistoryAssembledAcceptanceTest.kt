@@ -38,6 +38,8 @@ class HistoryAssembledAcceptanceTest {
             compose.onNodeWithTag("dashboard-no-info-FIVE_HOUR").assertTextEquals("No current information.")
             compose.onNodeWithTag("dashboard-no-info-WEEKLY").assertTextEquals("No current information.")
             compose.onNodeWithTag("$five-canvas", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithTag("$five-key").assertDoesNotExist()
+            compose.onNodeWithTag("history-chart-weekly-key").assertDoesNotExist()
             compose.onNodeWithTag("history-details-toggle").assertDoesNotExist()
             assertCurrentDrawing(recordedHistory(fixture.owner), 0, 0, 0)
             noFact("Measured used percent (exact %): 0", "dashboard")

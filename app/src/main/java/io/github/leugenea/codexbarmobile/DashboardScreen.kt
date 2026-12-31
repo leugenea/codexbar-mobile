@@ -59,7 +59,7 @@ private fun codexQuotaFacts(window: PresentedUsageWindow, display: HistoryGraphS
     }
     val noChart = UsageMessage(DashboardPresentation.noInformation(display, window.status, window.malformed), "dashboard-no-info-${kind.name}")
     val pace = history?.let { codexPaceFacts(DashboardPresentation.paceComparison(display, observation, kind)) }
-    return PercentageQuotaFacts(window.labelResource, window.percent, window.reset, "dashboard-${kind.name}", window.tag,
+    return PercentageQuotaFacts(kind, window.labelResource, window.percent, window.reset, "dashboard-${kind.name}", window.tag,
         chartTag, history, pace, chartWarning, noChart, history?.let { codexChartNotes(series, display, chartTag) }.orEmpty())
 }
 

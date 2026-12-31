@@ -520,8 +520,13 @@
     <string name="ollama_field">%1$s: %2$s</string>
     <string name="ollama_history_unavailable">Local quota history is unavailable.</string>
     <string name="ollama_history_write_failed">The latest refresh could not save its observation to local history.</string>
-    <string name="ollama_chart_measured_only">Measured quota usage. A short tick marks an isolated observation.</string>
-    <string name="ollama_chart_measured_with_reference">Short tick: measured quota usage. Long dashes: even-usage reference, not a forecast.</string>
+    <string name="usage_chart_key_title">Chart key: %1$s</string>
+    <string name="usage_chart_key_measured">Solid line: actual usage measured over time.</string>
+    <string name="usage_chart_key_isolated">Short mark: an isolated usage measurement.</string>
+    <string name="usage_chart_key_latest">Dot: the latest plotted usage measurement.</string>
+    <string name="usage_chart_key_even">Long dashes: how usage would rise if spread evenly across the window.</string>
+    <string name="usage_chart_key_trend">Short dashes: a line fitted to the measurements, not a forecast.</string>
+    <string name="usage_chart_key_close">Close</string>
     <string name="ollama_history_observed_at">Observed at: %1$s</string>
     <string name="ollama_from_local_history">From local history</string>
     <string name="ollama_remove_scope">This removes the saved API key and this local account entry from the device. It does not revoke the key or delete your Ollama Cloud account.</string>

@@ -7,8 +7,6 @@ import android.os.LocaleList
 import android.os.Parcel
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -988,7 +986,15 @@ class OllamaAccountFlowTest {
             assertUsageCharts(saved)
             compose.onNodeWithTag("ollama-from-local-history").assertTextEquals("From local history")
             compose.onNodeWithTag("$saved-percent").assertTextEquals("38% used")
-            compose.onNodeWithTag("$saved-plot").assertContentDescriptionEquals(fixture.context.getString(R.string.ollama_chart_measured_only))
+            compose.onNodeWithTag("$saved-plot").assertContentDescriptionEquals(chartCopy(R.string.usage_chart_key_latest))
+            val savedKeys = UsageChartKeyChecks(compose, fixture)
+            val rowsInKey = listOf(UsageChartSymbol.LATEST)
+            savedKeys.awaitWindow(scenario, first, saved, rowsInKey)
+            var density = 0f
+            scenario.onActivity { density = it.resources.displayMetrics.density }
+            savedKeys.open(scenario, saved, R.string.live_five_hour, density, rowsInKey)
+            savedKeys.close(saved, back = true)
+            compose.onNodeWithTag("ollama-current-WEEKLY-key").assertDoesNotExist()
             assertNoOllamaHistoryShortcut(compose)
             val rows = history(first.storage)
             assertEquals(2, rows.size)
@@ -1266,7 +1272,7 @@ class OllamaAccountFlowTest {
             assertUsageCharts(weekly)
             compose.onNodeWithTag("ollama-from-local-history").assertTextEquals("From local history")
             compose.onNodeWithTag("$weekly-plot").assertContentDescriptionEquals(
-                fixture.context.getString(R.string.ollama_chart_measured_only))
+                chartCopy(R.string.usage_chart_key_latest))
             compose.onNodeWithTag("$weekly-percent").assertTextEquals("75% used")
             compose.onNodeWithTag("$weekly-left").assertTextEquals("25% left")
             compose.onNodeWithTag("ollama-current-SESSION-left").assertDoesNotExist()
@@ -1991,7 +1997,7 @@ class OllamaAccountFlowTest {
             for (window in listOf("SESSION", "WEEKLY")) {
                 val tag = "ollama-current-$window"
                 awaitTag("$tag-pace")
-                withQuotaPixels(tag) { _, pixels ->
+                withQuotaPixels(tag) { pixels ->
                     val primary = scenario.expectedRootColorScheme().primary.toArgb()
                     pixels.sample("solid stroke before missing reading", quotaPosition(0.15, 0.215), primary, true)
                     pixels.sample("solid bridge over missing reading", quotaPosition(0.30, 0.54), primary, true)
@@ -2023,7 +2029,7 @@ class OllamaAccountFlowTest {
             val weekly = "ollama-current-WEEKLY"
             awaitTag("$session-pace")
             compose.onNodeWithTag("$session-plot").assertContentDescriptionEquals(
-                fixture.context.getString(R.string.ollama_chart_measured_with_reference))
+                chartCopy(R.string.usage_chart_key_latest, R.string.usage_chart_key_even))
             val at = fixture.aTransport.clock.now().wall
             // The first window has just one point. Another import below gives each current window
             // two eligible x positions and puts an incompatible observation between its measurements.
@@ -2042,7 +2048,8 @@ class OllamaAccountFlowTest {
                 },"purchased":{"balance_usd":0}}""")
             refreshFromAccessibility()
             awaitTag("$weekly-pace")
-            val legend = fixture.context.getString(R.string.history_chart_legend)
+            val legend = chartCopy(R.string.usage_chart_key_measured, R.string.usage_chart_key_latest,
+                R.string.usage_chart_key_even, R.string.usage_chart_key_trend)
             compose.waitUntil(8_000) { compose.onAllNodes(hasTestTag("$weekly-plot") and hasContentDescription(legend)).fetchSemanticsNodes().size == 1 }
             for ((tag, title, used) in listOf(Triple(session, "Five-hour window", 75), Triple(weekly, "Weekly window", 25))) {
                 val card = hasAnyAncestor(hasTestTag("$tag-card"))
@@ -2091,8 +2098,7 @@ class OllamaAccountFlowTest {
             assertEquals(codexBefore, fixture.aTransport.requests.get())
             assertEquals(preservedHistory, OllamaHistoryDocument.encode(history(first.storage).dropLast(1)))
 
-            val measuredOnly = fixture.context.getString(R.string.ollama_chart_measured_only)
-            assertStaleMeasuredWindows(scenario, session, weekly, at, measuredOnly)
+            assertStaleMeasuredWindows(scenario, session, weekly, at)
             assertEquals(beforeNavigation, requests.toList())
             reply = Reply(200, """{"included":{
                 "session":{"remaining_percent":25},
@@ -2102,7 +2108,7 @@ class OllamaAccountFlowTest {
             awaitTag("$weekly-no-info")
             compose.onNodeWithTag("$session-percent").assertTextEquals("75% used")
             compose.onNodeWithTag("$session-reset-relative").assertDoesNotExist()
-            compose.onNodeWithTag("$session-plot").assertContentDescriptionEquals(measuredOnly)
+            compose.onNodeWithTag("$session-plot").assertContentDescriptionEquals(chartCopy(R.string.usage_chart_key_latest))
             assertUsageCharts(session)
             compose.onNodeWithTag("$session-card").performScrollTo()
             assertPlatformScreenshot(compose, "ollama-usage-session-without-reset", "$session-percent")
@@ -2121,7 +2127,7 @@ class OllamaAccountFlowTest {
     }
 
     private fun assertStaleMeasuredWindows(scenario: ActivityScenario<MainActivity>, session: String, weekly: String,
-        observed: Instant, measuredOnly: String) {
+        observed: Instant) {
         val age = UsageRefresh.STALE_MILLIS
         val timestamp = observedLabel(scenario, observed, "Updated ")
         fixture.aTransport.advance(age - 1)
@@ -2136,7 +2142,8 @@ class OllamaAccountFlowTest {
         assertUsageCharts(session, weekly)
         for ((tag, y, intercept) in listOf(Triple(session, 0.75, 0.55), Triple(weekly, 0.25, 0.05))) {
             compose.onNodeWithTag("$tag-pace").assertDoesNotExist()
-            compose.onNodeWithTag("$tag-plot").assertContentDescriptionEquals(measuredOnly)
+            compose.onNodeWithTag("$tag-plot").assertContentDescriptionEquals(
+                chartCopy(R.string.usage_chart_key_measured, R.string.usage_chart_key_latest))
             assertQuotaPixels(scenario, tag, 0.5, y, reference = false, trendIntercept = intercept, expectTrend = false)
         }
         compose.onNodeWithTag("ollama-observed-at").assertTextEquals(timestamp)
@@ -2180,7 +2187,9 @@ class OllamaAccountFlowTest {
 
     private fun quotaPosition(x: Double, y: Double) = PlotPosition.Available(x, y, PlotRenderDetail.APPROXIMATE)
 
-    private fun withQuotaPixels(tag: String, inspect: (Color, HistoryAcceptancePixels) -> Unit) {
+    private fun chartCopy(vararg rows: Int) = rows.joinToString("\n") { fixture.context.getString(it) }
+
+    private fun withQuotaPixels(tag: String, inspect: (HistoryAcceptancePixels) -> Unit) {
         val canvas = compose.onNodeWithTag("$tag-canvas", useUnmergedTree = true).performScrollTo()
             .assertIsDisplayed().assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.HideFromAccessibility))
         val bitmap = canvas.captureToImage().asAndroidBitmap()
@@ -2188,16 +2197,16 @@ class OllamaAccountFlowTest {
             val density = fixture.context.resources.displayMetrics.density
             assertEquals("Entire canvas is visible", (176 * density + 0.5f).toInt(), bitmap.height)
             val pixels = HistoryAcceptancePixels(bitmap, Rect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()), density)
-            inspect(Color(bitmap.getPixel(0, 0)), pixels)
+            inspect(pixels)
         } finally { bitmap.recycle() }
     }
 
     private fun assertQuotaPixels(scenario: ActivityScenario<MainActivity>, tag: String, x: Double, used: Double,
         reference: Boolean, trendIntercept: Double? = null, expectTrend: Boolean = trendIntercept != null,
         expiredBridge: Double? = null) {
-        withQuotaPixels(tag) { background, pixels ->
+        withQuotaPixels(tag) { pixels ->
             val colors = scenario.expectedRootColorScheme()
-            val trend = colors.primary.copy(alpha = 0.45f).compositeOver(background).toArgb()
+            val trend = colors.onSurfaceVariant.toArgb()
             if (reference) pixels.dashes(HistoryChartLine(quotaPosition(0.0, 0.0), quotaPosition(1.0, 1.0)), colors.onSurfaceVariant.toArgb())
             else (55..85).forEach { n ->
                 val fraction = n / 100.0

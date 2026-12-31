@@ -196,7 +196,7 @@ class UsageResetRollbackParityTest {
         assertEquals(values, windows.map { it.first?.intValueExact() })
         for ((percent, reset) in windows) {
             assertEquals("Absolute reset stays unchanged", AbsoluteTime("Jan 16, 2027", "12:00", null), reset?.absolute)
-            val tile = UsageTile.Percentage(R.string.live_five_hour, percent, reset, null, "card", "value", "chart", null, null)
+            val tile = UsageTile.Percentage(WindowKind.FIVE_HOUR, R.string.live_five_hour, percent, reset, null, "card", "value", "chart", null, null)
             assertTrue(tile.hasQuotaValue)
             if (expected == null) assertNull("Rollback must hide the live relative reset", tile.visibleReset)
             else assertEquals(expected, tile.visibleReset?.remaining)

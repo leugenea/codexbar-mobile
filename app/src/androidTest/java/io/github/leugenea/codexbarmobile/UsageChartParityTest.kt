@@ -1,6 +1,7 @@
 package io.github.leugenea.codexbarmobile
 
 import android.app.LocaleManager
+import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -14,6 +15,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.leugenea.codexbarmobile.UsageChartSymbol.*
 import io.github.leugenea.codexbarmobile.account.AccountCatalog
 import io.github.leugenea.codexbarmobile.account.AccountType
 import io.github.leugenea.codexbarmobile.account.CatalogEntry
@@ -50,6 +52,7 @@ class UsageChartParityTest {
     @Volatile private var reply = CompletableDeferred<OllamaBalanceResult>()
     private val failure = OllamaBalanceResult.HttpFailure(503)
     private val path = ReadOperation.USAGE.path
+    private val keys = UsageChartKeyChecks(compose, fixture)
 
     @After fun cleanup() { try { fixture.cleanup() } finally { settings.restore() } }
 
@@ -58,6 +61,100 @@ class UsageChartParityTest {
 
     @Test fun codexCountdownSurvivesOnlyCredibleWallTime() = rollback(codexSelected = true)
     @Test fun ollamaCountdownSurvivesOnlyCredibleWallTime() = rollback(codexSelected = false)
+
+    @Test fun darkLandscapeKeysFollowTheExactAccountAndRenderRealEdgeAndOverlappingMeasurements() {
+        val start = Instant.parse("2027-01-16T00:00:00Z")
+        val initial = edgeRow(start, start, 0)
+        val peer = prepare(emptyList(), initial)
+        val codex = Quotas("dashboard", "history-chart-five-hour", "history-chart-weekly", "live-five-hour", "live-weekly")
+        val ollama = Quotas("ollama", "ollama-current-SESSION", "ollama-current-WEEKLY")
+        val locales = instrumentation.targetContext.getSystemService(LocaleManager::class.java)
+        val previous = locales.applicationLocales
+        val observer = fixture.observer()
+        try {
+            locales.applicationLocales = LocaleList.forLanguageTags("ru-RU")
+            settings.apply(dark = true, font = 2f)
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                try { landscapeKeys(scenario, peer, codex, ollama, initial) }
+                finally { reply.complete(failure) }
+            }
+        } finally {
+            try { fixture.stop(observer) } finally { locales.applicationLocales = previous }
+        }
+    }
+
+    private fun landscapeKeys(scenario: ActivityScenario<MainActivity>, peer: CatalogEntry, codex: Quotas, ollama: Quotas, initial: Row) {
+        val density = observedConfiguration(scenario, "ru-RU", landscape = true, dark = true)
+        val primary = scenario.expectedRootColorScheme().primary.toArgb()
+        val loading = copy(scenario, R.string.dashboard_loading_quotas)
+        keys.awaitAccount(scenario, peer, hasTestTag("ollama-status") and hasText(loading))
+        assertNoKeys(ollama)
+        reply.complete(initial.balance())
+        singletonKeys(scenario, peer, ollama, density, primary)
+        pick(fixture.a)
+        singletonKeys(scenario, fixture.a, codex, density, primary)
+
+        val nearZero = edgeRow(initial.at, initial.at.plusSeconds(360), 2)
+        advanceEdge(scenario, fixture.a, codex, nearZero)
+        pixels(codex.five, density) { marker(position(0.02, 0.02), primary) }
+        val high = edgeRow(initial.at, initial.at.plusSeconds(13_320), 74)
+        advanceEdge(scenario, fixture.a, codex, high)
+        overlap(scenario, fixture.a, codex, density, primary, "codex")
+
+        // A genuine owner selection change while a key window still owns input must retire that window.
+        keys.open(scenario, codex.week, R.string.live_weekly, density, fullUsageChartKey)
+        fixture.select(peer)
+        keys.awaitWindow(scenario, peer, ollama.five, fullUsageChartKey, absent = "${codex.week}-key-dialog")
+        val focused = SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)
+        compose.onAllNodes((hasTestTag("${ollama.five}-key") or hasTestTag("${ollama.week}-key")) and focused).assertCountEquals(0)
+        overlap(scenario, peer, ollama, density, primary, "ollama")
+    }
+
+    private fun singletonKeys(scenario: ActivityScenario<MainActivity>, entry: CatalogEntry, quota: Quotas, density: Float, primary: Int) {
+        val expected = listOf(LATEST, EVEN)
+        for ((window, y, title) in listOf(Triple(quota.five, 0.0, R.string.live_five_hour), Triple(quota.week, 1.0, R.string.live_weekly))) {
+            keys.awaitWindow(scenario, entry, window, expected)
+            pixels(window, density) {
+                marker(position(0.0, y), primary)
+                sample("singleton does not repeat at the opposite edge", position(1.0, y), primary, false)
+            }
+            keys.open(scenario, window, title, density, expected)
+            keys.close(window, back = true)
+        }
+    }
+
+    private fun assertNoKeys(quota: Quotas) {
+        for (window in listOf(quota.five, quota.week)) {
+            compose.onNodeWithTag("$window-plot").assertDoesNotExist()
+            compose.onNodeWithTag("$window-key").assertDoesNotExist()
+        }
+    }
+
+    private fun advanceEdge(scenario: ActivityScenario<MainActivity>, entry: CatalogEntry, quota: Quotas, row: Row) {
+        precisionRow(row)
+        refresh(copy(scenario, R.string.dashboard_refresh_action))
+        val updated = copy(scenario, R.string.dashboard_updated, observedLabel(scenario, row.at))
+        keys.awaitAccount(scenario, entry, hasTestTag("${quota.status}-observed-at") and hasText(updated))
+        keys.awaitWindow(scenario, entry, quota.five, fullUsageChartKey)
+    }
+
+    private fun overlap(scenario: ActivityScenario<MainActivity>, entry: CatalogEntry, quota: Quotas, density: Float, primary: Int, provider: String) {
+        pixels(quota.five, density) {
+            for (p in listOf(0.12, 0.31, 0.54)) sample("solid measurement over two coincident guides", position(p, p), primary, true)
+            marker(position(0.74, 0.74), primary)
+            sample("guides extend beyond the measurement without extending its paint", position(0.91, 0.91), primary, false)
+        }
+        val canvas = "${quota.five}-canvas"
+        assertPlatformScreenshot(compose, "usage-chart-overlap-ru-$provider-landscape-dark", canvas, node(canvas))
+        exerciseKeys(scenario, entry, quota, density, "ru-$provider-landscape-dark")
+    }
+
+    private fun edgeRow(start: Instant, at: Instant, used: Int): Row {
+        val five = start.plusSeconds(18_000)
+        val week = start.plusSeconds(604_800)
+        return Row(at, """{"rate_limit":{"primary_window":{"limit_window_seconds":18000,"reset_at":${five.epochSecond},"used_percent":$used},"secondary_window":{"limit_window_seconds":604800,"reset_at":${week.epochSecond},"used_percent":100}}}""",
+            """{"included":{"session":{"resets_at":"$five","remaining_percent":${100 - used}},"weekly":{"resets_at":"$week","remaining_percent":0}}}""")
+    }
 
     private fun matrix() = instrumentation.context.assets.open("usage-parity.tsv").bufferedReader().useLines { lines ->
         lines.map { line ->
@@ -189,16 +286,7 @@ class UsageChartParityTest {
             TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 try {
-                    settings.observe(compose, scenario, landscape = false, dark = false, font = 2f)
-                    compose.waitUntil("real Activity locale $language", 10_000) {
-                        var actual: String? = null
-                        scenario.onActivity { actual = it.resources.configuration.locales[0].toLanguageTag() }
-                        actual == language
-                    }
-                    var density = 0f
-                    scenario.onActivity { density = it.resources.displayMetrics.density }
-                    val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.width / density
-                    assertTrue("Actual narrow native root is 320dp: $width", width in 319f..321f)
+                    val density = observedConfiguration(scenario, language, landscape = false, dark = false)
                     val primary = scenario.expectedRootColorScheme().primary.toArgb()
                     val ollama = Quotas("ollama", "ollama-current-SESSION", "ollama-current-WEEKLY")
                     val codex = Quotas("dashboard", "history-chart-five-hour", "history-chart-weekly", "live-five-hour", "live-weekly")
@@ -216,9 +304,10 @@ class UsageChartParityTest {
                         assertEquals(HistoryImportOutcome.Imported, fixture.owner.importOllamaHistory(peer.storage, encoded) { true })
                     }
                     // The rendered trend is an observable receipt that the imported rows reached this Canvas.
-                    awaitText("Ollama imported plot", "${ollama.five}-plot", copy(scenario, R.string.history_chart_legend), description = true)
+                    awaitText("Ollama imported plot", "${ollama.five}-plot", keys.copyFor(scenario, fullUsageChartKey), description = true)
                     freshWindows(scenario, ollama, fiveTitle, weekTitle, percent, Locale.forLanguageTag(language).language)
                     bridge(ollama, density, primary)
+                    exerciseKeys(scenario, peer, ollama, density, "${Locale.forLanguageTag(language).language}-ollama-portrait-light")
                     node("ollama-purchased-balance").assertTextEquals(copy(scenario, R.string.ollama_field,
                         copy(scenario, R.string.ollama_balance), "7 ${copy(scenario, R.string.ollama_currency)}"))
 
@@ -242,6 +331,7 @@ class UsageChartParityTest {
                     awaitText("Codex admitted matching observation", "${codex.five}-pace", targetLabel(scenario, R.string.dashboard_over_pace, "50"))
                     freshWindows(scenario, codex, fiveTitle, weekTitle, percent, Locale.forLanguageTag(language).language)
                     bridge(codex, density, primary)
+                    exerciseKeys(scenario, fixture.a, codex, density, "${Locale.forLanguageTag(language).language}-codex-portrait-light")
 
                     transport.usageStatus = 503
                     transport.heldPath = path
@@ -289,6 +379,31 @@ class UsageChartParityTest {
                 try { locales.applicationLocales = previous } finally { TimeZone.setDefault(previousZone) }
             }
         }
+    }
+
+    private fun observedConfiguration(scenario: ActivityScenario<MainActivity>, language: String, landscape: Boolean, dark: Boolean): Float {
+        settings.observe(compose, scenario, landscape, dark, font = 2f)
+        val expected = if (landscape) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
+        var density = 0f
+        var last = "not observed"
+        try {
+            compose.waitUntil("Usage Activity $language orientation=$expected dark=$dark fontScale=2.0", 10_000) {
+                var matching = false
+                scenario.onActivity {
+                    val config = it.resources.configuration
+                    val actualLanguage = config.locales[0].toLanguageTag()
+                    val night = config.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                    density = it.resources.displayMetrics.density
+                    last = "locale=$actualLanguage orientation=${config.orientation} dark=$night fontScale=${config.fontScale} density=$density"
+                    matching = actualLanguage == language && config.orientation == expected && night == dark && config.fontScale == 2f
+                }
+                val roots = compose.onAllNodes(isRoot()).fetchSemanticsNodes()
+                val width = (roots.singleOrNull()?.boundsInRoot?.width ?: 0f) / density
+                last += " rootWidthDp=$width"
+                matching && (if (landscape) width > 320f else width in 319f..321f)
+            }
+        } catch (error: ComposeTimeoutException) { throw AssertionError("Usage Activity configuration: last observed $last", error) }
+        return density
     }
 
     private fun precisionRow(row: Row) {
@@ -486,7 +601,10 @@ class UsageChartParityTest {
         // Codex can match C1's independently admitted headline; Ollama requires a fresh live read for analytical pace.
         for ((window, direction) in listOf(quota.five to R.string.dashboard_over_pace, quota.week to R.string.dashboard_below_pace)) {
             if (quota.status == "dashboard") node("$window-pace").assertTextEquals(targetLabel(scenario, direction, "50"))
-            else node("$window-pace").assertDoesNotExist()
+            else {
+                node("$window-pace").assertDoesNotExist()
+                compose.onNodeWithTag("$window-plot").assertContentDescriptionEquals(keys.copyFor(scenario, listOf(MEASURED, LATEST)))
+            }
         }
     }
 
@@ -497,25 +615,40 @@ class UsageChartParityTest {
         assertQuotaBalance(scenario, quota.weekValue, percent, 31)
         node("${quota.week}-canvas").assertExists()
         assertNotEquals(original, timestamp(quota))
-        pixels(quota, density) {
-            sample("successor singleton tick", position(0.1, 0.08), primary, true)
+        pixels(quota.five, density) {
+            marker(position(0.1, 0.08), primary)
             sample("old reset's stroke is not carried into the successor", position(0.3, 0.54), primary, false)
         }
     }
 
-    private fun bridge(quota: Quotas, density: Float, primary: Int) = pixels(quota, density) {
-        sample("solid stroke before missing reading", position(0.15, 0.215), primary, true)
-        sample("solid bridge over missing reading", position(0.30, 0.54), primary, true)
-        sample("solid stroke after missing reading", position(0.45, 0.835), primary, true)
+    private fun bridge(quota: Quotas, density: Float, primary: Int) {
+        pixels(quota.five, density) {
+            sample("solid stroke before missing reading", position(0.15, 0.215), primary, true)
+            sample("solid bridge over missing reading", position(0.30, 0.54), primary, true)
+            sample("solid stroke after missing reading", position(0.45, 0.835), primary, true)
+            marker(position(0.5, 0.87), primary)
+            sample("no measured paint at projected reset endpoint", position(1.0, 0.87), primary, false)
+        }
+        pixels(quota.week, density) { marker(position(0.5, 0.25), primary) }
     }
 
-    private fun pixels(quota: Quotas, density: Float, check: HistoryAcceptancePixels.() -> Unit) {
-        val canvas = node("${quota.five}-canvas").performScrollTo().assertIsDisplayed()
+    private fun pixels(tag: String, density: Float, check: HistoryAcceptancePixels.() -> Unit) {
+        val canvas = node("$tag-canvas").performScrollTo().assertIsDisplayed()
         val bitmap = canvas.captureToImage().asAndroidBitmap()
         try {
             assertEquals("Entire Canvas is visible", (176 * density + 0.5f).toInt(), bitmap.height)
             HistoryAcceptancePixels(bitmap, Rect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()), density).check()
         } finally { bitmap.recycle() }
+    }
+
+    private fun exerciseKeys(scenario: ActivityScenario<MainActivity>, entry: CatalogEntry, quota: Quotas, density: Float, capture: String) {
+        for ((window, name) in listOf(quota.five to "five-hour", quota.week to "weekly")) {
+            val title = if (window == quota.five) R.string.live_five_hour else R.string.live_weekly
+            keys.awaitWindow(scenario, entry, window, fullUsageChartKey)
+            keys.open(scenario, window, title, density, fullUsageChartKey)
+            assertPlatformScreenshot(compose, "usage-chart-key-$capture-$name", "$window-key-title")
+            keys.close(window, back = window == quota.five)
+        }
     }
 
     private fun assertRetained(scenario: ActivityScenario<MainActivity>, quota: Quotas, original: String, percent: String) {

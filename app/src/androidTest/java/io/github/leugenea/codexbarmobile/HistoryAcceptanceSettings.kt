@@ -61,7 +61,7 @@ internal class HistoryAcceptanceSettings {
             else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
         var last = "not observed"
         try {
-            compose.waitUntil(8_000) {
+            compose.waitUntil("real Activity orientation=$expected dark=$dark fontScale=$font", 8_000) {
                 var ready = false
                 scenario.onActivity {
                     val config = it.resources.configuration

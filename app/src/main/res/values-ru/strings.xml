@@ -528,8 +528,13 @@
     <string name="ollama_period_until">Конец периода (не включительно)</string>
     <string name="ollama_purchased">Купленные кредиты</string>
     <string name="ollama_field">%1$s: %2$s</string>
-    <string name="ollama_chart_measured_only">Измеренный расход квоты. Короткая черта обозначает отдельное наблюдение.</string>
-    <string name="ollama_chart_measured_with_reference">Короткая черта: измеренный расход квоты. Длинный пунктир: ориентир равномерного расхода, не прогноз.</string>
+    <string name="usage_chart_key_title">Обозначения: %1$s</string>
+    <string name="usage_chart_key_measured">Сплошная линия: фактический расход по измерениям.</string>
+    <string name="usage_chart_key_isolated">Короткая черта: отдельное измерение расхода.</string>
+    <string name="usage_chart_key_latest">Точка: последнее измерение расхода на графике.</string>
+    <string name="usage_chart_key_even">Длинный пунктир: как рос бы расход, если бы квота тратилась равномерно весь период.</string>
+    <string name="usage_chart_key_trend">Короткий пунктир: линия, построенная по измерениям, а не прогноз.</string>
+    <string name="usage_chart_key_close">Закрыть</string>
     <string name="ollama_history_unavailable">Локальная история квот недоступна.</string>
     <string name="ollama_history_write_failed">Не удалось сохранить результат последнего обновления в локальной истории.</string>
     <string name="ollama_history_observed_at">Время наблюдения: %1$s</string>

@@ -218,9 +218,8 @@ class DashboardCopyAndTimeTest {
     }
 
     private fun assertCompactChartCopy(tag: String, first: String) {
-        val legend = "Solid line: measured observations connected in time order; single observation: short tick\n" +
-            "Faint short dashes: least-squares usage trend when available\n" +
-            "Long dashes: nominal analytical full-quota reference, not a forecast"
+        val legend = "Dot: the latest plotted usage measurement.\n" +
+            "Long dashes: how usage would rise if spread evenly across the window."
         compose.onNodeWithTag("$tag-legend", useUnmergedTree = true).assertDoesNotExist()
         compose.onAllNodesWithText(legend, useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithTag("$tag-plot").assertContentDescriptionEquals(legend)

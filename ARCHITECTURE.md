@@ -335,6 +335,13 @@ other rows. A successful response with no balance supersedes this fallback in pr
 but is not a history observation. The shared five-hour and weekly quota cards round
 the localized `% used` headline to whole percentages (nearest, ties up) and use its
 display complement for `% left`; chart values, pace and stored precision are unchanged.
+On Usage only, the solid measured stroke paints over the narrower analytical dashes.
+A dot marks the latest plotted measurement, including a singleton or axis-edge point;
+it is never positioned using the evaluation clock, reference or fitted line. Both
+providers reuse the shared plot geometry and a localized, scrollable Chart key scoped
+to the rendered selection and typed window. The key and the plot's spoken explanation
+describe the symbols present; there is no visible legend until the chart's info action
+opens the key. Close and Back return focus to that action if its chart is still present.
 During an ordinary pull with a known quota, Ollama uses the same indicator as Codex
 without a separate loading message.
 
