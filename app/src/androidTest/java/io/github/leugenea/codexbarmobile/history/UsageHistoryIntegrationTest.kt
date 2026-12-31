@@ -8,6 +8,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import io.github.leugenea.codexbarmobile.*
 import io.github.leugenea.codexbarmobile.auth.*
 import io.github.leugenea.codexbarmobile.credentials.*
@@ -18,6 +19,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.FileInputStream
 import java.math.BigDecimal
 import java.security.KeyStore
 import java.time.Instant
@@ -300,6 +302,8 @@ class UsageHistoryIntegrationTest {
         val current = owner()
         try {
             awaitConnectionScreen(compose, current)
+            lateinit var activity: MainActivity
+            scenario.onActivity { activity = it }
             current.connect(); phase(current, ConnectionPhase.OBSERVED)
             composeHistory(current, "real Activity seed persists") { recordedHistory(it).points.size == 1 }
             val expected = target(current)
@@ -308,10 +312,15 @@ class UsageHistoryIntegrationTest {
             val pending = launchBackground(current, expected)
             awaitConsumers(current, 1, "worker interest attached before actual STOP")
             val held = fake.awaitHeld("worker read reached before actual STOP")
-            scenario.moveToState(Lifecycle.State.CREATED)
-            composeHistory(current, "actual STOP retires display authority while storage is retained") {
-                it.readiness == HistoryReadiness.UNAVAILABLE && current.currentHistoryDisplayContext() == null
+            // Home stops the real task without pre-launching the EmptyActivity used by close().
+            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("input keyevent KEYCODE_HOME").use { descriptor ->
+                FileInputStream(descriptor.fileDescriptor).use { it.readBytes() }
             }
+            composeHistory(current, "actual STOP retires display authority while storage is retained") {
+                it.readiness == HistoryReadiness.UNAVAILABLE && current.currentHistoryDisplayContext() == null &&
+                    scenario.state == Lifecycle.State.CREATED
+            }
+            scenario.onActivity { assertSame(activity, it) }
             assertNull(permission.current())
             assertFalse(held.cancelled)
             held.reply(fake.usage)
