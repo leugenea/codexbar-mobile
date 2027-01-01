@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798803986472,
+  "lastUpdate": 1798803989621,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -11245,6 +11245,40 @@ window.BENCHMARK_DATA = {
           "url": "https://github.com/leugenea/codexbar-mobile/commit/13e707161e5e97767d5b3d98de1b485dca6e8961"
         },
         "date": 1798710045924,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Duplication",
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "name": "Duplication clones",
+            "value": 0,
+            "unit": "clones"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "248853d537426ebd182480f4f3ad44292ee20d59",
+          "message": "Clarify Usage chart strokes and add an on-demand key\n\nHighlight actual measurements and explain chart symbols on demand for Codex and Ollama. Preserve chart data and axes; keep the native gate intact with measured headroom and stable Settings test setup. Part of #376.",
+          "timestamp": "2027-01-01T14:45:55+03:00",
+          "tree_id": "ec9f9cf62769524761e6ece3ea639637e26e1e7f",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/248853d537426ebd182480f4f3ad44292ee20d59"
+        },
+        "date": 1798803989143,
         "tool": "customSmallerIsBetter",
         "benches": [
           {
