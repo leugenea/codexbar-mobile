@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -12,6 +13,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import io.github.leugenea.codexbarmobile.history.PlotTimeDomain
+import io.github.leugenea.codexbarmobile.usage.WindowKind
 import java.math.BigDecimal
 import java.text.NumberFormat
 import java.time.Instant
@@ -45,7 +47,7 @@ internal sealed interface UsageTile {
 
     data object BackgroundTip : UsageTile
     class SettingsLink(val open: () -> Unit, val prompt: Boolean) : UsageTile
-    class Percentage(@param:StringRes val title: Int, val percent: BigDecimal?, reset: PresentedTime?, val pace: QuotaPaceLabel?,
+    class Percentage(val kind: WindowKind, @param:StringRes val title: Int, val percent: BigDecimal?, reset: PresentedTime?, val pace: QuotaPaceLabel?,
         val cardTag: String, val valueTag: String, val chartTag: String, val chart: UsageChart?, val notice: UsageMessage?) : UsageTile {
         private val quotaReset = reset?.takeIf {
             it.absolute != null && it.state != TimeState.UNKNOWN_CLOCK && it.snapshot != TimeSnapshot.CLOCK_BEFORE_OBSERVATION
@@ -65,7 +67,7 @@ internal sealed interface UsageTile {
     class Note(val message: UsageMessage) : UsageTile
 }
 
-internal class UsageChart(val drawing: HistoryChartDrawing, val domain: PlotTimeDomain?, @param:StringRes val legend: Int,
+internal class UsageChart(val drawing: HistoryChartDrawing, val domain: PlotTimeDomain?,
     val notes: List<UsageMessage> = emptyList())
 
 @Composable
@@ -75,7 +77,9 @@ internal fun UsagePage(header: @Composable () -> Unit, usage: UsagePageContent?,
             accountEntry()
             if (usage != null) Column(Modifier.testTag(usage.tag), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 UsageStatus(usage.status, usage.time)
-                usage.tiles.forEach { UsageTileContent(it, usage.time) }
+                usage.tiles.forEachIndexed { index, tile ->
+                    key((tile as? UsageTile.Percentage)?.kind ?: index) { UsageTileContent(tile, usage.time) }
+                }
             }
         }
     }
@@ -118,7 +122,8 @@ private fun PercentageQuotaCard(tile: UsageTile.Percentage, time: PhoneTimeConfi
     val chartTag = tile.chartTag
     Card(Modifier.fillMaxWidth().testTag(tile.cardTag)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(tile.title), style = MaterialTheme.typography.titleMedium,
+            val title = stringResource(tile.title)
+            Text(title, style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.testTag("$chartTag-title").semantics { heading() })
             val headline = quotaHeadline(tile.percent, time.locale)
             val reset = tile.visibleReset
@@ -133,7 +138,7 @@ private fun PercentageQuotaCard(tile: UsageTile.Percentage, time: PhoneTimeConfi
             }
             tile.notice?.let { UsageMessageText(it) }
             tile.chart?.let { chart ->
-                CompactHistoryChart(chart.drawing, chart.domain, time, chartTag, chart.legend) {
+                CompactHistoryChart(chart.drawing, chart.domain, time, chartTag, title) {
                     chart.notes.forEach { UsageMessageText(it) }
                 }
             }

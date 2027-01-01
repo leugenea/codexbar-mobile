@@ -9,8 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.testTag
@@ -114,19 +112,21 @@ internal fun chartTimeLabel(at: Instant, zone: ZoneId, locale: Locale, truncateT
 }
 
 @Composable
-internal fun HistoryPercentPlot(drawing: HistoryChartDrawing, tag: String, modifier: Modifier = Modifier) {
-    HistoryMeasuredPlot(drawing, tag, listOf(100, 50, 0).map { stringResource(R.string.history_chart_percent, it) }, modifier)
+internal fun HistoryPercentPlot(drawing: HistoryChartDrawing, tag: String, modifier: Modifier = Modifier,
+    usage: UsageChartSymbols? = null) {
+    HistoryMeasuredPlot(drawing, tag, listOf(100, 50, 0).map { stringResource(R.string.history_chart_percent, it) }, modifier, usage)
 }
 
 @Composable
-internal fun HistoryMeasuredPlot(drawing: HistoryChartDrawing, tag: String, axisLabels: List<String>, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
+internal fun HistoryMeasuredPlot(drawing: HistoryChartDrawing, tag: String, axisLabels: List<String>, modifier: Modifier = Modifier,
+    usage: UsageChartSymbols? = null) {
+    val ink = historyChartInk(usage = usage != null)
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (axisLabels.isNotEmpty()) Column(Modifier.height(176.dp).padding(vertical = 8.dp), verticalArrangement = Arrangement.SpaceBetween) {
             axisLabels.forEach { value -> Text(value) }
         }
         Canvas(Modifier.weight(1f).height(176.dp).testTag("$tag-canvas").semantics { hideFromAccessibility() }) {
-            drawChart(drawing, colors.primary, colors.onSurfaceVariant, colors.outlineVariant)
+            drawChart(drawing, ink, usage?.latest)
         }
     }
 }
@@ -138,26 +138,23 @@ private fun DrawScope.chartOffset(position: PlotPosition.Available): Offset {
         inset + (1f - position.y.toFloat()) * (size.height - 2 * inset))
 }
 
-private fun DrawScope.drawChart(drawing: HistoryChartDrawing, measured: Color, nominal: Color, grid: Color) {
+private fun DrawScope.drawChart(drawing: HistoryChartDrawing, ink: HistoryChartInk, latest: PlotPosition.Available?) {
+    drawChartGrid(ink.grid)
+    val inset = 8.dp.toPx()
+    clipRect(inset, inset, size.width - inset, size.height - inset) {
+        drawing.trend?.let { ink.trend.draw(this, chartOffset(it.start), chartOffset(it.end)) }
+    }
+    drawing.nominal.forEach { ink.even.draw(this, chartOffset(it.start), chartOffset(it.end)) }
+    drawing.measured.forEach { ink.measured.draw(this, chartOffset(it.start), chartOffset(it.end)) }
+    drawing.isolated.forEach { ink.measured.drawTick(this, chartOffset(it)) }
+    // The marker is not subject to the trend clip. The existing 8dp inset keeps its full radius visible.
+    latest?.let { drawLatestUsageMeasurement(ink, chartOffset(it)) }
+}
+
+private fun DrawScope.drawChartGrid(grid: Color) {
     listOf(0.0, 0.5, 1.0).forEach { y ->
         val detail = PlotRenderDetail.APPROXIMATE
         drawLine(grid, chartOffset(PlotPosition.Available(0.0, y, detail)),
             chartOffset(PlotPosition.Available(1.0, y, detail)), 1.dp.toPx())
-    }
-    val inset = 8.dp.toPx()
-    clipRect(inset, inset, size.width - inset, size.height - inset) {
-        drawing.trend?.let { line ->
-            drawLine(measured.copy(alpha = 0.45f), chartOffset(line.start), chartOffset(line.end), 2.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
-        }
-    }
-    val dash = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
-    drawing.nominal.forEach { line -> drawLine(nominal, chartOffset(line.start), chartOffset(line.end), 2.dp.toPx(), pathEffect = dash) }
-    drawing.measured.forEach { line -> drawLine(measured, chartOffset(line.start), chartOffset(line.end), 2.dp.toPx(), cap = StrokeCap.Round) }
-    // No point markers. A lone measurement needs a minimal 2dp-long, 2dp-wide tick.
-    drawing.isolated.forEach { point ->
-        val center = chartOffset(point)
-        drawLine(measured, center - Offset(1.dp.toPx(), 0f), center + Offset(1.dp.toPx(), 0f),
-            2.dp.toPx(), cap = StrokeCap.Round)
     }
 }

@@ -32,8 +32,19 @@ internal class HistoryAcceptanceSettings {
         }
         requireNotNull(originalNight) { "Cannot restore hosted night mode" }
         require(originalFont == "null" || originalFont!!.toFloatOrNull() != null)
-        shell("cmd uimode night ${if (dark) "yes" else "no"}")
+        setNight(dark)
         shell("settings put system font_scale $font")
+    }
+
+    fun setNight(dark: Boolean) {
+        checkNotNull(originalNight) { "Apply device settings before changing night mode" }
+        shell("cmd uimode night ${if (dark) "yes" else "no"}")
+    }
+
+    fun restoreSize() {
+        val size = originalSize ?: return
+        shell("wm size $size")
+        originalSize = null
     }
 
     fun restore() {
@@ -46,11 +57,7 @@ internal class HistoryAcceptanceSettings {
             try {
                 if (font == "null") shell("settings delete system font_scale")
                 else if (font != null) shell("settings put system font_scale $font")
-            } finally {
-                val size = originalSize
-                originalSize = null
-                if (size != null) shell("wm size $size")
-            }
+            } finally { restoreSize() }
         }
     }
 
@@ -61,7 +68,7 @@ internal class HistoryAcceptanceSettings {
             else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
         var last = "not observed"
         try {
-            compose.waitUntil(8_000) {
+            compose.waitUntil("real Activity orientation=$expected dark=$dark fontScale=$font", 8_000) {
                 var ready = false
                 scenario.onActivity {
                     val config = it.resources.configuration

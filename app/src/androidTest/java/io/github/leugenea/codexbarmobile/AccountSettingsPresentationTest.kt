@@ -61,35 +61,46 @@ class AccountSettingsPresentationTest {
         val locales = fixture.context.getSystemService(LocaleManager::class.java)
         val original = locales.applicationLocales
         try {
+            var previous: Frame? = null
             for (frame in listOf(Frame("en-US", false, false, false), Frame("en-US", true, false, false),
                 Frame("ru-RU", true, true, false), Frame("ru-RU", false, true, true))) {
-                try {
-                    locales.applicationLocales = LocaleList.forLanguageTags(frame.locale)
-                    if (frame.narrow) device.narrowPhone()
-                    device.apply(frame.dark, frame.font)
-                    ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                        device.observe(compose, scenario, frame.landscape, frame.dark, frame.font)
-                        awaitConnectionScreen(compose, codex)
-                        settleConnectionCommands(compose, codex, "$frame active Codex settled")
-                        val codexCounts = fixture.aTransport.counts()
-                        val ollamaCount = ollamaReads.get()
-                        assertSettings(fixture.a, "Codex", requireNotNull(fixture.a.name), frame)
-                        assertSettings(ollama, "Ollama Cloud", ollamaName, frame)
-                        val address = "settings-address-${ollama.storage.id}"
-                        enterKeyboardMode(address, frame)
-                        pressFocusedBack(compose, address)
-                        compose.awaitRoute("accounts-sheet", true, "$frame Back returns to Accounts")
-                        compose.onNodeWithTag(address).assertDoesNotExist()
-                        awaitGearFocus(ollama, frame)
-                        compose.onNodeWithTag("account-row-${fixture.a.storage.id}").assertIsSelected()
-                        settleConnectionCommands(compose, codex, "$frame settings left the active account unchanged")
-                        assertEquals(fixture.a.storage.id, fixture.catalog.snapshot().selected)
-                        assertEquals(codexCounts, fixture.aTransport.counts())
-                        assertEquals(ollamaCount, ollamaReads.get())
-                    }
-                } finally { device.restore() }
+                locales.applicationLocales = LocaleList.forLanguageTags(frame.locale)
+                applyFrame(frame, previous)
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    device.observe(compose, scenario, frame.landscape, frame.dark, frame.font)
+                    awaitConnectionScreen(compose, codex)
+                    settleConnectionCommands(compose, codex, "$frame active Codex settled")
+                    val codexCounts = fixture.aTransport.counts()
+                    val ollamaCount = ollamaReads.get()
+                    assertSettings(fixture.a, "Codex", requireNotNull(fixture.a.name), frame)
+                    assertSettings(ollama, "Ollama Cloud", ollamaName, frame)
+                    val address = "settings-address-${ollama.storage.id}"
+                    enterKeyboardMode(address, frame)
+                    pressFocusedBack(compose, address)
+                    compose.awaitRoute("accounts-sheet", true, "$frame Back returns to Accounts")
+                    compose.onNodeWithTag(address).assertDoesNotExist()
+                    awaitGearFocus(ollama, frame)
+                    compose.onNodeWithTag("account-row-${fixture.a.storage.id}").assertIsSelected()
+                    settleConnectionCommands(compose, codex, "$frame settings left the active account unchanged")
+                    assertEquals(fixture.a.storage.id, fixture.catalog.snapshot().selected)
+                    assertEquals(codexCounts, fixture.aTransport.counts())
+                    assertEquals(ollamaCount, ollamaReads.get())
+                }
+                previous = frame
             }
-        } finally { locales.applicationLocales = original }
+        } finally {
+            try { device.restore() }
+            finally { locales.applicationLocales = original }
+        }
+    }
+
+    private fun applyFrame(frame: Frame, previous: Frame?) {
+        val wasNarrow = previous?.narrow == true
+        if (frame.narrow && !wasNarrow) device.narrowPhone()
+        if (!frame.narrow && wasNarrow) device.restoreSize()
+        // Keep the verified 2× setting installed across the remaining 2× frames.
+        if (previous == null || frame.font != previous.font) device.apply(frame.dark, frame.font)
+        else if (frame.dark != previous.dark) device.setNight(frame.dark)
     }
 
     private fun enterKeyboardMode(address: String, frame: Frame) {

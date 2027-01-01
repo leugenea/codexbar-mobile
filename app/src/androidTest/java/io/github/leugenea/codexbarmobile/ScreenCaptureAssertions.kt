@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
 
 /** Full-display platform capture, not a Compose-only image or a Recents thumbnail. */
 internal fun assertPlatformScreenshot(compose: ComposeTestRule, name: String, tag: String,
-    referenceNode: SemanticsNodeInteraction = compose.onNodeWithTag(tag)) {
+    referenceNode: SemanticsNodeInteraction = compose.onNodeWithTag(tag), details: String = "") {
     val node = referenceNode.assertIsDisplayed()
     val semantics = node.fetchSemanticsNode()
     val view = (semantics.root as ViewRootForTest).view
@@ -77,7 +77,7 @@ internal fun assertPlatformScreenshot(compose: ComposeTestRule, name: String, ta
                 }
             }
             val safeTag = if (tag.startsWith("account-row-") && tag.removePrefix("account-row-").length == 36) "account-row" else tag
-            File(directory, "screen-capture-$name.txt").writeText("source=UiAutomation.takeScreenshot()\nreferenceTag=$safeTag\n$viewport\n$last\nnotRecentsEvidence=true\n")
+            File(directory, "screen-capture-$name.txt").writeText("source=UiAutomation.takeScreenshot()\nreferenceTag=$safeTag\n$viewport\n$details$last\nnotRecentsEvidence=true\n")
         } finally {
             screenshot?.recycle()
             reference.recycle()

@@ -254,9 +254,9 @@ raise SystemExit(0 if green else 124 if scenario == 'timeout' else 1)
 class SyntheticRunnerTests(unittest.TestCase):
     def runner_block(self):
         script = (ROOT / "tools/build/run-hosted-native-smoke.sh").read_text()
-        block = script.split("graph_deadline=$((SECONDS + 1500))", 1)[1].split(
+        block = script.split("graph_deadline=$((SECONDS + 1740))", 1)[1].split(
             "# Evaluate the actual suites even if a later coverage task failed.", 1)[0]
-        return "graph_deadline=$((SECONDS + 1500))" + block + '\nexit "$test_status"\n'
+        return "graph_deadline=$((SECONDS + 1740))" + block + '\nexit "$test_status"\n'
 
     def run_scenario(self, base, scenario):
         tools = base / "tools/build"
@@ -343,7 +343,7 @@ class SyntheticRunnerTests(unittest.TestCase):
         self.assertIn("coverage_attempt=2", script)
         self.assertNotIn("coverage_attempt=3", script)
         self.assertIn('native_coverage_retry.py --exit "$test_status"', script)
-        self.assertIn("graph_deadline=$((SECONDS + 1500))", script)
+        self.assertIn("graph_deadline=$((SECONDS + 1740))", script)
         self.assertIn("retry_deadline=$((SECONDS + 60))", script)
         self.assertIn('[[ "$retry_ready" == true ]] || exit "$test_status"', script)
         self.assertLess(script.index("native_coverage_retry.py"), script.index("coverage_attempt=2"))

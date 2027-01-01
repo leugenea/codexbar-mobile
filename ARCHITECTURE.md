@@ -335,6 +335,13 @@ other rows. A successful response with no balance supersedes this fallback in pr
 but is not a history observation. The shared five-hour and weekly quota cards round
 the localized `% used` headline to whole percentages (nearest, ties up) and use its
 display complement for `% left`; chart values, pace and stored precision are unchanged.
+On Usage only, the solid measured stroke paints over the narrower analytical dashes.
+A dot marks the latest plotted measurement, including a singleton or axis-edge point;
+it is never positioned using the evaluation clock, reference or fitted line. Both
+providers reuse the shared plot geometry and a localized, scrollable Chart key scoped
+to the rendered selection and typed window. The key and the plot's spoken explanation
+describe the symbols present; there is no visible legend until the chart's info action
+opens the key. Close and Back return focus to that action if its chart is still present.
 During an ordinary pull with a known quota, Ollama uses the same indicator as Codex
 without a separate loading message.
 
@@ -1723,9 +1730,9 @@ Its hosted API 36 emulator uses 4096 MiB of RAM. After
 passing JVM/native suites, missing, empty or truncated native coverage permits
 one full-graph retry only with ADB-offline collection evidence and matching
 checkout/run/attempt identity. Missing JVM data cannot retry. Attempt 1 is archived;
-no data is combined across attempts, and both attempts share a 25-minute graph budget.
-The native script has a 42-minute wrapper and a 45-minute step limit for image setup,
-boot and graph execution; the 60-minute job also covers SDK setup and evidence upload. History screenshot verification runs after the retry loop on the final
+no data is combined across attempts, and both attempts share a 29-minute graph budget.
+The native script has a 46-minute wrapper and a 49-minute step limit for image setup,
+boot and graph execution; the 64-minute job also covers SDK setup and evidence upload. History screenshot verification runs after the retry loop on the final
 attempt and remains fail-closed. Full `--info` evidence (including every retry attempt)
 remains unfiltered; only known informational console noise is suppressed. The
 SHA-pinned checkout/upload-artifact actions use Node 24 without changing credential

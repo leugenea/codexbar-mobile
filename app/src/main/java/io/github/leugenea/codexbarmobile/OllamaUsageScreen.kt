@@ -14,6 +14,7 @@ import io.github.leugenea.codexbarmobile.ollama.OllamaUsage
 import io.github.leugenea.codexbarmobile.transport.TransportTime
 import io.github.leugenea.codexbarmobile.usage.Field
 import io.github.leugenea.codexbarmobile.usage.Knowledge
+import io.github.leugenea.codexbarmobile.usage.WindowKind
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 
@@ -130,10 +131,10 @@ private fun ollamaQuotaFacts(metric: OllamaMetric, sample: OllamaObservation, ob
     }
     val used = pace?.usedPercent ?: window?.remainingPercent?.let(::ollamaUsedPercent)
     val tag = "ollama-current-${metric.name}"
-    val title = when (metric) {
-        OllamaMetric.SESSION -> R.string.live_five_hour
-        OllamaMetric.WEEKLY -> R.string.live_weekly
+    val (kind, title) = when (metric) {
+        OllamaMetric.SESSION -> WindowKind.FIVE_HOUR to R.string.live_five_hour
+        OllamaMetric.WEEKLY -> WindowKind.WEEKLY to R.string.live_weekly
     }
-    return PercentageQuotaFacts(title, used, reset, "$tag-card", tag, tag, history, pace, chartNotice = null,
+    return PercentageQuotaFacts(kind, title, used, reset, "$tag-card", tag, tag, history, pace, chartNotice = null,
         noChartNotice = UsageMessage(R.string.dashboard_no_history, "$tag-no-info"))
 }

@@ -120,11 +120,14 @@ internal class HistoryAcceptanceCapture(private val compose: ComposeTestRule) {
     }
 
     // Compact charts expose the exact explanation on the plot, not a visible text label.
-    private fun compactLegend(): JSONObject {
+    private fun compactLegend(drawing: HistoryChartDrawing): JSONObject {
         val tag = "history-chart-five-hour"
-        val legend = "Solid line: measured observations connected in time order; single observation: short tick\n" +
-            "Faint short dashes: least-squares usage trend when available\n" +
-            "Long dashes: nominal analytical full-quota reference, not a forecast"
+        val legend = buildList {
+            if (drawing.measured.isNotEmpty()) add("Solid line: actual usage measured over time.")
+            add("Dot: the latest plotted usage measurement.")
+            if (drawing.nominal.isNotEmpty()) add("Long dashes: how usage would rise if spread evenly across the window.")
+            if (drawing.trend != null) add("Short dashes: a line fitted to the measurements, not a forecast.")
+        }.joinToString("\n")
         val plot = compose.onNodeWithTag("$tag-plot").assertIsDisplayed().assertContentDescriptionEquals(legend)
             .fetchSemanticsNode()
         val hidden = plot.config.contains(SemanticsProperties.HideFromAccessibility)
@@ -138,7 +141,9 @@ internal class HistoryAcceptanceCapture(private val compose: ComposeTestRule) {
 
     private fun chart(data: JSONObject, bitmap: Bitmap, fixture: HistoryNavigationFixture, colors: ColorScheme) {
         assertEquals("Compact legend receipt belongs only to the dashboard", "DASHBOARD", data.getString("route"))
-        data.put("compactLegend", compactLegend())
+        val series = HistoryPlotInputs.project(recordedHistory(fixture.owner)).fiveHour
+        val drawing = historyChartDrawing(series)
+        data.put("compactLegend", compactLegend(drawing))
         val node = compose.onNodeWithTag(canvasTag, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
         assertTrue(node.config.contains(SemanticsProperties.HideFromAccessibility))
         val bounds = contained(node, Rect(0f, 0f, bitmap.width.toFloat(), bitmap.height.toFloat()))
@@ -149,8 +154,6 @@ internal class HistoryAcceptanceCapture(private val compose: ComposeTestRule) {
         listOf("Left" to clipped.left, "Top" to clipped.top, "Right" to clipped.right, "Bottom" to clipped.bottom).forEach {
             data.put("canvasClipped${it.first}", it.second)
         }
-        val series = HistoryPlotInputs.project(recordedHistory(fixture.owner)).fiveHour
-        val drawing = historyChartDrawing(series)
         val pixels = HistoryAcceptancePixels(bitmap, bounds, data.getDouble("density").toFloat())
         drawing.observations.forEach { pixels.sample("observation", it, colors.primary.toArgb(), true) }
         drawing.measured.forEach { pixels.between("edge", it.start, it.end, colors.primary.toArgb(), true) }
@@ -175,6 +178,15 @@ internal class HistoryAcceptanceCapture(private val compose: ComposeTestRule) {
 /** Samples the very same whole-root bitmap that is saved, with Canvas-local registration. */
 internal class HistoryAcceptancePixels(private val bitmap: Bitmap, private val bounds: Rect, private val density: Float) {
     val samples = JSONArray()
+
+    /** Cardinal samples outside the line/tick width prove an unclipped dot, even at an axis edge. */
+    fun marker(point: PlotPosition.Available, target: Int) {
+        val dx = 2.75 * density / (bounds.width - 16 * density)
+        val dy = 2.75 * density / (bounds.height - 16 * density)
+        for ((x, y) in listOf(point.x - dx to point.y, point.x + dx to point.y, point.x to point.y - dy, point.x to point.y + dy)) {
+            sample("latest marker", point.copy(x = x, y = y), target, true)
+        }
+    }
 
     fun sample(kind: String, position: PlotPosition.Available, target: Int, required: Boolean?): Boolean {
         val inset = 8 * density
