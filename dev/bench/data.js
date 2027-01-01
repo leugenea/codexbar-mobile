@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798710046173,
+  "lastUpdate": 1798803986472,
   "repoUrl": "https://github.com/leugenea/codexbar-mobile",
   "entries": {
     "Code erosion": [
@@ -5604,6 +5604,40 @@ window.BENCHMARK_DATA = {
           {
             "name": "Kotlin erosion",
             "value": 19.88405952960873,
+            "unit": "%"
+          },
+          {
+            "name": "Kotlin CCN > 10",
+            "value": 26,
+            "unit": "functions"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "leugenea@gmail.com",
+            "name": "Luckyanets Eugene",
+            "username": "leugenea"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "248853d537426ebd182480f4f3ad44292ee20d59",
+          "message": "Clarify Usage chart strokes and add an on-demand key\n\nHighlight actual measurements and explain chart symbols on demand for Codex and Ollama. Preserve chart data and axes; keep the native gate intact with measured headroom and stable Settings test setup. Part of #376.",
+          "timestamp": "2027-01-01T14:45:55+03:00",
+          "tree_id": "ec9f9cf62769524761e6ece3ea639637e26e1e7f",
+          "url": "https://github.com/leugenea/codexbar-mobile/commit/248853d537426ebd182480f4f3ad44292ee20d59"
+        },
+        "date": 1798803985522,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "Kotlin erosion",
+            "value": 19.783459955620224,
             "unit": "%"
           },
           {
