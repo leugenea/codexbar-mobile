@@ -30,7 +30,7 @@ class AccountSettingsPresentationTest {
     @get:Rule val compose = createEmptyComposeRule()
     private val fixture = AccountSelectionFixture()
     private val capture = HistoryAcceptanceCapture(compose)
-    private val device = HistoryAcceptanceSettings()
+    private val device = HistoryAcceptanceSettings(traceFontScale = Build.VERSION.SDK_INT == 36)
 
     @After fun cleanup() = fixture.cleanup()
 
