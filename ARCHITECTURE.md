@@ -1730,9 +1730,9 @@ Its hosted API 36 emulator uses 4096 MiB of RAM. After
 passing JVM/native suites, missing, empty or truncated native coverage permits
 one full-graph retry only with ADB-offline collection evidence and matching
 checkout/run/attempt identity. Missing JVM data cannot retry. Attempt 1 is archived;
-no data is combined across attempts, and both attempts share a 25-minute graph budget.
-The native script has a 42-minute wrapper and a 45-minute step limit for image setup,
-boot and graph execution; the 60-minute job also covers SDK setup and evidence upload. History screenshot verification runs after the retry loop on the final
+no data is combined across attempts, and both attempts share a 29-minute graph budget.
+The native script has a 46-minute wrapper and a 49-minute step limit for image setup,
+boot and graph execution; the 64-minute job also covers SDK setup and evidence upload. History screenshot verification runs after the retry loop on the final
 attempt and remains fail-closed. Full `--info` evidence (including every retry attempt)
 remains unfiltered; only known informational console noise is suppressed. The
 SHA-pinned checkout/upload-artifact actions use Node 24 without changing credential
